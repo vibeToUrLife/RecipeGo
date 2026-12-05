@@ -151,26 +151,114 @@ describe('RandomFillDialog', () => {
     expect(screen.getByText('plan.randomTitle')).toBeInTheDocument()
   })
 
-  it('remembers how many dishes and which meals for next time, and starts the days afresh', async () => {
+  it('opens next time as it was left: how many dishes, which meals, which days', async () => {
     const first = open()
     fireEvent.click(more())
     fireEvent.click(more())
-    fireEvent.click(chip('plan.randomMeals', 'plan.breakfast'))
-    fireEvent.click(chip('plan.randomDays', 'Mon'))
+    fireEvent.click(chip('plan.randomMeals', 'plan.breakfast')) // off
+    fireEvent.click(chip('plan.randomDays', 'Mon')) // off
+    fireEvent.click(chip('plan.randomDays', 'Thu')) // off
     await fill()
     first.unmount()
 
     open()
     expect(perMeal()).toBe('3')
     expect(on('plan.randomMeals')).toEqual(['plan.lunch', 'plan.dinner'])
+    expect(on('plan.randomDays')).toEqual(['Tue', 'Wed', 'Fri', 'Sat', 'Sun'])
+  })
+
+  it('keeps each choice as it’s made, filled with or not', () => {
+    const first = open()
+    fireEvent.click(more())
+    fireEvent.click(chip('plan.randomMeals', 'plan.randomAll'))
+    fireEvent.click(chip('plan.randomMeals', 'plan.dinner'))
+    fireEvent.click(chip('plan.randomDays', 'plan.randomAll'))
+    fireEvent.click(chip('plan.randomDays', 'Sat'))
+    fireEvent.click(chip('plan.randomDays', 'Sun'))
+    first.unmount() // closed without filling
+
+    open()
+    expect(perMeal()).toBe('2')
+    expect(on('plan.randomMeals')).toEqual(['plan.dinner'])
+    expect(on('plan.randomDays')).toEqual(['Sat', 'Sun'])
+    expect(randomFillAction).not.toHaveBeenCalled()
+  })
+
+  it('remembers the days as days of the week, for whichever week is in view', async () => {
+    const first = open()
+    fireEvent.click(chip('plan.randomDays', 'plan.randomAll'))
+    fireEvent.click(chip('plan.randomDays', 'Tue'))
+    fireEvent.click(chip('plan.randomDays', 'Sat'))
+    first.unmount()
+
+    // Three weeks on, a week that starts on a Sunday.
+    open({ weekStartISO: '2026-07-19' })
+    expect(on('plan.randomDays')).toEqual(['Tue', 'Sat'])
+    await fill()
+    expect(asked()[0]).toBe('2026-07-19')
+    expect(asked()[2].days).toEqual(['2026-07-21', '2026-07-25'])
+  })
+
+  it('keeps a past day ticked once it has been: the days chosen come back as they were', () => {
+    vi.setSystemTime(new Date(2026, 6, 1, 18)) // Wednesday evening
+    const first = open()
+    expect(on('plan.randomDays')).toEqual(['Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    fireEvent.click(chip('plan.randomDays', 'Mon'))
+    first.unmount()
+
+    open()
+    expect(on('plan.randomDays')).toEqual(['Mon', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    // What's ticked is what was chosen, so there's nothing to explain.
+    expect(screen.queryByText('plan.randomPast')).toBeNull()
+  })
+
+  it('goes on starting the days from the week itself until they’re first changed', async () => {
+    vi.setSystemTime(new Date(2026, 6, 1, 18))
+    const first = open()
+    fireEvent.click(more()) // the days left as they came
+    await fill()
+    first.unmount()
+    expect(JSON.parse(localStorage.getItem('recipego:random-fill')!)).toEqual({ perMeal: 2, slots: MEALS })
+
+    // The week after: not Wednesday to Sunday, but all of it.
+    open({ weekStartISO: '2026-07-06' })
+    expect(perMeal()).toBe('2')
     expect(on('plan.randomDays')).toHaveLength(8)
   })
 
+  it('starts the days from the week again when none was left ticked', () => {
+    const first = open()
+    fireEvent.click(chip('plan.randomDays', 'plan.randomAll')) // every day off
+    expect(on('plan.randomDays')).toEqual([])
+    first.unmount()
+
+    open()
+    expect(on('plan.randomDays')).toHaveLength(8)
+  })
+
+  it('keeps how many dishes were wanted when a plan with few recipes can’t offer as many', () => {
+    localStorage.setItem('recipego:random-fill', '{"perMeal":5,"slots":["lunch","dinner"]}')
+    const few = open({ recipeCount: 2 })
+    expect(perMeal()).toBe('2')
+    fireEvent.click(chip('plan.randomMeals', 'plan.lunch')) // off: another choice, not the number
+    few.unmount()
+
+    open()
+    expect(perMeal()).toBe('5')
+    expect(on('plan.randomMeals')).toEqual(['plan.dinner'])
+  })
+
   it('shrugs off a remembered choice it can’t read', () => {
-    localStorage.setItem('recipego:random-fill', '{"perMeal":"lots","slots":"dinner"}')
+    localStorage.setItem('recipego:random-fill', '{"perMeal":"lots","slots":"dinner","weekdays":"weekends"}')
     open()
     expect(perMeal()).toBe('1')
     expect(on('plan.randomMeals')).toHaveLength(4)
+    expect(on('plan.randomDays')).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    // Days that aren't days of the week are dropped; the rest stand.
+    localStorage.setItem('recipego:random-fill', '{"perMeal":2,"slots":["dinner"],"weekdays":[6,9,"1",-1,0,6]}')
+    fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
+    expect(on('plan.randomDays')).toEqual(['Sat', 'Sun'])
     localStorage.setItem('recipego:random-fill', 'not json')
     fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
     fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
