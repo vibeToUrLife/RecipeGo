@@ -43,6 +43,14 @@ vi.mock('@/components/planned-meal', () => ({
   },
 }))
 vi.mock('@/components/week-start-selector', () => ({ WeekStartSelector: () => null }))
+// The random fill has its own tests; here, just what the planner hands it.
+let randomFill: Record<string, unknown> | undefined
+vi.mock('@/components/random-fill-dialog', () => ({
+  RandomFillDialog: (props: Record<string, unknown>) => {
+    randomFill = props
+    return <button type="button">random fill</button>
+  },
+}))
 
 const baseProps = { entries: [], recipes: [], roomId: null, weekStartsOn: 1 }
 
@@ -384,6 +392,51 @@ describe('WeekPlanner today', () => {
     const { rerender } = render(<WeekPlanner {...week} />)
     rerender(<WeekPlanner {...week} entries={[chicken]} />)
     expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('WeekPlanner random fill', () => {
+  it('offers it beside copying last week, for the week in view and the plan’s own recipes', () => {
+    const recipes = [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] as unknown as Parameters<typeof WeekPlanner>[0]['recipes']
+    render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" />)
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipeCount: 3, roomId: 'room-1', avoid: [] })
+    const button = screen.getByRole('button', { name: 'random fill' })
+    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
+    // With the other controls, off the printed plan.
+    expect(button.parentElement).toHaveClass('print:hidden')
+  })
+
+  it('is for your own plan too', () => {
+    render(<WeekPlanner {...week} />)
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipeCount: 0, roomId: null, avoid: [] })
+  })
+
+  it('is told which dish has gone from which meal since the plan was opened, so another is picked there', () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    expect(randomFill!.avoid).toEqual([])
+    // The chicken is taken off Monday's dinner (here, or on someone else's phone).
+    rerender(<WeekPlanner {...week} entries={[soup]} />)
+    expect(randomFill!.avoid).toEqual([{ planDate: '2026-06-29', slot: 'dinner', recipeId: 'r1' }])
+    // Still known after the week changes again; a meal added isn't one gone.
+    rerender(<WeekPlanner {...week} entries={[soup, meal({ id: 'e3', recipe_id: 'r9', plan_date: '2026-06-30' })]} />)
+    expect(randomFill!.avoid).toEqual([{ planDate: '2026-06-29', slot: 'dinner', recipeId: 'r1' }])
+  })
+
+  it('counts a meal moved elsewhere as gone from where it was', () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    rerender(<WeekPlanner {...week} entries={[{ ...chicken, plan_date: '2026-07-02', meal_slot: 'lunch' }, soup]} />)
+    expect(randomFill!.avoid).toEqual([{ planDate: '2026-06-29', slot: 'dinner', recipeId: 'r1' }])
+  })
+
+  it('starts afresh on another week, or another plan', () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    rerender(<WeekPlanner {...week} entries={[soup]} />)
+    // Next week's meals aren't this week's gone.
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[]} />)
+    expect(randomFill!.avoid).toEqual([])
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[meal({ id: 'n1', plan_date: '2026-07-06' })]} />)
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" roomId="room-1" entries={[]} />)
+    expect(randomFill!.avoid).toEqual([])
   })
 })
 

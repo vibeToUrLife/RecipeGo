@@ -1,7 +1,9 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import { addRecipeToList } from '@/lib/data/shopping'
+import { listRecipes } from '@/lib/data/recipes'
 import { weekDays, fromISODate, toISODate, addWeeks, type MealSlot } from '@/lib/plan/week'
+import { planRandomFill, type FillOptions } from '@/lib/plan/random-fill'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 export async function getWeekPlan(
@@ -154,6 +156,34 @@ export async function copyPreviousWeek(
   const { data, error } = await supabase.from('meal_plan_entries').insert(rows).select('id')
   if (error) throw error
   return { found: before.length, ids: (data ?? []).map((r: { id: string }) => r.id) }
+}
+
+// Tops each chosen meal of the week up to so many dishes with recipes picked
+// at random (see planRandomFill): from the plan's own recipes, the ones its
+// "add" offers, each for as many people as the recipe serves. It reads the week
+// as it is now, so a meal someone else just filled isn't filled twice over.
+// `ids` are the new meals, for an Undo; `recipes` is how many there were to
+// pick from.
+export async function fillWeekAtRandom(
+  weekStartISO: string,
+  roomId: string | null,
+  options: FillOptions,
+): Promise<{ ids: string[]; recipes: number }> {
+  const [current, recipes] = await Promise.all([getWeekPlan(weekStartISO, roomId), listRecipes(roomId)])
+  const serves = new Map(recipes.map((r) => [r.id, r.servings]))
+  const rows = planRandomFill(current, [...serves.keys()], options).map((pick) => ({
+    recipe_id: pick.recipeId,
+    plan_date: pick.planDate,
+    meal_slot: pick.slot,
+    servings: serves.get(pick.recipeId) || 1,
+    room_id: roomId,
+    note: null,
+  }))
+  if (rows.length === 0) return { ids: [], recipes: recipes.length }
+  const supabase = await createClient()
+  const { data, error } = await supabase.from('meal_plan_entries').insert(rows).select('id')
+  if (error) throw error
+  return { ids: (data ?? []).map((r: { id: string }) => r.id), recipes: recipes.length }
 }
 
 // Push every planned meal in the week that hasn't been eaten yet into the

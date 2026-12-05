@@ -1,0 +1,211 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RandomFillDialog } from '@/components/random-fill-dialog'
+import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
+import { toast } from 'sonner'
+
+const refresh = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k, useLocale: () => 'en' }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('@/app/plan/actions', () => ({ randomFillAction: vi.fn(), removePlanEntriesAction: vi.fn() }))
+
+// The week of Monday 29 June 2026.
+const WEEK = '2026-06-29'
+const DAYS = ['2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04', '2026-07-05']
+const MEALS = ['breakfast', 'lunch', 'dinner']
+
+function open(props: Partial<Parameters<typeof RandomFillDialog>[0]> = {}) {
+  const view = render(<RandomFillDialog weekStartISO={WEEK} recipeCount={20} roomId="room-1" {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
+  return view
+}
+const group = (label: string) => screen.getByRole('group', { name: label })
+const chip = (label: string, name: string) => within(group(label)).getByRole('button', { name })
+const on = (label: string) =>
+  within(group(label)).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+const perMeal = () => group('plan.randomPerMeal').querySelector('[aria-live]')!.textContent
+const more = () => screen.getByRole('button', { name: 'plan.randomMore' })
+const fewer = () => screen.getByRole('button', { name: 'plan.randomFewer' })
+const fillButton = () => screen.getByRole('button', { name: 'plan.randomGo' })
+const fill = async () => {
+  fireEvent.click(fillButton())
+  await waitFor(() => expect(randomFillAction).toHaveBeenCalled())
+  await act(async () => {})
+}
+const asked = () => vi.mocked(randomFillAction).mock.calls[0]
+
+beforeEach(() => {
+  // Only the clock: a Saturday the week before, so the whole week is ahead.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 5, 20, 9))
+  localStorage.clear()
+  vi.clearAllMocks()
+  vi.mocked(randomFillAction).mockResolvedValue({ ids: ['n1', 'n2', 'n3'], recipes: 20 })
+  vi.mocked(removePlanEntriesAction).mockResolvedValue({ ok: true })
+})
+afterEach(() => vi.useRealTimers())
+
+describe('RandomFillDialog', () => {
+  it('starts at one dish a meal, every meal, every day of a week still ahead', async () => {
+    open()
+    expect(perMeal()).toBe('1')
+    expect(on('plan.randomMeals')).toEqual(['plan.randomAll', 'plan.breakfast', 'plan.lunch', 'plan.dinner'])
+    expect(on('plan.randomDays')).toEqual(['plan.randomAll', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    expect(screen.queryByText('plan.randomPast')).toBeNull()
+
+    await fill()
+    expect(asked()).toEqual([WEEK, 'room-1', { perMeal: 1, slots: MEALS, days: DAYS, avoid: [] }])
+  })
+
+  it('fills what was chosen: how many dishes, which meals, which days', async () => {
+    open({ roomId: null })
+    fireEvent.click(more())
+    fireEvent.click(chip('plan.randomMeals', 'plan.breakfast')) // off
+    fireEvent.click(chip('plan.randomDays', 'plan.randomAll')) // every day off
+    fireEvent.click(chip('plan.randomDays', 'Sat'))
+    fireEvent.click(chip('plan.randomDays', 'Tue'))
+    expect(on('plan.randomMeals')).toEqual(['plan.lunch', 'plan.dinner'])
+
+    await fill()
+    // In the week's order, whatever order they were ticked in.
+    expect(asked()).toEqual([WEEK, null, { perMeal: 2, slots: ['lunch', 'dinner'], days: ['2026-06-30', '2026-07-04'], avoid: [] }])
+  })
+
+  it('passes on the dishes lately taken off a meal, for another to be picked there', async () => {
+    const avoid = [{ planDate: '2026-06-29', slot: 'breakfast' as const, recipeId: 'r1' }]
+    open({ avoid })
+    await fill()
+    expect(asked()[2].avoid).toEqual(avoid)
+  })
+
+  it('“All” turns every one on, or every one off when they all are', () => {
+    open()
+    fireEvent.click(chip('plan.randomMeals', 'plan.randomAll'))
+    expect(on('plan.randomMeals')).toEqual([])
+    fireEvent.click(chip('plan.randomMeals', 'plan.dinner'))
+    expect(on('plan.randomMeals')).toEqual(['plan.dinner'])
+    fireEvent.click(chip('plan.randomMeals', 'plan.randomAll'))
+    expect(on('plan.randomMeals')).toEqual(['plan.randomAll', 'plan.breakfast', 'plan.lunch', 'plan.dinner'])
+  })
+
+  it('has nothing to fill with no meal, or no day, chosen', () => {
+    open()
+    fireEvent.click(chip('plan.randomMeals', 'plan.randomAll'))
+    expect(fillButton()).toBeDisabled()
+    fireEvent.click(chip('plan.randomMeals', 'plan.lunch'))
+    expect(fillButton()).toBeEnabled()
+    fireEvent.click(chip('plan.randomDays', 'plan.randomAll'))
+    expect(fillButton()).toBeDisabled()
+  })
+
+  it('on the week with today in it, starts from today; a day already past can still be ticked', async () => {
+    vi.setSystemTime(new Date(2026, 6, 1, 18)) // Wednesday evening
+    open()
+    expect(on('plan.randomDays')).toEqual(['Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    expect(screen.getByText('plan.randomPast')).toBeInTheDocument()
+
+    fireEvent.click(chip('plan.randomDays', 'Mon'))
+    await fill()
+    expect(asked()[2].days).toEqual(['2026-06-29', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04', '2026-07-05'])
+  })
+
+  it('starts with every day of a week gone by, as of one still ahead', () => {
+    vi.setSystemTime(new Date(2026, 7, 1))
+    open()
+    expect(on('plan.randomDays')).toHaveLength(8)
+    expect(screen.queryByText('plan.randomPast')).toBeNull()
+  })
+
+  it('says how many came, closes, and offers an Undo that takes them back', async () => {
+    open()
+    await fill()
+    expect(screen.queryByText('plan.randomTitle')).toBeNull()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    const [message, options] = vi.mocked(toast.success).mock.calls[0]
+    expect(message).toBe('plan.randomAdded')
+
+    act(() => (options as unknown as { action: { onClick: () => void } }).action.onClick())
+    await waitFor(() => expect(removePlanEntriesAction).toHaveBeenCalledWith(['n1', 'n2', 'n3']))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+  })
+
+  it('stays open and says so when every meal chosen had enough already', async () => {
+    vi.mocked(randomFillAction).mockResolvedValue({ ids: [], recipes: 20 })
+    open()
+    await fill()
+    expect(toast.info).toHaveBeenCalledWith('plan.randomNothing')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(screen.getByText('plan.randomTitle')).toBeInTheDocument()
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the server says it couldn’t', () => vi.mocked(randomFillAction).mockResolvedValue({ error: 'Could not fill the plan. Please try again.' })],
+    ['there’s no reaching the server', () => vi.mocked(randomFillAction).mockRejectedValue(new TypeError('Failed to fetch'))],
+  ])('says it failed, in the app’s own words, when %s', async (_why, fail) => {
+    fail()
+    open()
+    await fill()
+    expect(toast.error).toHaveBeenCalledWith('plan.randomFailed')
+    expect(screen.getByText('plan.randomTitle')).toBeInTheDocument()
+  })
+
+  it('remembers how many dishes and which meals for next time, and starts the days afresh', async () => {
+    const first = open()
+    fireEvent.click(more())
+    fireEvent.click(more())
+    fireEvent.click(chip('plan.randomMeals', 'plan.breakfast'))
+    fireEvent.click(chip('plan.randomDays', 'Mon'))
+    await fill()
+    first.unmount()
+
+    open()
+    expect(perMeal()).toBe('3')
+    expect(on('plan.randomMeals')).toEqual(['plan.lunch', 'plan.dinner'])
+    expect(on('plan.randomDays')).toHaveLength(8)
+  })
+
+  it('shrugs off a remembered choice it can’t read', () => {
+    localStorage.setItem('recipego:random-fill', '{"perMeal":"lots","slots":"dinner"}')
+    open()
+    expect(perMeal()).toBe('1')
+    expect(on('plan.randomMeals')).toHaveLength(4)
+    localStorage.setItem('recipego:random-fill', 'not json')
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
+    expect(perMeal()).toBe('1')
+  })
+
+  it('goes from one dish a meal up to eight', () => {
+    open()
+    expect(fewer()).toBeDisabled()
+    for (let i = 0; i < 12; i++) fireEvent.click(more())
+    expect(perMeal()).toBe('8')
+    expect(more()).toBeDisabled()
+    expect(screen.queryByText('plan.randomFew')).toBeNull()
+    fireEvent.click(fewer())
+    expect(perMeal()).toBe('7')
+  })
+
+  it('never offers more dishes a meal than there are recipes, and says why', () => {
+    localStorage.setItem('recipego:random-fill', '{"perMeal":5,"slots":["dinner"]}')
+    open({ recipeCount: 2 })
+    expect(perMeal()).toBe('2')
+    expect(more()).toBeDisabled()
+    expect(screen.getByText('plan.randomFew')).toBeInTheDocument()
+    fireEvent.click(fewer())
+    expect(screen.queryByText('plan.randomFew')).toBeNull()
+  })
+
+  it('with no recipes yet, says so and has nothing to fill', () => {
+    open({ recipeCount: 0 })
+    expect(screen.getByText('plan.randomNoRecipes')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'plan.randomGo' })).toBeNull()
+  })
+
+  it('rises from the bottom of a phone screen', () => {
+    open()
+    expect(document.querySelector('[data-slot="dialog-content"]')).toHaveClass('max-sm:bottom-0')
+  })
+})

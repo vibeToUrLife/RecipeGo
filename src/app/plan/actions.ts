@@ -10,13 +10,15 @@ import {
   removePlanEntry,
   removePlanEntries,
   copyPreviousWeek,
+  fillWeekAtRandom,
   addWeekToShoppingList,
   getPlanEntryForNotice,
   getRecipeTitle,
 } from '@/lib/data/meal-plan'
 import { notifyRoom, pushConfigured } from '@/lib/push/send'
 import { getRecipe } from '@/lib/data/recipes'
-import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
+import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
+import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
@@ -156,6 +158,47 @@ export async function removePlanEntriesAction(
   ids: string[],
 ): Promise<{ ok?: true; error?: string }> {
   return write(() => removePlanEntries(ids))
+}
+
+// Fill the week at random: each of the chosen meals, on each of the chosen days
+// of this week, topped up to perMeal dishes (see fillWeekAtRandom). `avoid` is
+// what the page saw taken off which meal, so the same dish doesn't go straight
+// back. `ids` are what was added, for the Undo, which is
+// removePlanEntriesAction.
+export async function randomFillAction(
+  weekStartISO: string,
+  roomId: string | null,
+  options: {
+    perMeal: number
+    slots: string[]
+    days: string[]
+    avoid?: { planDate: string; slot: string; recipeId: string }[]
+  },
+): Promise<{ ids?: string[]; recipes?: number; error?: string }> {
+  if (!ISO_DATE.test(weekStartISO ?? '')) return { error: 'Invalid week.' }
+  const perMeal = options?.perMeal
+  if (!Number.isInteger(perMeal) || perMeal < 1 || perMeal > MAX_PER_MEAL) {
+    return { error: `Choose 1 to ${MAX_PER_MEAL} dishes a meal.` }
+  }
+  const asked = { slots: Array.isArray(options.slots) ? options.slots : [], days: Array.isArray(options.days) ? options.days : [] }
+  const slots = MEAL_SLOTS.filter((slot) => asked.slots.includes(slot))
+  if (slots.length === 0) return { error: 'Choose at least one meal.' }
+  // Only this week's days, in its order.
+  const days = weekDays(fromISODate(weekStartISO)).map(toISODate).filter((day) => asked.days.includes(day))
+  if (days.length === 0) return { error: 'Choose at least one day.' }
+  const avoid = (Array.isArray(options.avoid) ? options.avoid : [])
+    .filter((a) => ISO_DATE.test(a?.planDate ?? '') && MEAL_SLOTS.includes(a.slot as MealSlot) && typeof a.recipeId === 'string' && a.recipeId.length <= 64)
+    .slice(-MAX_AVOID)
+    .map((a) => ({ planDate: a.planDate, slot: a.slot as MealSlot, recipeId: a.recipeId }))
+  try {
+    const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, { perMeal, slots, days, avoid })
+    revalidatePath('/', 'layout')
+    if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planFilled', n: result.ids.length, week: weekStartISO } })
+    return result
+  } catch (e) {
+    console.error(e)
+    return { error: 'Could not fill the plan. Please try again.' }
+  }
 }
 
 export async function addWeekToShoppingListAction(

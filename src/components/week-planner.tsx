@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AddMealDialog } from '@/components/add-meal-dialog'
+import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
 import { PrintButton } from '@/components/print-button'
 import {
@@ -13,6 +14,7 @@ import {
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
 import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
+import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
 import { pinnedHeight } from '@/lib/pinned-height'
 import {
   addWeekToShoppingListAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction,
@@ -52,6 +54,20 @@ export function WeekPlanner({
   const [, startEaten] = useTransition()
   const [copying, startCopy] = useTransition()
   const [dropCell, setDropCell] = useState<string | null>(null)
+  // Which dish has gone from which meal of this week while the plan has been
+  // open, taken off or moved elsewhere, by anyone: filling at random doesn't
+  // put the same one straight back there (RandomFillDialog). Worked out as the
+  // week's meals change, and started afresh on another week or plan.
+  const [seen, setSeen] = useState({ weekStartISO, roomId, entries, gone: [] as FillPick[] })
+  if (seen.entries !== entries || seen.weekStartISO !== weekStartISO || seen.roomId !== roomId) {
+    const sameWeek = seen.weekStartISO === weekStartISO && seen.roomId === roomId
+    setSeen({
+      weekStartISO,
+      roomId,
+      entries,
+      gone: sameWeek ? [...seen.gone, ...goneFrom(seen.entries, entries)].slice(-MAX_AVOID) : [],
+    })
+  }
   const base = roomId ? `/rooms/${roomId}/plan` : '/plan'
   const weekStart = fromISODate(weekStartISO)
   const days = weekDays(weekStart)
@@ -207,6 +223,7 @@ export function WeekPlanner({
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
+          <RandomFillDialog weekStartISO={weekStartISO} recipeCount={recipes.length} roomId={roomId} avoid={seen.gone} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
               none planned) there is nothing to add. */}
