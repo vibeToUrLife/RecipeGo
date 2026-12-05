@@ -125,6 +125,17 @@ export async function removePlanEntries(ids: string[]): Promise<void> {
   if (error) throw error
 }
 
+// Takes every meal off the week: your own plan's, or the room's (everyone's).
+// How many went.
+export async function clearWeek(weekStartISO: string, roomId: string | null = null): Promise<{ removed: number }> {
+  const supabase = await createClient()
+  const days = weekDays(fromISODate(weekStartISO)).map(toISODate)
+  const q = supabase.from('meal_plan_entries').delete().gte('plan_date', days[0]).lte('plan_date', days[days.length - 1])
+  const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null)).select('id')
+  if (error) throw error
+  return { removed: (data ?? []).length }
+}
+
 // The week before onto the same days and meals of this one, as new meals with
 // the same servings and notes, none of them eaten yet. One this week already
 // has (the same recipe on the same day and meal) is left out, so copying twice

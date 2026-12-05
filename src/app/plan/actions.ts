@@ -10,6 +10,7 @@ import {
   removePlanEntry,
   removePlanEntries,
   copyPreviousWeek,
+  clearWeek,
   fillWeekAtRandom,
   addWeekToShoppingList,
   getPlanEntryForNotice,
@@ -198,6 +199,24 @@ export async function randomFillAction(
   } catch (e) {
     console.error(e)
     return { error: 'Could not fill the plan. Please try again.' }
+  }
+}
+
+// "Delete all": every meal off the week in view (see clearWeek). On a room's
+// plan that's everyone's, so the others are told.
+export async function clearWeekAction(
+  weekStartISO: string,
+  roomId: string | null = null,
+): Promise<{ removed?: number; error?: string }> {
+  if (!ISO_DATE.test(weekStartISO ?? '')) return { error: 'Invalid week.' }
+  try {
+    const result = await clearWeek(weekStartISO, roomId ?? null)
+    revalidatePath('/', 'layout')
+    if (result.removed) notifyRoom({ roomId, change: { kind: 'planCleared', n: result.removed, week: weekStartISO } })
+    return result
+  } catch (e) {
+    console.error(e)
+    return { error: 'Could not delete the week’s meals. Please try again.' }
   }
 }
 

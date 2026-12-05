@@ -13,6 +13,7 @@ vi.mock('@/lib/data/meal-plan', () => ({
   removePlanEntry: vi.fn(),
   removePlanEntries: vi.fn(),
   copyPreviousWeek: vi.fn(),
+  clearWeek: vi.fn(),
   fillWeekAtRandom: vi.fn(),
   addWeekToShoppingList: vi.fn(),
   getPlanEntryForNotice: vi.fn(),
@@ -20,8 +21,8 @@ vi.mock('@/lib/data/meal-plan', () => ({
 }))
 
 import { revalidatePath } from 'next/cache'
-import { fillWeekAtRandom } from '@/lib/data/meal-plan'
-import { randomFillAction } from '@/app/plan/actions'
+import { clearWeek, fillWeekAtRandom } from '@/lib/data/meal-plan'
+import { clearWeekAction, randomFillAction } from '@/app/plan/actions'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 
 // The week of Monday 29 June 2026.
@@ -115,5 +116,28 @@ describe('randomFillAction', () => {
   it('says so, rather than breaking the page, when it can’t be saved', async () => {
     vi.mocked(fillWeekAtRandom).mockRejectedValue(new Error('the database had a moment'))
     expect(await randomFillAction(WEEK, 'room-1', all)).toEqual({ error: 'Could not fill the plan. Please try again.' })
+  })
+})
+
+describe('clearWeekAction', () => {
+  it('deletes the week’s meals, a room’s or your own, and says how many went', async () => {
+    vi.mocked(clearWeek).mockResolvedValue({ removed: 9 })
+    expect(await clearWeekAction(WEEK, 'room-1')).toEqual({ removed: 9 })
+    expect(clearWeek).toHaveBeenCalledWith(WEEK, 'room-1')
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+
+    await clearWeekAction(WEEK)
+    expect(clearWeek).toHaveBeenLastCalledWith(WEEK, null)
+  })
+
+  it('refuses a week that isn’t a date, deleting nothing', async () => {
+    expect(await clearWeekAction('this week', null)).toEqual({ error: 'Invalid week.' })
+    expect(await clearWeekAction(undefined as unknown as string, null)).toEqual({ error: 'Invalid week.' })
+    expect(clearWeek).not.toHaveBeenCalled()
+  })
+
+  it('says so, rather than breaking the page, when they can’t be deleted', async () => {
+    vi.mocked(clearWeek).mockRejectedValue(new Error('the database had a moment'))
+    expect((await clearWeekAction(WEEK, 'room-1')).error).toEqual(expect.any(String))
   })
 })

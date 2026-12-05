@@ -2,7 +2,7 @@ import { render, screen, within, fireEvent, act, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
-import { copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
+import { clearWeekAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
 import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
 import { toast } from 'sonner'
 import type { MealPlanEntryView } from '@/lib/db-types'
@@ -17,6 +17,7 @@ vi.mock('@/components/i18n-provider', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({
   addWeekToShoppingListAction: vi.fn(),
+  clearWeekAction: vi.fn(),
   copyLastWeekAction: vi.fn(),
   movePlanEntryAction: vi.fn(),
   removePlanEntriesAction: vi.fn(),
@@ -437,6 +438,93 @@ describe('WeekPlanner random fill', () => {
     rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[meal({ id: 'n1', plan_date: '2026-07-06' })]} />)
     rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" roomId="room-1" entries={[]} />)
     expect(randomFill!.avoid).toEqual([])
+  })
+})
+
+describe('WeekPlanner delete all', () => {
+  const ask = () => fireEvent.click(screen.getByRole('button', { name: 'plan.clearAll' }))
+  const yes = () => screen.getByRole('button', { name: 'plan.confirmClearAll' })
+  const mondayDinner = () => mealsIn(slot('Mon 29 Jun', 'plan.dinner'))
+  const wednesdayLunch = () => mealsIn(slot('Wed 1 Jul', 'plan.lunch'))
+  beforeEach(() => {
+    vi.mocked(clearWeekAction).mockReset()
+    vi.mocked(clearWeekAction).mockResolvedValue({ removed: 2 })
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
+  })
+
+  it('asks first, then takes every meal off the week in view at once, and says how many went', async () => {
+    let release!: () => void
+    vi.mocked(clearWeekAction).mockImplementation(() => new Promise((res) => { release = () => res({ removed: 2 }) }))
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} roomId="room-1" />)
+    ask()
+    // Nothing yet: it wants a yes, and the safe choice has the focus.
+    expect(clearWeekAction).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'common.cancel' })).toHaveFocus()
+    expect(mondayDinner()).toEqual(['Roast Chicken'])
+
+    fireEvent.click(yes())
+    expect(clearWeekAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
+    // Gone from the screen before the server answers.
+    expect(mondayDinner()).toEqual([])
+    expect(wednesdayLunch()).toEqual([])
+
+    await act(async () => { release() })
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('plan.clearedAll'))
+    rerender(<WeekPlanner {...week} entries={[]} roomId="room-1" />)
+    // Back to the one button, with nothing left for it to delete.
+    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeDisabled()
+  })
+
+  it('backs out on Cancel, deleting nothing', () => {
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    ask()
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    expect(clearWeekAction).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeEnabled()
+    expect(mondayDinner()).toEqual(['Roast Chicken'])
+  })
+
+  it('has nothing to delete on a week with no meals', () => {
+    render(<WeekPlanner {...week} />)
+    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeDisabled()
+  })
+
+  it('sits with the other controls, off the printed plan', () => {
+    render(<WeekPlanner {...week} entries={[chicken]} />)
+    const button = screen.getByRole('button', { name: 'plan.clearAll' })
+    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
+    expect(button.parentElement).toHaveClass('print:hidden')
+  })
+
+  it.each([
+    ['the server says it couldn’t', () => vi.mocked(clearWeekAction).mockResolvedValue({ error: 'Could not delete the week’s meals. Please try again.' })],
+    ['there’s no reaching the server', () => vi.mocked(clearWeekAction).mockRejectedValue(new TypeError('Failed to fetch'))],
+  ])('puts the meals back and says so, in the app’s own words, when %s', async (_why, fail) => {
+    fail()
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    ask()
+    fireEvent.click(yes())
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.clearFailed'))
+    await waitFor(() => expect(mondayDinner()).toEqual(['Roast Chicken']))
+    expect(wednesdayLunch()).toEqual(['Soup'])
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('stops asking when the week changes, or when someone else has deleted them meanwhile', () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    ask()
+    rerender(<WeekPlanner {...week} entries={[]} />)
+    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    // And doesn't start asking again by itself when a meal comes back.
+    rerender(<WeekPlanner {...week} entries={[chicken]} />)
+    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+
+    ask()
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[meal({ id: 'n1', plan_date: '2026-07-06' })]} />)
+    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    expect(clearWeekAction).not.toHaveBeenCalled()
   })
 })
 

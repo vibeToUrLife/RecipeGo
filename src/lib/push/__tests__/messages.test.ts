@@ -37,6 +37,9 @@ describe('roomNotice', () => {
     expect(filled.body).toBe('Alex added 9 meal(s) at random')
     expect(filled.url).toBe('/rooms/r1/plan?week=2026-11-09')
     expect(filled.tag).toBe('plan:r1')
+    const cleared = say({ kind: 'planCleared', n: 14, week: '2026-11-09' })
+    expect(cleared.body).toBe('Alex deleted all 14 meal(s) of the week')
+    expect(cleared.url).toBe('/rooms/r1/plan?week=2026-11-09')
   })
 
   it('is written in the phone’s own language', () => {
@@ -50,6 +53,7 @@ describe('roomNotice', () => {
     expect(say({ kind: 'planRemoved', recipe: '粥', date: '2026-11-08', slot: 'breakfast' }, 'zh').body).toBe('Alex 去掉了星期日早餐的「粥」')
     expect(say({ kind: 'planCopied', n: 12, week: '2026-11-02' }, 'zh').body).toBe('Alex 把上周的 12 顿饭复制到了这周')
     expect(say({ kind: 'planFilled', n: 9, week: '2026-11-09' }, 'zh').body).toBe('Alex 随机排了 9 顿饭')
+    expect(say({ kind: 'planCleared', n: 14, week: '2026-11-09' }, 'zh').body).toBe('Alex 删除了这周的全部 14 顿饭')
   })
 
   it('says “someone” for a member with no name', () => {
@@ -67,5 +71,6 @@ describe('noticeGroup', () => {
     expect(noticeGroup({ kind: 'planAdded', recipe: 'x', date: '2026-11-03', slot: 'lunch' })).toBe('plan')
     expect(noticeGroup({ kind: 'planCopied', n: 2, week: '2026-11-02' })).toBe('plan')
     expect(noticeGroup({ kind: 'planFilled', n: 2, week: '2026-11-02' })).toBe('plan')
+    expect(noticeGroup({ kind: 'planCleared', n: 2, week: '2026-11-02' })).toBe('plan')
   })
 })

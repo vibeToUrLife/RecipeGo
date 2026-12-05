@@ -9,6 +9,8 @@ const holder = vi.hoisted(() => ({
   // A week's rows by its first day, where a test needs two weeks to differ.
   weeks: {} as Record<string, Record<string, unknown>[]>,
   inserted: [] as Record<string, unknown>[],
+  // Each delete of a week: its first and last day, and whose (a room's id, or null).
+  cleared: [] as { first: string; last: string; scope: string | null }[],
 }))
 // The week's query as getWeekPlan builds it, ending in the scope filter; and
 // an insert, which hands back an id for each row.
@@ -25,12 +27,26 @@ vi.mock('@/utils/supabase/server', () => ({
         holder.inserted.push(...rows)
         return { select: async () => ({ data: rows.map((_, i) => ({ id: `new${i}` })), error: null }) }
       },
+      // A week's delete as clearWeek builds it, handing back what went.
+      delete: () => ({
+        gte: (_column: string, first: string) => ({
+          lte: (_column2: string, last: string) => {
+            const gone = (scope: string | null) => ({
+              select: async () => {
+                holder.cleared.push({ first, last, scope })
+                return { data: holder.rows.map((r) => ({ id: r.id })), error: null }
+              },
+            })
+            return { eq: (_room: string, id: string) => gone(id), is: () => gone(null) }
+          },
+        }),
+      }),
     }),
   }),
 }))
 vi.mock('@/lib/data/shopping', () => ({ addRecipeToList: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ listRecipes: vi.fn() }))
-import { getWeekPlan, addWeekToShoppingList, copyPreviousWeek, fillWeekAtRandom } from '@/lib/data/meal-plan'
+import { getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom } from '@/lib/data/meal-plan'
 import { addRecipeToList } from '@/lib/data/shopping'
 import { listRecipes } from '@/lib/data/recipes'
 import type { Recipe } from '@/lib/db-types'
@@ -55,6 +71,7 @@ beforeEach(() => {
   holder.rows = []
   holder.weeks = {}
   holder.inserted = []
+  holder.cleared = []
   vi.mocked(addRecipeToList).mockReset()
 })
 
@@ -130,6 +147,24 @@ describe('fillWeekAtRandom', () => {
     vi.mocked(listRecipes).mockResolvedValue([])
     expect(await fillWeekAtRandom('2026-06-29', null, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0 })
     expect(holder.inserted).toEqual([])
+  })
+})
+
+describe('clearWeek', () => {
+  it('takes every meal off the room’s week, Monday to Sunday, and says how many went', async () => {
+    holder.rows = [row({ id: 'a' }), row({ id: 'b', ...eaten }), row({ id: 'c' })]
+    expect(await clearWeek('2026-06-29', 'room-1')).toEqual({ removed: 3 })
+    expect(holder.cleared).toEqual([{ first: '2026-06-29', last: '2026-07-05', scope: 'room-1' }])
+  })
+
+  it('takes them off your own plan when no room is named', async () => {
+    holder.rows = [row({ id: 'a' })]
+    expect(await clearWeek('2026-06-29')).toEqual({ removed: 1 })
+    expect(holder.cleared).toEqual([{ first: '2026-06-29', last: '2026-07-05', scope: null }])
+  })
+
+  it('has nothing to say of a week with nothing on it', async () => {
+    expect(await clearWeek('2026-06-29', null)).toEqual({ removed: 0 })
   })
 })
 

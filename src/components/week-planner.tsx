@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition, type DragEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AddMealDialog } from '@/components/add-meal-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
@@ -17,7 +17,7 @@ import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
 import { pinnedHeight } from '@/lib/pinned-height'
 import {
-  addWeekToShoppingListAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction,
+  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction,
 } from '@/app/plan/actions'
 import { WeekStartSelector } from '@/components/week-start-selector'
 import type { Recipe, MealPlanEntryView } from '@/lib/db-types'
@@ -53,6 +53,7 @@ export function WeekPlanner({
   const [, startMove] = useTransition()
   const [, startEaten] = useTransition()
   const [copying, startCopy] = useTransition()
+  const [clearing, startClear] = useTransition()
   const [dropCell, setDropCell] = useState<string | null>(null)
   // Which dish has gone from which meal of this week while the plan has been
   // open, taken off or moved elsewhere, by anyone: filling at random doesn't
@@ -178,6 +179,22 @@ export function WeekPlanner({
     })
   }
 
+  // "Delete all": every meal off the week in view, gone from the screen at
+  // once. They come back, with the reason, if they couldn't be deleted.
+  function clearWeek() {
+    startClear(async () => {
+      setOptimistic([])
+      try {
+        const res = await clearWeekAction(weekStartISO, roomId)
+        if (res.error) { toast.error(t('plan.clearFailed')); return }
+        toast.success(t('plan.clearedAll', { n: res.removed ?? 0 }))
+        router.refresh()
+      } catch {
+        toast.error(t('plan.clearFailed'))
+      }
+    })
+  }
+
   // ✓ ticks a meal as eaten, or unticks it. It stays where it is either way,
   // shown faded while ticked, and changes at once.
   function toggleEaten(entry: MealPlanEntryView) {
@@ -224,6 +241,7 @@ export function WeekPlanner({
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
           <RandomFillDialog weekStartISO={weekStartISO} recipeCount={recipes.length} roomId={roomId} avoid={seen.gone} />
+          <ClearWeekButton key={weekStartISO} count={optimistic.length} disabled={clearing} onConfirm={clearWeek} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
               none planned) there is nothing to add. */}
@@ -309,6 +327,42 @@ export function WeekPlanner({
           )
         })}
       </div>
+    </div>
+  )
+}
+
+// "Delete all" for the week in view. It asks first, the same two-step as
+// clearing the shopping list: eaten meals go too, and on a room's plan,
+// everyone's.
+function ClearWeekButton({ count, disabled, onConfirm }: { count: number; disabled: boolean; onConfirm: () => void }) {
+  const t = useT()
+  const [confirming, setConfirming] = useState(false)
+  // Nothing left to ask about (someone else just deleted them, say).
+  if (confirming && count === 0) setConfirming(false)
+
+  if (!confirming || count === 0) {
+    return (
+      <Button type="button" variant="outline" disabled={disabled || count === 0} onClick={() => setConfirming(true)}>
+        <Trash2 className="size-4" /> {t('plan.clearAll')}
+      </Button>
+    )
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="destructive"
+        onClick={() => {
+          setConfirming(false)
+          onConfirm()
+        }}
+      >
+        {t('plan.confirmClearAll', { n: count })}
+      </Button>
+      {/* Focus lands on the safe choice, so a second Enter backs out. */}
+      <Button type="button" variant="ghost" autoFocus onClick={() => setConfirming(false)}>
+        {t('common.cancel')}
+      </Button>
     </div>
   )
 }

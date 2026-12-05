@@ -8,7 +8,7 @@ export type RoomChange =
   | { kind: 'listWeek' }
   | { kind: 'listDone'; n: number }
   | { kind: 'planAdded' | 'planMoved' | 'planRemoved'; recipe: string; date: string; slot: MealSlot }
-  | { kind: 'planCopied' | 'planFilled'; n: number; week: string }
+  | { kind: 'planCopied' | 'planFilled' | 'planCleared'; n: number; week: string }
 
 // What the service worker shows. A newer notification with the same tag takes
 // the place of an older one, so a phone holds one per room's list and plan.
@@ -59,6 +59,7 @@ export function roomNotice(
       return { ...base, url: list, body: t('push.listDone', { who: name, n: change.n }) }
     case 'planCopied':
     case 'planFilled':
+    case 'planCleared':
       return { ...base, url: plan(change.week), body: t(`push.${change.kind}`, { who: name, n: change.n }) }
     case 'planAdded':
     case 'planMoved':

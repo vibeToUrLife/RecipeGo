@@ -23,6 +23,7 @@ vi.mock('@/lib/data/meal-plan', () => ({
   removePlanEntry: vi.fn(),
   removePlanEntries: vi.fn(),
   copyPreviousWeek: vi.fn(),
+  clearWeek: vi.fn(),
   fillWeekAtRandom: vi.fn(),
   addWeekToShoppingList: vi.fn(),
   getPlanEntryForNotice: vi.fn(),
@@ -34,6 +35,7 @@ import { addRecipeToList, completeShopping } from '@/lib/data/shopping'
 import {
   addPlanEntry,
   addWeekToShoppingList,
+  clearWeek,
   copyPreviousWeek,
   fillWeekAtRandom,
   getPlanEntryForNotice,
@@ -51,6 +53,7 @@ import {
 import {
   addPlanEntryAction,
   addWeekToShoppingListAction,
+  clearWeekAction,
   copyLastWeekAction,
   movePlanEntryAction,
   randomFillAction,
@@ -169,6 +172,18 @@ describe('the plan tells the room', () => {
   it('not when every meal had enough and nothing was added', async () => {
     vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: [], recipes: 9 })
     await randomFillAction('2026-11-02', 'r1', { perMeal: 2, slots: ['dinner'], days: ['2026-11-02'] })
+    expect(notifyRoom).not.toHaveBeenCalled()
+  })
+
+  it('when the whole week is deleted, with how many meals went', async () => {
+    vi.mocked(clearWeek).mockResolvedValue({ removed: 14 })
+    await clearWeekAction('2026-11-02', 'r1')
+    expect(told()).toEqual([{ roomId: 'r1', change: { kind: 'planCleared', n: 14, week: '2026-11-02' } }])
+  })
+
+  it('not when the week had nothing on it to delete', async () => {
+    vi.mocked(clearWeek).mockResolvedValue({ removed: 0 })
+    await clearWeekAction('2026-11-02', 'r1')
     expect(notifyRoom).not.toHaveBeenCalled()
   })
 
