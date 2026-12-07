@@ -79,6 +79,16 @@ describe('RandomFillDialog', () => {
     expect(asked()[2].avoid).toEqual(avoid)
   })
 
+  it('puts “All” beside the name of the meals, and of the days, apart from the choices themselves', () => {
+    open()
+    for (const [label, first] of [['plan.randomMeals', 'plan.breakfast'], ['plan.randomDays', 'Mon']]) {
+      const name = within(group(label)).getByText(label)
+      const all = chip(label, 'plan.randomAll')
+      expect(all.parentElement).toBe(name.parentElement)
+      expect(chip(label, first).parentElement).not.toBe(name.parentElement)
+    }
+  })
+
   it('“All” turns every one on, or every one off when they all are', () => {
     open()
     fireEvent.click(chip('plan.randomMeals', 'plan.randomAll'))

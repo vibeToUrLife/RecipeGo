@@ -46,15 +46,17 @@ function remember(choice: Remembered) {
   }
 }
 
-// One choice of several that can each be on or off.
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+// One choice of several that can each be on or off. Small: "All", beside the
+// name of the choices it turns on or off together.
+function Chip({ on, onClick, small = false, children }: { on: boolean; onClick: () => void; small?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        'h-9 rounded-full border px-3 text-sm transition-colors',
+        'rounded-full border transition-colors',
+        small ? 'h-7 px-2.5 text-xs' : 'h-9 px-3 text-sm',
         on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-muted',
       )}
     >
@@ -200,20 +202,26 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
                 )}
               </div>
 
-              <div className="flex flex-col gap-2">
-                <span id={`${id}-meals`} className="text-muted-foreground">{t('plan.randomMeals')}</span>
-                <div role="group" aria-labelledby={`${id}-meals`} className="flex flex-wrap gap-2">
-                  <Chip on={allSlots} onClick={() => chooseSlots(allSlots ? [] : [...MEAL_SLOTS])}>{t('plan.randomAll')}</Chip>
+              {/* "All" sits beside the name of what it turns on or off, apart
+                  from the choices themselves. */}
+              <div role="group" aria-labelledby={`${id}-meals`} className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span id={`${id}-meals`} className="text-muted-foreground">{t('plan.randomMeals')}</span>
+                  <Chip small on={allSlots} onClick={() => chooseSlots(allSlots ? [] : [...MEAL_SLOTS])}>{t('plan.randomAll')}</Chip>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   {MEAL_SLOTS.map((slot) => (
                     <Chip key={slot} on={slots.includes(slot)} onClick={() => toggleSlot(slot)}>{slotLabel[slot]}</Chip>
                   ))}
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <span id={`${id}-days`} className="text-muted-foreground">{t('plan.randomDays')}</span>
-                <div role="group" aria-labelledby={`${id}-days`} className="flex flex-wrap gap-2">
-                  <Chip on={allDays} onClick={() => chooseDays(allDays ? [] : weekISO)}>{t('plan.randomAll')}</Chip>
+              <div role="group" aria-labelledby={`${id}-days`} className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span id={`${id}-days`} className="text-muted-foreground">{t('plan.randomDays')}</span>
+                  <Chip small on={allDays} onClick={() => chooseDays(allDays ? [] : weekISO)}>{t('plan.randomAll')}</Chip>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   {week.map((date, i) => (
                     <Chip key={weekISO[i]} on={days.includes(weekISO[i])} onClick={() => toggleDay(weekISO[i])}>{dayName.format(date)}</Chip>
                   ))}
