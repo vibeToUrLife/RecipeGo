@@ -16,19 +16,36 @@ import { pinnedHeight } from '@/lib/pinned-height'
 // starts to scroll.
 export const HOLD_MS = 350
 export const SLOP_PX = 8
-// Within this far of the top (below what's pinned there) or of the bottom of
-// the screen, the page scrolls, faster the nearer the edge, up to FASTEST_PX a
-// frame.
-const EDGE_PX = 72
-const FASTEST_PX = 18
+// Near the top of the screen (below what's pinned there) or its bottom, the
+// page scrolls under the finger. Near is within a fifth of what's on screen
+// (EDGE_SHARE, and at least EDGE_PX), not a thin strip at the very edge to be
+// hunted for. It starts at SLOWEST, steady enough to stop on the day wanted,
+// and goes faster the nearer the edge, up to FASTEST at it and past it (over
+// the header); and faster still the longer the finger stays, up to BOOST times
+// as fast after BOOST_MS, for a day at the other end of the week. In px a
+// millisecond, so it's as fast on a 120Hz screen as on a 60Hz one.
+const EDGE_SHARE = 0.2
+const EDGE_PX = 88
+const SLOWEST = 0.25
+const FASTEST = 1.2
+const BOOST = 2
+const BOOST_MS = 1500
+// The most time one frame moves it on by, after the phone stalls.
+const LONGEST_FRAME_MS = 48
 
-// How far to scroll this frame (negative: up) with the finger at y, between top
-// and bottom.
-export function edgeScroll(y: number, top: number, bottom: number): number {
-  const into = (depth: number) => Math.ceil(FASTEST_PX * Math.min(1, depth / EDGE_PX))
-  if (y < top + EDGE_PX) return -into(top + EDGE_PX - y)
-  if (y > bottom - EDGE_PX) return into(y - (bottom - EDGE_PX))
+// How fast to scroll, in px a millisecond (negative: up), with the finger at y
+// and the page showing between top and bottom.
+export function edgeSpeed(y: number, top: number, bottom: number): number {
+  const zone = Math.max(EDGE_PX, (bottom - top) * EDGE_SHARE)
+  const at = (depth: number) => SLOWEST + (FASTEST - SLOWEST) * Math.min(1, depth / zone)
+  if (y < top + zone) return -at(top + zone - y)
+  if (y > bottom - zone) return at(y - (bottom - zone))
   return 0
+}
+
+// How many times faster that is, `held` ms after the finger reached the edge.
+export function edgeBoost(held: number): number {
+  return 1 + (BOOST - 1) * Math.min(1, Math.max(0, held) / BOOST_MS)
 }
 
 export interface TouchDragHandlers {
@@ -79,6 +96,14 @@ export function useTouchDrag(
     let frame = 0
     let copy: HTMLElement | null = null
     let target: string | null = null
+    // Whether the finger has moved since it picked the thing up: until it has,
+    // the page stays put, even if it was picked up near an edge.
+    let moved = false
+    // The time of the frame before (null: none yet), which edge the finger was
+    // at then (-1 the top, 1 the bottom, 0 neither), and since when.
+    let last: number | null = null
+    let edge = 0
+    let since = 0
 
     const under = () => {
       const found = document.elementFromPoint(x, y)?.closest(`[${attribute}]`)?.getAttribute(attribute) ?? null
@@ -90,10 +115,17 @@ export function useTouchDrag(
     const place = () => {
       if (copy) copy.style.transform = `translate(${x - grabX}px, ${y - grabY}px) scale(1.03)`
     }
-    const scroll = () => {
-      const by = edgeScroll(y, top, window.innerHeight)
-      if (by) {
-        window.scrollBy(0, by)
+    const scroll = (now: number) => {
+      const speed = moved ? edgeSpeed(y, top, window.innerHeight) : 0
+      // Reaching an edge, or leaving one, starts the speeding up over.
+      if (Math.sign(speed) !== edge) {
+        edge = Math.sign(speed)
+        since = now
+      }
+      const ms = last === null ? 16 : Math.min(LONGEST_FRAME_MS, Math.max(0, now - last))
+      last = now
+      if (speed) {
+        window.scrollBy(0, speed * edgeBoost(now - since) * ms)
         under()
       }
       frame = requestAnimationFrame(scroll)
@@ -122,6 +154,9 @@ export function useTouchDrag(
       place()
       document.body.append(copy)
       top = pinnedHeight()
+      moved = false
+      last = null
+      edge = 0
       lift()
       under()
       frame = requestAnimationFrame(scroll)
@@ -162,6 +197,7 @@ export function useTouchDrag(
         return
       }
       if (e.cancelable) e.preventDefault() // the page stays put under it
+      if (Math.hypot(x - startX, y - startY) > SLOP_PX) moved = true
       place()
       under()
     }
