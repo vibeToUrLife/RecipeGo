@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeRamp, edgeSpeed } from '@/lib/use-touch-drag'
+import { edgeRamp, edgeSpeed, flingSpeed, FLING_DECAY, FLING_MAX, FLING_SAMPLE_MS, FLING_STOP, SLOP_PX } from '@/lib/use-carry'
 
 // The page scrolls under a finger carrying something only near the top (below
 // what's pinned there, here 100px) and the bottom (here 700px) of the screen:
@@ -71,5 +71,57 @@ describe('edgeRamp', () => {
 
   it('never runs backward', () => {
     expect(edgeRamp(-16)).toBe(0)
+  })
+})
+
+// A second finger swiping the page, let go of: how fast it glides on.
+describe('flingSpeed', () => {
+  // A finger going steadily from 600px down the screen at `speed` px a
+  // millisecond (negative: up), seen every 16ms for `ms` ms.
+  const swipe = (speed: number, ms: number) => {
+    const trail = []
+    for (let t = 0; t <= ms; t += 16) trail.push({ t, y: 600 + speed * t })
+    return trail
+  }
+
+  it('glides on the way the finger went, as fast as it went at the end', () => {
+    // Up the screen 1px a millisecond: the page goes on down, at that.
+    const up = swipe(-1, 192)
+    expect(flingSpeed(600, up, 600 - 192, 192)).toBeCloseTo(1, 5)
+    const down = swipe(0.5, 192)
+    expect(flingSpeed(600, down, 600 + 96, 192)).toBeCloseTo(-0.5, 5)
+    // Slow at first and quick at the end: quick.
+    const late = [{ t: 0, y: 600 }, { t: 400, y: 590 }, { t: 450, y: 540 }, { t: 500, y: 490 }]
+    expect(flingSpeed(600, late, 490, 500)).toBeCloseTo(1, 1)
+  })
+
+  it('doesn’t glide after a tap, or a swipe that stopped first', () => {
+    expect(flingSpeed(600, [{ t: 0, y: 600 }, { t: 30, y: 600 - SLOP_PX }], 600 - SLOP_PX, 40)).toBe(0)
+    const stopped = swipe(-1, 192)
+    expect(flingSpeed(600, stopped, 600 - 192, 192 + FLING_SAMPLE_MS + 1)).toBe(0)
+  })
+
+  it('doesn’t glide for a crawl', () => {
+    // 20px in 2s: a swipe, but too slow to send the page anywhere.
+    expect(flingSpeed(600, swipe(-FLING_STOP / 2, 2000), 600 - 20, 2000)).toBe(0)
+  })
+
+  it('makes out no fling from two moves close together, nor a wild one from a flick', () => {
+    // 12px in 2ms is no 6px a millisecond.
+    expect(flingSpeed(600, [{ t: 0, y: 600 }], 588, 2)).toBeCloseTo(12 / 16, 5)
+    expect(flingSpeed(600, swipe(-20, 64), 600 - 20 * 64, 64)).toBe(FLING_MAX)
+    expect(flingSpeed(600, swipe(20, 64), 600 + 20 * 64, 64)).toBe(-FLING_MAX)
+  })
+
+  it('glides a little way, not off down the week: under 900px at the fastest', () => {
+    // The sum of a millisecond's worth at a time, slowing as it goes.
+    let speed = FLING_MAX
+    let gone = 0
+    while (speed >= FLING_STOP) {
+      gone += speed
+      speed *= FLING_DECAY
+    }
+    expect(gone).toBeGreaterThan(500)
+    expect(gone).toBeLessThan(900)
   })
 })

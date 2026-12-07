@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
 import { clearWeekAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
-import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
 import { toast } from 'sonner'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
@@ -27,8 +26,8 @@ vi.mock('@/components/add-meal-dialog', () => ({ AddMealDialog: () => null }))
 // Just the title, with a ✓ after it once eaten, to show which meal sits in which
 // slot and whether it's been eaten; and the button that ticks it (named by a
 // label, not text, so it isn't counted as a meal).
-// What each meal was handed for a finger carrying it (see PlannedMeal), for the
-// tests to play the finger.
+// What each meal was handed for carrying it about (see PlannedMeal), for the
+// tests to play the mouse or the finger.
 type Carry = { onDragOver?: (cell: string | null) => void; onDrop?: (cell: string) => void }
 const carried: Record<string, Carry> = {}
 vi.mock('@/components/planned-meal', () => ({
@@ -130,109 +129,19 @@ const mealsIn = (el: HTMLElement) =>
   within(el).queryAllByText(/Roast Chicken|Soup/).map((n) => n.textContent)
 
 describe('WeekPlanner drag and drop', () => {
-  // A drag in progress, as the browser shows it to each slot it passes over.
-  const drag = (data: Record<string, string>) => ({
-    types: Object.keys(data),
-    getData: (type: string) => data[type] ?? '',
-    dropEffect: 'none',
-  })
-  const mealDrag = (id: string) => drag({ [PLAN_ENTRY_DRAG_TYPE]: id })
-
   beforeEach(() => {
     vi.mocked(movePlanEntryAction).mockReset()
     vi.mocked(movePlanEntryAction).mockResolvedValue({ ok: true })
     vi.mocked(toast.error).mockClear()
   })
 
-  it('moves a meal dropped on another slot there at once, and saves it', async () => {
-    let release!: () => void
-    vi.mocked(movePlanEntryAction).mockImplementation(
-      () => new Promise((res) => { release = () => res({ ok: true }) }),
-    )
-    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    const wedLunch = slot('Wed 1 Jul', 'plan.lunch')
-
-    // Taking the drag is what lets the browser drop it here; the slot lights up.
-    expect(fireEvent.dragOver(wedLunch, { dataTransfer: mealDrag('e1') })).toBe(false)
-    expect(wedLunch).toHaveClass('ring-2')
-    fireEvent.drop(wedLunch, { dataTransfer: mealDrag('e1') })
-
-    expect(movePlanEntryAction).toHaveBeenCalledWith('e1', '2026-07-01', 'lunch')
-    expect(wedLunch).not.toHaveClass('ring-2')
-    // There before the server answers, after the soup that was added first…
-    expect(mealsIn(wedLunch)).toEqual(['Soup', 'Roast Chicken'])
-    expect(mealsIn(slot('Mon 29 Jun', 'plan.dinner'))).toEqual([])
-
-    await act(async () => { release() })
-    // …and the server's copy, sorted by day alone, leaves it where it landed.
-    rerender(<WeekPlanner {...week} entries={[{ ...chicken, plan_date: '2026-07-01', meal_slot: 'lunch' }, soup]} />)
-    expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup', 'Roast Chicken'])
-  })
-
-  it('leaves a meal dropped back on its own slot alone', () => {
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    fireEvent.drop(slot('Mon 29 Jun', 'plan.dinner'), { dataTransfer: mealDrag('e1') })
-    expect(movePlanEntryAction).not.toHaveBeenCalled()
-  })
-
-  it('puts the meal back and says why when the move fails', async () => {
-    vi.mocked(movePlanEntryAction).mockResolvedValue({ error: 'Could not update your plan. Please try again.' })
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    fireEvent.drop(slot('Wed 1 Jul', 'plan.lunch'), { dataTransfer: mealDrag('e1') })
-
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not update your plan. Please try again.'))
-    await waitFor(() => expect(mealsIn(slot('Mon 29 Jun', 'plan.dinner'))).toEqual(['Roast Chicken']))
-    expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup'])
-  })
-
-  it('ignores dragged text, links and files', () => {
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    const wedLunch = slot('Wed 1 Jul', 'plan.lunch')
-    const text = drag({ 'text/plain': 'e1' })
-
-    // Not taken, so the browser won't drop it here.
-    expect(fireEvent.dragOver(wedLunch, { dataTransfer: text })).toBe(true)
-    expect(wedLunch).not.toHaveClass('ring-2')
-    fireEvent.drop(wedLunch, { dataTransfer: text })
-    expect(movePlanEntryAction).not.toHaveBeenCalled()
-  })
-
-  it("ignores a meal that isn't on this week's grid", () => {
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    fireEvent.drop(slot('Wed 1 Jul', 'plan.lunch'), { dataTransfer: mealDrag('from-another-tab') })
-    expect(movePlanEntryAction).not.toHaveBeenCalled()
-  })
-
-  it('stops lighting up a slot once the drag has left it', () => {
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    const wedLunch = slot('Wed 1 Jul', 'plan.lunch')
-    const leave = (to: Element) => {
-      const e = new Event('dragleave', { bubbles: true })
-      Object.defineProperty(e, 'relatedTarget', { value: to })
-      fireEvent(wedLunch, e)
-    }
-    fireEvent.dragOver(wedLunch, { dataTransfer: mealDrag('e1') })
-
-    leave(within(wedLunch).getByText('Soup')) // onto a meal inside it: still over it
-    expect(wedLunch).toHaveClass('ring-2')
-    leave(document.body)
-    expect(wedLunch).not.toHaveClass('ring-2')
-  })
-})
-
-describe('WeekPlanner drag and drop with a finger', () => {
-  beforeEach(() => {
-    vi.mocked(movePlanEntryAction).mockReset()
-    vi.mocked(movePlanEntryAction).mockResolvedValue({ ok: true })
-  })
-
-  it('marks each slot for a finger to find it by', () => {
+  it('marks each slot for the pointer to find it by', () => {
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     expect(slot('Wed 1 Jul', 'plan.lunch')).toHaveAttribute('data-plan-cell', '2026-07-01 lunch')
     expect(slot('Mon 29 Jun', 'plan.dinner')).toHaveAttribute('data-plan-cell', '2026-06-29 dinner')
   })
 
-  it('lights up the slot under the finger, and only while it’s there', () => {
+  it('lights up the slot under the pointer, and only while it’s there', () => {
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     const wedLunch = slot('Wed 1 Jul', 'plan.lunch')
     act(() => carried.e1.onDragOver!('2026-07-01 lunch'))
@@ -242,13 +151,37 @@ describe('WeekPlanner drag and drop with a finger', () => {
   })
 
   it('moves a meal let go of on another slot there at once, and saves it', async () => {
-    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    let release!: () => void
+    vi.mocked(movePlanEntryAction).mockImplementation(
+      () => new Promise((res) => { release = () => res({ ok: true }) }),
+    )
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    act(() => carried.e1.onDragOver!('2026-07-01 lunch'))
     act(() => carried.e1.onDrop!('2026-07-01 lunch'))
+    act(() => carried.e1.onDragOver!(null))
+
     expect(movePlanEntryAction).toHaveBeenCalledWith('e1', '2026-07-01', 'lunch')
+    expect(slot('Wed 1 Jul', 'plan.lunch')).not.toHaveClass('ring-2')
+    // There before the server answers, after the soup that was added first…
     expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup', 'Roast Chicken'])
     expect(mealsIn(slot('Mon 29 Jun', 'plan.dinner'))).toEqual([])
-    await waitFor(() => expect(movePlanEntryAction).toHaveBeenCalledTimes(1))
+
+    await act(async () => { release() })
+    // …and the server's copy, sorted by day alone, leaves it where it landed.
+    rerender(<WeekPlanner {...week} entries={[{ ...chicken, plan_date: '2026-07-01', meal_slot: 'lunch' }, soup]} />)
+    expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup', 'Roast Chicken'])
   })
+
+  it('puts the meal back and says why when the move fails', async () => {
+    vi.mocked(movePlanEntryAction).mockResolvedValue({ error: 'Could not update your plan. Please try again.' })
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    act(() => carried.e1.onDrop!('2026-07-01 lunch'))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not update your plan. Please try again.'))
+    await waitFor(() => expect(mealsIn(slot('Mon 29 Jun', 'plan.dinner'))).toEqual(['Roast Chicken']))
+    expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup'])
+  })
+
 
   it('leaves a meal let go of on its own slot, or somewhere it can’t make out, alone', () => {
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)

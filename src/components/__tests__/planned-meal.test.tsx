@@ -3,8 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PlannedMeal } from '@/components/planned-meal'
 import { updatePlanNoteAction } from '@/app/plan/actions'
-import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
-import { DWELL_MS, DWELL_OVER_TARGET_MS, HOLD_MS, SLOP_PX } from '@/lib/use-touch-drag'
+import { DWELL_MS, DWELL_OVER_TARGET_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
 import { pinnedHeight } from '@/lib/pinned-height'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
@@ -147,47 +146,6 @@ describe('PlannedMeal note', () => {
 })
 
 describe('PlannedMeal dragging', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  // jsdom has no matchMedia; this answers the hook's "is there a mouse?" query.
-  const mouse = (present: boolean) =>
-    vi.stubGlobal('matchMedia', () => ({
-      matches: present,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }))
-  const chip = () => screen.getByLabelText('plan.viewRecipe').parentElement!
-
-  it('drags on a computer, carrying the meal and fading while it goes', async () => {
-    mouse(true)
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
-    expect(chip()).toHaveAttribute('draggable', 'true')
-
-    const data: Record<string, string> = {}
-    const dataTransfer = {
-      setData: (type: string, value: string) => { data[type] = value },
-      effectAllowed: 'all',
-    }
-    fireEvent.dragStart(chip(), { dataTransfer })
-
-    expect(data).toEqual({ [PLAN_ENTRY_DRAG_TYPE]: 'e1' })
-    expect(dataTransfer.effectAllowed).toBe('move')
-    await waitFor(() => expect(chip()).toHaveClass('opacity-50'))
-
-    fireEvent.dragEnd(chip())
-    expect(chip()).not.toHaveClass('opacity-50')
-  })
-
-  it("doesn't drag on a phone or tablet", () => {
-    mouse(false)
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
-    expect(chip()).toHaveAttribute('draggable', 'false')
-  })
-})
-
-describe('PlannedMeal dragging with a finger', () => {
   const frames: FrameRequestCallback[] = []
   // What the screen has under the finger: the slot the test puts there.
   let under: Element | null = null
@@ -220,6 +178,36 @@ describe('PlannedMeal dragging with a finger', () => {
     act(() => { vi.advanceTimersByTime(HOLD_MS) })
     finger('touchmove', 20, to)
   }
+  // The mouse, as the browser reports it: its button pressed on the chip (the
+  // left, unless a test says otherwise), then moved and let go wherever it is,
+  // which the window hears of; false when that was kept from doing anything
+  // of its own.
+  const mouse = (type: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number, init: PointerEventInit = {}) => {
+    const e = new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 1, clientX: x, clientY: y,
+      button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, ...init,
+    })
+    let done = true
+    act(() => { done = (type === 'pointerdown' ? chip() : document.body).dispatchEvent(e) })
+    return done
+  }
+  // The mouse picks it up at y, moving it a little, then carries it to `to`.
+  const drag = (y: number, to: number) => {
+    mouse('pointerdown', 20, y)
+    mouse('pointermove', 20, y + MOUSE_SLOP_PX + 1)
+    mouse('pointermove', 20, to)
+  }
+  // A second finger, elsewhere on the page, at `at` ms.
+  const second = (type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel', y: number, at: number) => {
+    const point = { identifier: 8, clientX: 200, clientY: y }
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    const gone = type === 'touchend' || type === 'touchcancel'
+    Object.assign(e, { touches: gone ? [] : [point], changedTouches: [point] })
+    Object.defineProperty(e, 'timeStamp', { value: at })
+    let done = true
+    act(() => { done = document.body.dispatchEvent(e) })
+    return done
+  }
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -227,14 +215,13 @@ describe('PlannedMeal dragging with a finger', () => {
     scrolled = []
     vi.spyOn(window, 'scrollBy').mockImplementation(((_x: number, by: number) => { scrolled.push(by) }) as typeof window.scrollBy)
     vi.mocked(pinnedHeight).mockReturnValue(0)
-    // A phone: no mouse.
-    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
     vi.stubGlobal('cancelAnimationFrame', () => {})
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => under })
     slotAt('2026-07-20 dinner')
   })
   afterEach(() => {
+    act(() => { vi.runOnlyPendingTimers() }) // nothing left waiting for the next test
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -478,6 +465,29 @@ describe('PlannedMeal dragging with a finger', () => {
     expect(scrolled.at(-1)! / sixtieth).toBeCloseTo(3, 5)
   })
 
+  it('puts it back on Esc too, from a keyboard by the tablet, say', () => {
+    const p = props()
+    render(<PlannedMeal {...p} />)
+    carry(300, 400)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(copies()).toBe(0)
+    expect(p.onDragOver).toHaveBeenLastCalledWith(null)
+    act(() => { finger('touchend', 20, 400) })
+    expect(p.onDrop).not.toHaveBeenCalled()
+  })
+
+  it('gives up the drag if the meal goes meanwhile (taken off on another device, say)', () => {
+    const p = props()
+    const { unmount } = render(<PlannedMeal {...p} />)
+    carry(300, 400)
+    act(() => unmount())
+    expect(screen.queryAllByText('Roast Chicken')).toEqual([]) // no copy left behind
+    expect(p.onDrop).not.toHaveBeenCalled()
+    expect(p.onDragOver).toHaveBeenLastCalledWith(null) // its slot doesn't stay lit
+    expect(document.documentElement).not.toHaveAttribute('data-carrying')
+    expect(second('touchmove', 400, 0)).toBe(true) // and the page is the browser's again
+  })
+
   it('gives up the drag if the phone takes the touch away', () => {
     const p = props()
     render(<PlannedMeal {...p} />)
@@ -489,18 +499,312 @@ describe('PlannedMeal dragging with a finger', () => {
     expect(p.onDrop).not.toHaveBeenCalled()
   })
 
-  it('picks nothing up with a mouse (that drags it), nor with nowhere to drop it', () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
-    const { unmount } = render(<PlannedMeal {...props()} />)
-    finger('touchstart', 20, 20)
-    act(() => { vi.advanceTimersByTime(HOLD_MS) })
-    expect(chip()).not.toHaveClass('opacity-50')
-    unmount()
-
-    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  it('picks nothing up with nowhere to drop it, nor shows that it could', () => {
     render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
     finger('touchstart', 20, 20)
     act(() => { vi.advanceTimersByTime(HOLD_MS) })
     expect(chip()).not.toHaveClass('opacity-50')
+    finger('touchend', 20, 20)
+    drag(20, 300)
+    expect(chip()).not.toHaveClass('opacity-50')
+    expect(copies()).toBe(0)
+    expect(screen.queryByTitle('plan.dragToMove')).toBeNull()
+  })
+
+  describe('with the mouse', () => {
+    it('picks it up once the mouse has moved it a little, and carries it to the slot it’s let go on', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      expect(screen.getByTitle('plan.dragToMove')).toBeInTheDocument()
+      mouse('pointerdown', 20, 20)
+      mouse('pointermove', 20, 20 + MOUSE_SLOP_PX) // a click's wobble
+      expect(chip()).not.toHaveClass('opacity-50')
+      expect(copies()).toBe(0)
+
+      mouse('pointermove', 20, 20 + MOUSE_SLOP_PX + 1)
+      // Picked up: faded where it was, a copy under the pointer, its own slot
+      // lit, and a closed hand all over the page.
+      expect(chip()).toHaveClass('opacity-50')
+      expect(copies()).toBe(1)
+      expect(p.onDragOver).toHaveBeenLastCalledWith('2026-07-20 dinner')
+      expect(document.documentElement).toHaveAttribute('data-carrying')
+
+      slotAt('2026-07-22 lunch')
+      mouse('pointermove', 20, 300)
+      expect(p.onDragOver).toHaveBeenLastCalledWith('2026-07-22 lunch')
+      mouse('pointerup', 20, 300)
+      expect(p.onDrop).toHaveBeenCalledWith('2026-07-22 lunch')
+      expect(chip()).not.toHaveClass('opacity-50')
+      expect(copies()).toBe(0)
+      expect(p.onDragOver).toHaveBeenLastCalledWith(null)
+      expect(document.documentElement).not.toHaveAttribute('data-carrying')
+
+      // Done with: the mouse dragging something else about later is no
+      // business of its.
+      mouse('pointermove', 20, 500)
+      expect(copies()).toBe(0)
+    })
+
+    it('keeps the copy where the meal was taken hold of, under the pointer', () => {
+      render(<PlannedMeal {...props()} />)
+      vi.spyOn(chip(), 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 10, y: 15, width: 200, height: 30 }))
+      // Taken hold of 10px across and 5px down it, and picked up a little way
+      // off from there.
+      mouse('pointerdown', 20, 20)
+      mouse('pointermove', 24, 23)
+      mouse('pointermove', 40, 300)
+      const copy = screen.getAllByText('Roast Chicken')[1].closest<HTMLElement>('[aria-hidden]')!
+      expect(copy.style.transform).toBe('translate(30px, 295px) scale(1.03)')
+      expect(copy.style.width).toBe('200px')
+    })
+
+    it('leaves a click a click', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      mouse('pointerdown', 20, 20)
+      mouse('pointermove', 22, 21)
+      mouse('pointerup', 22, 21)
+      fireEvent.click(screen.getByLabelText('plan.viewRecipe'))
+      expect(screen.getByTestId('recipe-view')).toBeInTheDocument()
+      expect(p.onDragOver).not.toHaveBeenCalled()
+    })
+
+    it('makes no click of letting go, and only of that', () => {
+      render(<PlannedMeal {...props()} />)
+      drag(20, 300)
+      mouse('pointerup', 20, 300)
+      // The click that comes of it, on the meal the press began on.
+      expect(fireEvent.click(screen.getAllByLabelText('plan.viewRecipe')[0])).toBe(false)
+      expect(screen.queryByTestId('recipe-view')).toBeNull()
+
+      act(() => { vi.advanceTimersByTime(0) })
+      fireEvent.click(screen.getByLabelText('plan.viewRecipe'))
+      expect(screen.getByTestId('recipe-view')).toBeInTheDocument()
+    })
+
+    it('lets the wheel scroll the page meanwhile, and finds the slot that brings under the pointer', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      drag(20, 300)
+      expect(fireEvent.wheel(document.body, { deltaY: 120 })).toBe(true)
+      slotAt('2026-07-23 breakfast')
+      fireEvent.scroll(window)
+      expect(p.onDragOver).toHaveBeenLastCalledWith('2026-07-23 breakfast')
+      mouse('pointerup', 20, 300)
+      expect(p.onDrop).toHaveBeenCalledWith('2026-07-23 breakfast')
+
+      // Put down, the page scrolling is no business of its.
+      p.onDragOver.mockClear()
+      slotAt('2026-07-24 lunch')
+      fireEvent.scroll(window)
+      expect(p.onDragOver).not.toHaveBeenCalled()
+    })
+
+    it('scrolls the page near the bottom of the window, and off it', () => {
+      render(<PlannedMeal {...props()} />)
+      drag(400, window.innerHeight - 5)
+      frames60(0, UP_TO_SPEED)
+      expect(total()).toBeGreaterThan(0)
+      expect(scrolled.every((by) => by > 0)).toBe(true)
+
+      // Off the window there's nothing to drop it on, and no waiting.
+      under = null
+      mouse('pointermove', 20, window.innerHeight + 40)
+      scrolled = []
+      frames60(UP_TO_SPEED + 16, UP_TO_SPEED + 200)
+      expect(scrolled.length).toBeGreaterThan(0)
+      expect(scrolled.every((by) => by > 0)).toBe(true)
+    })
+
+    it('puts it back on Esc; letting go then drops nothing, and makes no click', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      drag(20, 300)
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+      expect(chip()).not.toHaveClass('opacity-50')
+      expect(copies()).toBe(0)
+      expect(p.onDragOver).toHaveBeenLastCalledWith(null)
+      expect(document.documentElement).not.toHaveAttribute('data-carrying')
+
+      // Moved on with the button still down, it isn't picked up again…
+      mouse('pointermove', 20, 400)
+      expect(copies()).toBe(0)
+      // …nor dropped when the button's let go, which is no click.
+      mouse('pointerup', 20, 400)
+      expect(p.onDrop).not.toHaveBeenCalled()
+      expect(fireEvent.click(screen.getByLabelText('plan.viewRecipe'))).toBe(false)
+      expect(screen.queryByTestId('recipe-view')).toBeNull()
+    })
+
+    it('leaves other keys alone', () => {
+      render(<PlannedMeal {...props()} />)
+      drag(20, 300)
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) })
+      expect(copies()).toBe(1)
+    })
+
+    it('leaves the other buttons, and fingers, to themselves', () => {
+      render(<PlannedMeal {...props()} />)
+      mouse('pointerdown', 20, 20, { button: 2, buttons: 2 })
+      expect(fireEvent.contextMenu(chip())).toBe(true) // the right button's menu, as ever
+      mouse('pointermove', 20, 300, { buttons: 2 })
+      expect(copies()).toBe(0)
+      mouse('pointerup', 20, 300)
+
+      mouse('pointerdown', 20, 20, { pointerType: 'touch' })
+      mouse('pointermove', 20, 300, { pointerType: 'touch' })
+      expect(copies()).toBe(0)
+    })
+
+    it('keeps a right click from opening a menu mid-carry, and only then', () => {
+      render(<PlannedMeal {...props()} />)
+      expect(fireEvent.contextMenu(chip())).toBe(true)
+      drag(20, 300)
+      expect(fireEvent.contextMenu(chip())).toBe(false)
+    })
+
+    it('gives up the drag once the button is let go of unseen, or the window is left', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      drag(20, 300)
+      // Back over the page with the button up: let go of outside the window.
+      mouse('pointermove', 20, 310, { buttons: 0 })
+      expect(copies()).toBe(0)
+      expect(p.onDragOver).toHaveBeenLastCalledWith(null)
+
+      drag(20, 300)
+      expect(copies()).toBe(1)
+      act(() => { window.dispatchEvent(new Event('blur')) })
+      expect(copies()).toBe(0)
+      mouse('pointerup', 20, 300)
+
+      drag(20, 300)
+      act(() => { window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 })) })
+      expect(copies()).toBe(0)
+      mouse('pointerup', 20, 300)
+      expect(p.onDrop).not.toHaveBeenCalled()
+    })
+
+    it('keeps the browser’s own drag from starting', () => {
+      render(<PlannedMeal {...props()} />)
+      expect(fireEvent.dragStart(chip())).toBe(false)
+    })
+
+    it('takes no mouse while a finger has it', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      carry(300, 300)
+      mouse('pointerdown', 20, 300)
+      mouse('pointermove', 20, 400)
+      mouse('pointerup', 20, 400)
+      expect(copies()).toBe(1)
+      expect(p.onDrop).not.toHaveBeenCalled()
+    })
+
+    it('takes no finger while the mouse has it', () => {
+      render(<PlannedMeal {...props()} />)
+      mouse('pointerdown', 20, 20)
+      finger('touchstart', 20, 20)
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      expect(copies()).toBe(0)
+    })
+  })
+
+  describe('with a second finger', () => {
+    it('swipes the page along while the first carries it, and finds the slot that brings under the first', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      carry(300, 300)
+      expect(second('touchstart', 500, 0)).toBe(false) // no tap, and no zoom
+      slotAt('2026-07-23 lunch')
+      expect(second('touchmove', 450, 16)).toBe(false) // the page doesn't move of itself…
+      expect(scrolled).toEqual([50]) // …but with the finger
+      expect(p.onDragOver).toHaveBeenLastCalledWith('2026-07-23 lunch')
+      second('touchmove', 470, 32)
+      expect(scrolled).toEqual([50, -20])
+
+      act(() => { finger('touchend', 20, 300) })
+      expect(p.onDrop).toHaveBeenCalledWith('2026-07-23 lunch')
+    })
+
+    it('leaves a second finger to the browser before the meal is picked up, and once it’s let go', () => {
+      render(<PlannedMeal {...props()} />)
+      finger('touchstart', 20, 300)
+      expect(second('touchstart', 500, 0)).toBe(true)
+      second('touchend', 500, 10)
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      act(() => { finger('touchend', 20, 300) })
+      expect(second('touchstart', 500, 20)).toBe(true)
+      expect(second('touchmove', 400, 36)).toBe(true)
+      expect(scrolled).toEqual([])
+    })
+
+    it('holds the page still while it’s on it, the edge waiting again once it’s gone', () => {
+      render(<PlannedMeal {...props()} />)
+      carry(400, window.innerHeight - 20)
+      frames60(0, UP_TO_SPEED)
+      expect(total()).toBeGreaterThan(0)
+      second('touchstart', 300, UP_TO_SPEED)
+      scrolled = []
+      frames60(UP_TO_SPEED + 16, UP_TO_SPEED + 1000)
+      expect(scrolled).toEqual([])
+
+      second('touchend', 300, UP_TO_SPEED + 1000) // a tap: nothing to glide on
+      const t = UP_TO_SPEED + 1016
+      frames60(t, t + WAIT - 16)
+      expect(scrolled).toEqual([])
+      frames60(t + WAIT, t + WAIT + 300)
+      expect(total()).toBeGreaterThan(0)
+    })
+
+    // A quick swipe up, 100px in 56ms, let go of while still going.
+    const flick = () => {
+      second('touchstart', 600, 0)
+      second('touchmove', 570, 16)
+      second('touchmove', 540, 32)
+      second('touchmove', 510, 48)
+      second('touchend', 500, 56)
+      scrolled = []
+    }
+
+    it('sends the page gliding on after a quick swipe, slower and slower till it stops', () => {
+      render(<PlannedMeal {...props()} />)
+      carry(300, 300)
+      flick()
+      const t = frames60(100, 3100)
+      expect(scrolled[0]).toBeGreaterThan(20) // on down, the way the finger sent it
+      scrolled.slice(1).forEach((by, i) => expect(by).toBeLessThan(scrolled[i]))
+      expect(total()).toBeGreaterThan(300)
+      expect(total()).toBeLessThan(900)
+      scrolled = []
+      frames60(t + 16, t + 500)
+      expect(scrolled).toEqual([])
+    })
+
+    it('stops the gliding page for a finger put on it', () => {
+      render(<PlannedMeal {...props()} />)
+      carry(300, 300)
+      flick()
+      frames60(100, 300)
+      expect(total()).toBeGreaterThan(0)
+      second('touchstart', 400, 310)
+      scrolled = []
+      frames60(316, 1000)
+      expect(scrolled).toEqual([])
+    })
+
+    it('sends it nowhere after a swipe that stopped before letting go, or that the phone took away', () => {
+      render(<PlannedMeal {...props()} />)
+      carry(300, 300)
+      second('touchstart', 600, 0)
+      second('touchmove', 500, 50)
+      second('touchend', 500, 400)
+      second('touchstart', 600, 500)
+      second('touchmove', 550, 516)
+      second('touchcancel', 500, 532)
+      scrolled = []
+      frames60(600, 1600)
+      expect(scrolled).toEqual([])
+    })
   })
 })

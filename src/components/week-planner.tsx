@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition, type DragEvent } from 'react'
+import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
@@ -14,7 +14,6 @@ import {
   weekDays, fromISODate, toISODate, addWeeks,
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
-import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
 import { pinnedHeight } from '@/lib/pinned-height'
 import {
@@ -111,26 +110,10 @@ export function WeekPlanner({
     window.scrollTo({ top: top + window.scrollY - pinnedHeight() - 12 })
   }, [weekStartISO, todayInView])
 
-  // Drag and drop: a slot takes a meal dragged from the grid, and lights up
-  // while one is held over it. With a mouse that's the browser's drag and drop;
-  // with a finger, PlannedMeal finds the slot by its data-plan-cell and says
-  // which (see PlannedMeal).
-  function allowMealDrop(e: DragEvent, cell: string) {
-    if (!e.dataTransfer.types.includes(PLAN_ENTRY_DRAG_TYPE)) return
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setDropCell(cell)
-  }
-
-  function dropMeal(e: DragEvent, planDate: string, slot: MealSlot) {
-    const id = e.dataTransfer.getData(PLAN_ENTRY_DRAG_TYPE)
-    if (!id) return
-    e.preventDefault()
-    setDropCell(null)
-    moveMeal(id, planDate, slot)
-  }
-
-  // A finger let go of the meal over a slot: its cell, "YYYY-MM-DD slot".
+  // Drag and drop: a slot takes a meal carried there from the grid (with the
+  // mouse or a finger), and lights up while one is held over it. PlannedMeal
+  // finds the slot by its data-plan-cell and says which: its cell,
+  // "YYYY-MM-DD slot".
   function dropMealOnCell(id: string, cell: string) {
     const [planDate, slot] = cell.split(' ')
     if (!(MEAL_SLOTS as readonly string[]).includes(slot)) return
@@ -139,8 +122,7 @@ export function WeekPlanner({
 
   function moveMeal(id: string, planDate: string, slot: MealSlot) {
     const entry = optimistic.find((x) => x.id === id)
-    // Only a meal from this week's grid (one dragged in from another tab would be
-    // moved without ever showing here), and only to somewhere new.
+    // Only a meal still on this week's grid, and only to somewhere new.
     if (!entry || (entry.plan_date === planDate && entry.meal_slot === slot)) return
     startMove(async () => {
       setOptimistic((prev) => prev.map((x) => (x.id === id ? { ...x, plan_date: planDate, meal_slot: slot } : x)))
@@ -260,7 +242,7 @@ export function WeekPlanner({
         </div>
       </div>
 
-      <div className="grid gap-3" onDragEnd={() => setDropCell(null)}>
+      <div className="grid gap-3">
         {days.map((d) => {
           const iso = toISODate(d)
           const day = grouped[iso] ?? { breakfast: [], lunch: [], dinner: [] }
@@ -291,15 +273,6 @@ export function WeekPlanner({
                     <div
                       key={slot}
                       data-plan-cell={cell}
-                      onDragEnter={(e) => allowMealDrop(e, cell)}
-                      onDragOver={(e) => allowMealDrop(e, cell)}
-                      onDragLeave={(e) => {
-                        // Moving onto one of its own children isn't leaving.
-                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                          setDropCell((c) => (c === cell ? null : c))
-                        }
-                      }}
-                      onDrop={(e) => dropMeal(e, iso, slot)}
                       className={cn(
                         'rounded-lg bg-muted/40 p-2 print:border',
                         dropCell === cell && 'bg-primary/10 ring-2 ring-primary/40',

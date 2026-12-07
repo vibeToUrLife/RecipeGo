@@ -83,6 +83,15 @@
   h1, h2, h3, h4 { @apply font-serif; }
 }
 
+/* Something carried about the page (lib/use-carry.ts): a closed hand wherever
+   the mouse takes it, and no text selected on the way. */
+html[data-carrying],
+html[data-carrying] * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
 /* The welcome animation on opening the app (components/splash.tsx): the egg
    lands, the yolk drops in, the name rises (about 1.3s), and then it waits,
    the yolk breathing, until the page under it has loaded. Here it hides

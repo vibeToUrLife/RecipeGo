@@ -16,9 +16,7 @@ import {
 } from '@/app/plan/actions'
 import { NOTE_MAX } from '@/lib/plan/note'
 import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
-import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
-import { useFinePointer } from '@/lib/use-fine-pointer'
-import { useTouchDrag } from '@/lib/use-touch-drag'
+import { useCarry } from '@/lib/use-carry'
 import type { MealPlanEntryView } from '@/lib/db-types'
 import { useT } from '@/components/i18n-provider'
 import { NoteIcon } from '@/components/icons'
@@ -26,8 +24,8 @@ import { cn } from '@/lib/utils'
 
 // onToggleEaten: the ✓ was pressed. The grid owns the eaten state, so it can
 // show the change at once and put it back if the save fails. onDragOver and
-// onDrop: carried by a finger, the slot it's over as it goes (null: none), and
-// the one it was let go on (see below).
+// onDrop: carried about, the slot it's over as it goes (null: none), and the
+// one it was let go on (see below); without them it stays put.
 export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
   entry: MealPlanEntryView
   onToggleEaten: () => void
@@ -43,16 +41,13 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
   const [slot, setSlot] = useState<MealSlot>(entry.meal_slot)
   const [note, setNote] = useState(entry.note ?? '')
   const [pending, start] = useTransition()
-  // Drag it onto another slot of the week to move it: with the mouse on a
-  // computer, the browser's own drag and drop; on a phone or tablet, where that
-  // doesn't start from a touch, a long press picks it up and the finger carries
-  // it (lib/use-touch-drag.ts), onto any slot carrying data-plan-cell. The edit
-  // dialog moves it too.
-  const canDrag = useFinePointer()
-  const fingerDrag = !canDrag && !!onDrop
+  // Drag it onto another slot of the week to move it, with the mouse, or a
+  // finger after a long press (lib/use-carry.ts), onto any slot carrying
+  // data-plan-cell; the page scrolls meanwhile. The edit dialog moves it too.
+  const canDrag = !!onDrop
   const [dragging, setDragging] = useState(false)
   const chip = useRef<HTMLDivElement>(null)
-  useTouchDrag(chip, 'data-plan-cell', fingerDrag, {
+  useCarry(chip, 'data-plan-cell', canDrag, {
     onLift: () => setDragging(true),
     onOver: (cell) => onDragOver?.(cell),
     onDrop: (cell) => {
@@ -89,32 +84,26 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
     <>
       <div
         ref={chip}
-        draggable={canDrag}
-        onDragStart={(e) => {
-          e.dataTransfer.setData(PLAN_ENTRY_DRAG_TYPE, entry.id)
-          e.dataTransfer.effectAllowed = 'move'
-          // Fade it only once the browser has taken its picture for the drag.
-          setTimeout(() => setDragging(true))
-        }}
-        onDragEnd={() => setDragging(false)}
         className={cn(
           'flex items-stretch overflow-hidden rounded-md text-sm',
           eaten ? 'bg-background/40' : 'bg-background',
           dragging && 'opacity-50',
-          // A long press picks it up, rather than selecting its text or
-          // opening the phone's menu for it.
-          fingerDrag && 'select-none [-webkit-touch-callout:none]',
+          // Pressing and moving it (or a long press) picks it up, rather than
+          // selecting its text or opening the phone's menu for it.
+          canDrag && 'select-none [-webkit-touch-callout:none]',
         )}
       >
         {/* The whole chip drags; the grip only shows that it can, and only
             where there's a mouse. */}
-        <span
-          aria-hidden
-          title={t('plan.dragToMove')}
-          className="hidden cursor-grab items-center pl-1 text-muted-foreground active:cursor-grabbing pointer-fine:flex print:hidden"
-        >
-          <GripVertical className="size-3.5" />
-        </span>
+        {canDrag && (
+          <span
+            aria-hidden
+            title={t('plan.dragToMove')}
+            className="hidden cursor-grab items-center pl-1 text-muted-foreground active:cursor-grabbing pointer-fine:flex print:hidden"
+          >
+            <GripVertical className="size-3.5" />
+          </span>
+        )}
         <button
           type="button"
           onClick={() => setViewOpen(true)}
