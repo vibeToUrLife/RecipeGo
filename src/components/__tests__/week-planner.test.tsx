@@ -443,7 +443,8 @@ describe('WeekPlanner random fill', () => {
 
 describe('WeekPlanner delete all', () => {
   const ask = () => fireEvent.click(screen.getByRole('button', { name: 'plan.clearAll' }))
-  const yes = () => screen.getByRole('button', { name: 'plan.confirmClearAll' })
+  const asking = () => screen.queryByRole('dialog')
+  const yes = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'plan.clearConfirm' })
   const mondayDinner = () => mealsIn(slot('Mon 29 Jun', 'plan.dinner'))
   const wednesdayLunch = () => mealsIn(slot('Wed 1 Jul', 'plan.lunch'))
   beforeEach(() => {
@@ -453,21 +454,30 @@ describe('WeekPlanner delete all', () => {
     vi.mocked(toast.error).mockClear()
   })
 
-  it('asks first, then takes every meal off the week in view at once, and says how many went', async () => {
+  it('asks first, in a pop-up of its own, then takes every meal off the week in view at once', async () => {
     let release!: () => void
     vi.mocked(clearWeekAction).mockImplementation(() => new Promise((res) => { release = () => res({ removed: 2 }) }))
     const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} roomId="room-1" />)
+    // Nothing to answer until it's pressed.
+    expect(asking()).toBeNull()
     ask()
-    // Nothing yet: it wants a yes, and the safe choice has the focus.
+    // A pop-up that says what's about to go, not another button in the row:
+    // nothing yet, it wants a yes, and the safe choice has the focus.
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'plan.clearTitle' })).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('plan.clearBody')
+    // (The page behind is hidden from screen readers while it asks.)
+    expect(screen.getByRole('button', { name: 'plan.copyLastWeek', hidden: true }).parentElement).not.toContainElement(yes())
     expect(clearWeekAction).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'common.cancel' })).toHaveFocus()
+    expect(within(dialog).getByRole('button', { name: 'common.cancel' })).toHaveFocus()
     expect(mondayDinner()).toEqual(['Roast Chicken'])
 
     fireEvent.click(yes())
     expect(clearWeekAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
-    // Gone from the screen before the server answers.
+    // Gone from the screen before the server answers, and so is the question.
     expect(mondayDinner()).toEqual([])
     expect(wednesdayLunch()).toEqual([])
+    await waitFor(() => expect(asking()).toBeNull())
 
     await act(async () => { release() })
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('plan.clearedAll'))
@@ -476,12 +486,27 @@ describe('WeekPlanner delete all', () => {
     expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeDisabled()
   })
 
-  it('backs out on Cancel, deleting nothing', () => {
+  it('says a room’s plan goes for everyone in it, and only for a room', () => {
+    const { unmount } = render(<WeekPlanner {...week} entries={[chicken, soup]} roomId="room-1" />)
+    ask()
+    expect(screen.getByRole('dialog')).toHaveTextContent('plan.clearRoom')
+    unmount()
+
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     ask()
-    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('plan.clearBody')
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('plan.clearRoom')
+  })
+
+  it.each([
+    ['Cancel', () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+  ])('backs out on %s, deleting nothing', async (_how, back) => {
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    ask()
+    back()
+    await waitFor(() => expect(asking()).toBeNull())
     expect(clearWeekAction).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
     expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeEnabled()
     expect(mondayDinner()).toEqual(['Roast Chicken'])
   })
@@ -512,18 +537,19 @@ describe('WeekPlanner delete all', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it('stops asking when the week changes, or when someone else has deleted them meanwhile', () => {
+  it('stops asking when the week changes, or when someone else has deleted them meanwhile', async () => {
     const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     ask()
     rerender(<WeekPlanner {...week} entries={[]} />)
-    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    await waitFor(() => expect(asking()).toBeNull())
     // And doesn't start asking again by itself when a meal comes back.
     rerender(<WeekPlanner {...week} entries={[chicken]} />)
-    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    expect(asking()).toBeNull()
 
     ask()
+    expect(asking()).not.toBeNull()
     rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[meal({ id: 'n1', plan_date: '2026-07-06' })]} />)
-    expect(screen.queryByRole('button', { name: 'plan.confirmClearAll' })).toBeNull()
+    await waitFor(() => expect(asking()).toBeNull())
     expect(clearWeekAction).not.toHaveBeenCalled()
   })
 })

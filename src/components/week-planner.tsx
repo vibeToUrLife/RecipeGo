@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AddMealDialog } from '@/components/add-meal-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
@@ -241,7 +242,7 @@ export function WeekPlanner({
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
           <RandomFillDialog weekStartISO={weekStartISO} recipeCount={recipes.length} roomId={roomId} avoid={seen.gone} />
-          <ClearWeekButton key={weekStartISO} count={optimistic.length} disabled={clearing} onConfirm={clearWeek} />
+          <ClearWeekButton key={weekStartISO} count={optimistic.length} inRoom={!!roomId} disabled={clearing} onConfirm={clearWeek} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
               none planned) there is nothing to add. */}
@@ -331,38 +332,51 @@ export function WeekPlanner({
   )
 }
 
-// "Delete all" for the week in view. It asks first, the same two-step as
-// clearing the shopping list: eaten meals go too, and on a room's plan,
-// everyone's.
-function ClearWeekButton({ count, disabled, onConfirm }: { count: number; disabled: boolean; onConfirm: () => void }) {
+// "Delete all" for the week in view. It asks first, in a dialog of its own:
+// eaten meals go too, and on a room's plan, everyone's.
+function ClearWeekButton({ count, inRoom, disabled, onConfirm }: {
+  count: number
+  inRoom: boolean
+  disabled: boolean
+  onConfirm: () => void
+}) {
   const t = useT()
-  const [confirming, setConfirming] = useState(false)
+  const [asking, setAsking] = useState(false)
   // Nothing left to ask about (someone else just deleted them, say).
-  if (confirming && count === 0) setConfirming(false)
+  if (asking && count === 0) setAsking(false)
 
-  if (!confirming || count === 0) {
-    return (
-      <Button type="button" variant="outline" disabled={disabled || count === 0} onClick={() => setConfirming(true)}>
+  return (
+    <>
+      <Button type="button" variant="outline" disabled={disabled || count === 0} onClick={() => setAsking(true)}>
         <Trash2 className="size-4" /> {t('plan.clearAll')}
       </Button>
-    )
-  }
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        type="button"
-        variant="destructive"
-        onClick={() => {
-          setConfirming(false)
-          onConfirm()
-        }}
-      >
-        {t('plan.confirmClearAll', { n: count })}
-      </Button>
-      {/* Focus lands on the safe choice, so a second Enter backs out. */}
-      <Button type="button" variant="ghost" autoFocus onClick={() => setConfirming(false)}>
-        {t('common.cancel')}
-      </Button>
-    </div>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{t('plan.clearTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('plan.clearBody', { n: count })}
+              {inRoom && <> {t('plan.clearRoom')}</>}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            {/* Focus lands on the safe choice, so Enter backs out. */}
+            <Button type="button" variant="outline" autoFocus onClick={() => setAsking(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                setAsking(false)
+                onConfirm()
+              }}
+            >
+              <Trash2 className="size-4" /> {t('plan.clearConfirm')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
