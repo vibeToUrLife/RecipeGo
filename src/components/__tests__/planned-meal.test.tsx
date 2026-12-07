@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PlannedMeal } from '@/components/planned-meal'
 import { updatePlanNoteAction } from '@/app/plan/actions'
 import { PLAN_ENTRY_DRAG_TYPE } from '@/lib/plan/drag'
-import { HOLD_MS, SLOP_PX } from '@/lib/use-touch-drag'
+import { DWELL_MS, DWELL_OVER_TARGET_MS, HOLD_MS, SLOP_PX } from '@/lib/use-touch-drag'
 import { pinnedHeight } from '@/lib/pinned-height'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
@@ -301,76 +301,181 @@ describe('PlannedMeal dragging with a finger', () => {
     expect(copies()).toBe(0)
   })
 
+  // Frames every 16ms (as at 60 a second), from `from` up to `to` ms; the time
+  // of the last.
+  const frames60 = (from: number, to: number) => {
+    let at = from
+    for (; at + 16 <= to; at += 16) frame(at)
+    frame(at)
+    return at
+  }
+  const total = () => scrolled.reduce((sum, by) => sum + by, 0)
+  // How long a finger over a slot (as these are, unless a test says not) waits
+  // at the edge before the page goes, and when it's up to speed.
+  const WAIT = DWELL_OVER_TARGET_MS
+  const UP_TO_SPEED = WAIT + 500
+
   it('scrolls the page while it’s held near the bottom of the screen', () => {
     render(<PlannedMeal {...props()} />)
     finger('touchstart', 20, 20)
     act(() => { vi.advanceTimersByTime(HOLD_MS) })
     finger('touchmove', 20, window.innerHeight - 5)
-    frame(0)
+    frames60(0, UP_TO_SPEED + 200)
     expect(window.scrollBy).toHaveBeenCalledWith(0, expect.any(Number))
-    expect(scrolled[0]).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by > 0)).toBe(true)
+    expect(total()).toBeGreaterThan(100)
   })
 
   it('scrolls it up while it’s held near the top, counting from below what’s pinned there', () => {
-    // A header 200px tall: 300px down is a little way below it.
+    // A header 200px tall: 270px down is a little way below it.
     vi.mocked(pinnedHeight).mockReturnValue(200)
     render(<PlannedMeal {...props()} />)
-    carry(500, 300)
-    frame(0)
-    expect(scrolled).toHaveLength(1)
-    expect(scrolled[0]).toBeLessThan(0)
+    carry(500, 270)
+    frames60(0, UP_TO_SPEED)
+    expect(scrolled.length).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by < 0)).toBe(true)
   })
 
-  it('a fair way in from the edge, not only right at it', () => {
-    render(<PlannedMeal {...props()} />)
-    carry(400, window.innerHeight - 120)
-    frame(0)
-    // Already a few px a frame.
-    expect(scrolled[0]).toBeGreaterThanOrEqual(3)
-  })
-
-  it('doesn’t scroll the page away from under what was picked up near an edge, until the finger moves', () => {
-    render(<PlannedMeal {...props()} />)
-    carry(window.innerHeight - 30, window.innerHeight - 28) // a finger's wobble isn't moving
-    frame(0)
-    frame(16)
-    expect(scrolled).toEqual([])
-    finger('touchmove', 20, window.innerHeight - 10)
-    frame(32)
-    expect(scrolled).toHaveLength(1)
-    expect(scrolled[0]).toBeGreaterThan(0)
-  })
-
-  it('goes faster the longer it’s held there, and slow again once it’s been away', () => {
+  it('waits a moment over a slot near the edge, which the finger may be there to drop on, then gets going gently', () => {
     render(<PlannedMeal {...props()} />)
     carry(400, window.innerHeight - 60)
-    frame(1000)
-    frame(1016)
-    const first = scrolled.at(-1)!
-    for (let at = 1032; at <= 2600; at += 16) frame(at)
-    expect(scrolled.at(-1)!).toBeGreaterThan(first * 1.8)
+    frames60(0, WAIT - 16)
+    expect(scrolled).toEqual([])
+    frames60(WAIT, WAIT + 300)
+    expect(total()).toBeGreaterThan(0)
+    expect(total()).toBeLessThan(30)
+    // Held there, it's off.
+    frames60(WAIT + 316, WAIT + 1200)
+    expect(total()).toBeGreaterThan(300)
+  })
 
+  it('gets going sooner over the header, where there’s nothing to drop it on', () => {
+    vi.mocked(pinnedHeight).mockReturnValue(100)
+    // Just below the header, over a slot: still waiting a while on.
+    const { unmount } = render(<PlannedMeal {...props()} />)
+    carry(500, 150)
+    frames60(0, DWELL_MS + 150)
+    expect(scrolled).toEqual([])
+    unmount()
+    frames.length = 0
+
+    // Over the header itself: going already.
+    render(<PlannedMeal {...props()} />)
+    under = null
+    carry(500, 60)
+    frames60(1000, 1000 + DWELL_MS + 150)
+    expect(scrolled.length).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by < 0)).toBe(true)
+  })
+
+  it('keeps going once it has, over slots or not', () => {
+    vi.mocked(pinnedHeight).mockReturnValue(100)
+    render(<PlannedMeal {...props()} />)
+    under = null
+    carry(500, 60)
+    const going = frames60(0, DWELL_MS + 200)
+    const before = scrolled.at(-1)!
+    expect(before).toBeLessThan(0)
+    // The page scrolling brings a slot under the finger: every frame still
+    // scrolls it, faster and faster, no wait and no starting over.
+    slotAt('2026-07-19 dinner')
+    scrolled = []
+    const first = going + 16
+    const lastFrame = frames60(first, first + 200)
+    expect(scrolled).toHaveLength((lastFrame - first) / 16 + 1)
+    expect(scrolled[0]).toBeLessThan(before)
+    scrolled.slice(1).forEach((by, i) => expect(by).toBeLessThan(scrolled[i]))
+  })
+
+  it('doesn’t scroll the page away from under what was picked up near an edge, until the finger heads for it', () => {
+    render(<PlannedMeal {...props()} />)
+    carry(window.innerHeight - 30, window.innerHeight - 28) // a finger's wobble isn't moving
+    frames60(0, 1000)
+    expect(scrolled).toEqual([])
+    finger('touchmove', 20, window.innerHeight - 10)
+    frames60(1016, 1016 + UP_TO_SPEED)
+    expect(scrolled.length).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by > 0)).toBe(true)
+  })
+
+  it('starts each pick-up afresh, whichever way the finger went the time before', () => {
+    render(<PlannedMeal {...props()} />)
+    carry(400, window.innerHeight - 20)
+    frames60(0, UP_TO_SPEED)
+    expect(total()).toBeGreaterThan(0)
+    finger('touchend', 20, window.innerHeight - 20)
+    frames.length = 0 // that drag's frames are over
+    scrolled = []
+    // Picked up again near the bottom, and held there.
+    carry(window.innerHeight - 30, window.innerHeight - 28)
+    frames60(2000, 2000 + UP_TO_SPEED)
+    expect(scrolled).toEqual([])
+  })
+
+  it('doesn’t set the page off upward under a meal picked up near the top and carried down', () => {
+    render(<PlannedMeal {...props()} />)
+    // Picked up 40px down, and on its way down, still near the top.
+    carry(40, 80)
+    frames60(0, 1500)
+    expect(scrolled).toEqual([])
+    // Heading back up there, it does.
+    finger('touchmove', 20, 50)
+    frames60(1516, 1516 + UP_TO_SPEED)
+    expect(scrolled.length).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by < 0)).toBe(true)
+  })
+
+  it('stops the page as soon as the finger turns back, even still near the edge, but not for a wobble', () => {
+    render(<PlannedMeal {...props()} />)
+    carry(400, window.innerHeight - 20)
+    frames60(0, UP_TO_SPEED)
+    expect(total()).toBeGreaterThan(0)
+    // 10px back: a wobble, it carries on.
+    finger('touchmove', 20, window.innerHeight - 30)
+    scrolled = []
+    frames60(UP_TO_SPEED + 16, UP_TO_SPEED + 100)
+    expect(total()).toBeGreaterThan(0)
+    // 30px back from the furthest it went: turned round, it stops.
+    finger('touchmove', 20, window.innerHeight - 50)
+    scrolled = []
+    frames60(UP_TO_SPEED + 116, UP_TO_SPEED + 1000)
+    expect(scrolled).toEqual([])
+  })
+
+  it('goes faster the longer it’s held there, and waits and starts from standing again once it’s been away', () => {
+    render(<PlannedMeal {...props()} />)
+    carry(400, window.innerHeight - 60)
+    // Up to speed, and then twice that 1.5s on.
+    frames60(1000, 1000 + UP_TO_SPEED + 16)
+    const settled = scrolled.at(-1)!
+    frames60(1000 + UP_TO_SPEED + 32, 1000 + UP_TO_SPEED + 1532)
+    expect(scrolled.at(-1)! / settled).toBeCloseTo(2, 1)
+
+    const t = 1000 + UP_TO_SPEED + 1548
     finger('touchmove', 20, 400)
     scrolled = []
-    frame(2616)
+    frame(t)
     expect(scrolled).toEqual([])
+    // Back there, it waits again, and starts slowly.
     finger('touchmove', 20, window.innerHeight - 60)
-    frame(2632)
-    frame(2648)
-    expect(scrolled.at(-1)!).toBeCloseTo(first, 0)
+    frames60(t + 16, t + WAIT)
+    expect(scrolled).toEqual([])
+    frames60(t + WAIT + 16, t + WAIT + 48)
+    expect(scrolled.at(-1)!).toBeGreaterThan(0)
+    expect(scrolled.at(-1)!).toBeLessThan(settled * 0.05)
   })
 
   it('scrolls by the time each frame took, as far a second at 120 frames as at 60, and not miles after a stall', () => {
     render(<PlannedMeal {...props()} />)
     carry(400, window.innerHeight - 60)
-    frame(1000)
-    frame(1016)
-    frame(1024)
-    const [, sixtieth, hundredTwentieth] = scrolled
-    expect(hundredTwentieth / sixtieth).toBeCloseTo(0.5, 1)
-    // Two seconds without a frame.
-    frame(3024)
-    expect(scrolled.at(-1)!).toBeLessThan(sixtieth * 8)
+    // At full speed, twice over: a frame 16ms after the one before, then one 8ms after.
+    const t = frames60(1000, 1000 + UP_TO_SPEED + 1600)
+    const sixtieth = scrolled.at(-1)!
+    frame(t + 8)
+    expect(scrolled.at(-1)! / sixtieth).toBeCloseTo(0.5, 5)
+    // Two seconds without a frame: no more than three frames' worth.
+    frame(t + 2008)
+    expect(scrolled.at(-1)! / sixtieth).toBeCloseTo(3, 5)
   })
 
   it('gives up the drag if the phone takes the touch away', () => {

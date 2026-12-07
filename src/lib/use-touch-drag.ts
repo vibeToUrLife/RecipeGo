@@ -17,35 +17,54 @@ import { pinnedHeight } from '@/lib/pinned-height'
 export const HOLD_MS = 350
 export const SLOP_PX = 8
 // Near the top of the screen (below what's pinned there) or its bottom, the
-// page scrolls under the finger. Near is within a fifth of what's on screen
-// (EDGE_SHARE, and at least EDGE_PX), not a thin strip at the very edge to be
-// hunted for. It starts at SLOWEST, steady enough to stop on the day wanted,
-// and goes faster the nearer the edge, up to FASTEST at it and past it (over
-// the header); and faster still the longer the finger stays, up to BOOST times
-// as fast after BOOST_MS, for a day at the other end of the week. In px a
-// millisecond, so it's as fast on a 120Hz screen as on a 60Hz one.
-const EDGE_SHARE = 0.2
-const EDGE_PX = 88
-const SLOWEST = 0.25
+// page scrolls under the finger, toward that edge. Near is within EDGE_SHARE of
+// what's on screen, kept between EDGE_MIN_PX and EDGE_MAX_PX: easy to get a
+// finger into, yet leaving the slots just inside it to be dropped on. The
+// speed it heads for goes from SLOWEST_SHARE of FASTEST where the edge begins
+// up to FASTEST at it and past it (over the header), in px a millisecond, so
+// it's as fast on a 120Hz screen as on a 60Hz one.
+const EDGE_SHARE = 0.15
+const EDGE_MIN_PX = 56
+const EDGE_MAX_PX = 96
 const FASTEST = 1.2
+const SLOWEST_SHARE = 0.2
+// It waits a moment first: DWELL_OVER_TARGET_MS with the finger over something
+// it can be dropped on, as the finger may have gone there to drop it (and takes
+// a moment to see it light up), and finds the page still where it was; and
+// DWELL_MS over anything else (the header, or off the bottom of the screen),
+// where it can only be wanting the page to scroll. Then it gets going from
+// standing, gently, over RAMP_MS; then goes on speeding up the longer the
+// finger stays, to BOOST times as fast BOOST_MS later, for a day at the other
+// end of the week.
+export const DWELL_MS = 150
+export const DWELL_OVER_TARGET_MS = 450
+const RAMP_MS = 500
 const BOOST = 2
 const BOOST_MS = 1500
+// It only scrolls toward an edge the finger is heading for, so a meal picked
+// up near the top and carried down doesn't set the page off upward; heading
+// back by TURN_PX, more than a finger's wobble, has turned it round, and stops
+// the page at once.
+const TURN_PX = 16
 // The most time one frame moves it on by, after the phone stalls.
 const LONGEST_FRAME_MS = 48
 
-// How fast to scroll, in px a millisecond (negative: up), with the finger at y
-// and the page showing between top and bottom.
+// The speed to head for, in px a millisecond (negative: up), with the finger
+// at y and the page showing between top and bottom.
 export function edgeSpeed(y: number, top: number, bottom: number): number {
-  const zone = Math.max(EDGE_PX, (bottom - top) * EDGE_SHARE)
-  const at = (depth: number) => SLOWEST + (FASTEST - SLOWEST) * Math.min(1, depth / zone)
+  const zone = Math.min(EDGE_MAX_PX, Math.max(EDGE_MIN_PX, (bottom - top) * EDGE_SHARE))
+  const at = (depth: number) => FASTEST * (SLOWEST_SHARE + (1 - SLOWEST_SHARE) * Math.min(1, depth / zone))
   if (y < top + zone) return -at(top + zone - y)
   if (y > bottom - zone) return at(y - (bottom - zone))
   return 0
 }
 
-// How many times faster that is, `held` ms after the finger reached the edge.
-export function edgeBoost(held: number): number {
-  return 1 + (BOOST - 1) * Math.min(1, Math.max(0, held) / BOOST_MS)
+// How much of that speed to scroll at, `going` ms after the page got going:
+// none at first, all of it after RAMP_MS, and up to BOOST times it.
+export function edgeRamp(going: number): number {
+  const t = Math.max(0, going)
+  if (t < RAMP_MS) return (t / RAMP_MS) ** 2
+  return 1 + (BOOST - 1) * Math.min(1, (t - RAMP_MS) / BOOST_MS)
 }
 
 export interface TouchDragHandlers {
@@ -96,14 +115,19 @@ export function useTouchDrag(
     let frame = 0
     let copy: HTMLElement | null = null
     let target: string | null = null
-    // Whether the finger has moved since it picked the thing up: until it has,
-    // the page stays put, even if it was picked up near an edge.
-    let moved = false
-    // The time of the frame before (null: none yet), which edge the finger was
-    // at then (-1 the top, 1 the bottom, 0 neither), and since when.
+    // Which way the finger is heading since it picked the thing up (-1 up, 1
+    // down, 0 not moved yet: the page stays put, even near an edge), and the
+    // furthest it has gone that way.
+    let heading = 0
+    let furthest = 0
+    // The time of the frame before (null: none yet); which way the finger was
+    // asking the page to scroll then (-1 up, 1 down, 0 not), since when, and
+    // when the page got going after its wait (null: it hasn't yet). Once going,
+    // it keeps going, over slots or not.
     let last: number | null = null
     let edge = 0
     let since = 0
+    let going: number | null = null
 
     const under = () => {
       const found = document.elementFromPoint(x, y)?.closest(`[${attribute}]`)?.getAttribute(attribute) ?? null
@@ -115,17 +139,35 @@ export function useTouchDrag(
     const place = () => {
       if (copy) copy.style.transform = `translate(${x - grabX}px, ${y - grabY}px) scale(1.03)`
     }
+    const steer = () => {
+      if (!heading) {
+        if (Math.abs(y - furthest) > SLOP_PX) {
+          heading = Math.sign(y - furthest)
+          furthest = y
+        }
+      } else if ((y - furthest) * heading > 0) {
+        furthest = y
+      } else if (Math.abs(y - furthest) > TURN_PX) {
+        heading = -heading
+        furthest = y
+      }
+    }
     const scroll = (now: number) => {
-      const speed = moved ? edgeSpeed(y, top, window.innerHeight) : 0
-      // Reaching an edge, or leaving one, starts the speeding up over.
+      const near = edgeSpeed(y, top, window.innerHeight)
+      const speed = Math.sign(near) === heading ? near : 0
+      // Reaching an edge, leaving it or turning back starts it over: a wait,
+      // then from standing.
       if (Math.sign(speed) !== edge) {
         edge = Math.sign(speed)
         since = now
+        going = null
       }
+      if (speed && going === null && now - since >= (target ? DWELL_OVER_TARGET_MS : DWELL_MS)) going = now
       const ms = last === null ? 16 : Math.min(LONGEST_FRAME_MS, Math.max(0, now - last))
       last = now
-      if (speed) {
-        window.scrollBy(0, speed * edgeBoost(now - since) * ms)
+      const by = going === null ? 0 : speed * edgeRamp(now - going) * ms
+      if (by) {
+        window.scrollBy(0, by)
         under()
       }
       frame = requestAnimationFrame(scroll)
@@ -154,9 +196,10 @@ export function useTouchDrag(
       place()
       document.body.append(copy)
       top = pinnedHeight()
-      moved = false
+      heading = 0
+      furthest = y
       last = null
-      edge = 0
+      edge = 0 // so reaching an edge starts with a wait
       lift()
       under()
       frame = requestAnimationFrame(scroll)
@@ -197,7 +240,7 @@ export function useTouchDrag(
         return
       }
       if (e.cancelable) e.preventDefault() // the page stays put under it
-      if (Math.hypot(x - startX, y - startY) > SLOP_PX) moved = true
+      steer()
       place()
       under()
     }
