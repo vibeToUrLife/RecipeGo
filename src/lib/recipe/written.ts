@@ -55,7 +55,7 @@ const AFTER = says(
 const HEADINGS: [Kind, RegExp][] = [
   ['ingredients', /\bingredients?\W*$/i],
   ['method', /^\W*(?:how to|to|let['’]s|how i) (?:make|cook|prepare|bake|assemble)\b|\b(?:method|directions|instructions)\W*$/i],
-  ['after', /^\W*(?:.*\b(?:tips|notes|variations?|substitutions?|storage)|(?:how to|to) (?:store|serve|freeze|reheat)\b.*|(?:what|why|can|is|are|more|frequently)\b.*)\W*$/i],
+  ['after', /^\W*(?:.*\b(?:tips|notes|variations?|substitutions?|storage)|how to serve\b.*|(?:how )?to (?:store|freeze|reheat)\b.*|(?:what|why|can|is|are|more|frequently)\b.*)\W*$/i],
 ]
 function kindOf(text: string, heading: number): Kind | undefined {
   if (text.length > MAX_HEADING) return undefined

@@ -74,6 +74,53 @@ describe('writtenRecipe', () => {
     expect(read(`<h1>价目表</h1>${amounts}`)).toBeNull() // only a list with amounts, which much else has
   })
 
+  const STEPS = ['Whisk it all together until it’s smooth.', 'Fry them in butter, one at a time.']
+  const steps = STEPS.map((step) => `<p>${step}</p>`).join('')
+  const things = '<p>200 g flour</p><p>2 eggs</p>'
+
+  it('tells a heading from a sentence with its word in it, and from what’s only in bold in one', () => {
+    expect(read(`<p>Ingredients</p>${things}<p>Method</p><p>Mix all the ingredients in a bowl, by any method.</p><p>Notes on the pan: fry them in a <b>small</b> one.</p>`)).toMatchObject({
+      ingredients: ['200 g flour', '2 eggs'], instructions: ['Mix all the ingredients in a bowl, by any method.', 'Notes on the pan: fry them in a small one.'],
+    })
+  })
+
+  it('leaves out what its parts are called', () => {
+    expect(read(`<h3>Ingredients</h3>${things}<h3>For the sauce</h3><p>1 tbsp soy sauce</p><p><b>To serve</b></p><p>A lemon</p>
+      <h3>Method</h3><p><b>The batter</b></p><p>${STEPS[0]}</p><h4>To serve</h4><p>${STEPS[1]}</p>`)).toMatchObject({
+      ingredients: ['200 g flour', '2 eggs', '1 tbsp soy sauce', 'A lemon'], instructions: STEPS,
+    })
+    expect(read(`<h2>用料</h2><table><tr><td>豆腐</td><td>1块</td></tr><tr><td>酱油</td><td>2勺</td></tr><tr><td>咸鲜</td><td>口味</td></tr><tr><td>简单</td><td>难度</td></tr></table>`)?.ingredients).toEqual(['豆腐 1块', '酱油 2勺'])
+  })
+
+  it('stops where the page goes on to something else, heading or not', () => {
+    for (const next of ['<p>Notes:</p>', '<p>12 comments</p>', '<p>You may also like</p>', '<h2>More pancakes</h2>', '<p>小贴士：</p>', '<script>window.ads = ["Buy a new pan today, for half the price."]</script><footer>']) {
+      expect(read(`<p>Ingredients</p>${things}<p>Method</p>${steps}${next}<p>I like mine with 2 spoons of syrup, and a bit of lemon.</p>`.replace(/(<script.*)<p>I like.*$/, '$1'))?.instructions).toEqual(STEPS)
+    }
+  })
+
+  it('tells the numbers of steps from others', () => {
+    // Amounts that happen to run 1, 2, 3.
+    expect(read(`<p>Ingredients</p><p>1 egg</p><p>2 onions</p><p>3 carrots</p><p>Method</p>${steps}`)).toMatchObject({ ingredients: ['1 egg', '2 onions', '3 carrots'], instructions: STEPS })
+    // One that isn't next.
+    const numbered = STEPS.map((step, i) => `<p>${i + 1}. ${step}</p>`).join('')
+    expect(read(`<p>Ingredients</p>${things}<p>Method</p>${numbered}<p>7. December, by Jo, who can’t get enough of them</p>`)?.instructions).toEqual(STEPS)
+    // Without a heading of their own, they end the ingredients.
+    expect(read(`<p>Ingredients</p>${things}${numbered}`)).toMatchObject({ ingredients: ['200 g flour', '2 eggs'], instructions: STEPS })
+  })
+
+  it.each([
+    ['a heading that doesn’t say so', '<h2>Off we go</h2>'],
+    ['none', ''],
+  ])('finds steps under %s', (_, heading) => {
+    expect(read(`<h2>Ingredients</h2><ul><li>200 g flour</li><li>2 eggs</li></ul>${heading}<p>Whisk the eggs into the flour, a little at a time, until it’s all smooth.</p><p>${STEPS[1]}</p>`)?.instructions)
+      .toEqual(['Whisk the eggs into the flour, a little at a time, until it’s all smooth.', STEPS[1]])
+  })
+
+  it('has all of a list without a heading, also what has no amount', () => {
+    expect(read(`<p>Good for a Sunday.</p><ul><li>Salt</li><li>200 g flour</li><li>100 ml milk</li><li>50 g butter</li><li>2 eggs</li><li>Pepper</li></ul><h2>Method</h2>${steps}`)?.ingredients)
+      .toEqual(['Salt', '200 g flour', '100 ml milk', '50 g butter', '2 eggs', 'Pepper'])
+  })
+
   it('finds the steps where they come first', () => {
     expect(read(`<h2>Method</h2><p>Bring the stock to a boil and add the lentils to it.</p><p>Simmer them for an hour, then serve.</p>
       <h2>Ingredients</h2><p>1 l stock</p><p>200 g lentils</p>`)).toMatchObject({
@@ -96,6 +143,7 @@ describe('writtenRecipe', () => {
     ['4人份', '准备时间：20分钟', '烹饪时间：1小时30分钟', [4, 20, 90]],
     ['Yields: 12 cookies', 'Preparation: 1 hr', 'Baking time: 25-30 min', [12, 60, 30]],
     ['Serving size: 80 g', 'Prepared with love', 'Cooked in 1 pot', [null, undefined, undefined]],
+    ['Makes 500 ml', '', '', [null, undefined, undefined]],
   ])('reads “%s”, “%s” and “%s”', (serves, prep, cook, wanted) => {
     const out = read(`<h1>Stew</h1><p>${serves}</p><p>${prep}</p><p>${cook}</p><h2>Ingredients</h2><ul><li>1 kg beef</li></ul>`)!
     expect([out.servings, out.prepMinutes, out.cookMinutes]).toEqual(wanted)
@@ -106,6 +154,8 @@ describe('writtenRecipe', () => {
     for (const page of [
       '<h1>About us</h1><p>We’re 3 friends who like to cook, and have done so for 20 years in 2 kitchens.</p>',
       `<h1>Gold price today</h1><table>${rows('1 g|RM 512', '5 g|RM 2,530', '10 g|RM 5,020', '1 kg|RM 498,000')}</table><p>Prices are for reference only, and change through the day with the market.</p>`,
+      `<h1>We buy gold</h1><table>${rows('1 g|RM 512', '5 g|RM 2,530', '10 g|RM 5,020', '1 kg|RM 498,000')}</table><p>Prices are for reference only, and change through the day.</p><p>Bring the receipt and your identity card when you sell us any.</p>`,
+      `<h1>What’s in it</h1><table>${rows('Protein|6 g', 'Fat|4 g', 'Sodium|1 g', 'Fibre|2 g')}</table><p>Per 100 g, going by what each of the ingredients has in it.</p><p>Talk to your doctor before you change what you eat for it.</p>`,
       `<h1>Versions</h1><table>${rows('14.0.1|219,874|9/21/2026', '14.0.0|1,402,113|9/2/2026', '13.0.4|429,360|9/16/2025')}</table><ol><li>Install the package with the command line tool.</li><li>Add it to the project’s own settings file.</li></ol>`,
       '<h1>How to install it</h1><ol><li>Download the 2 files from the page over there.</li><li>Put them where the others are, and restart it.</li></ol>',
       '', 'Hello', '{"not": "a page"}',
@@ -123,5 +173,10 @@ describe('writtenRecipe', () => {
     ['of one line', '材料：' + '盐、'.repeat(500_000)],
   ])('isn’t held up by a page %s', (_, html) => {
     expect(() => read(html)).not.toThrow()
+  })
+  it('looks no further than the first 10,000 lines', () => {
+    const recipe = `<h2>Ingredients</h2>${things}<h2>Method</h2>${steps}`
+    expect(read('<p>a'.repeat(9_000) + recipe)?.instructions).toEqual(STEPS)
+    expect(read('<p>a'.repeat(10_000) + recipe)).toBeNull()
   })
 })

@@ -11,8 +11,8 @@ const recipe = (inner: string) => read(`<div itemscope itemtype="http://schema.o
 
 describe('markedRecipe', () => {
   it('reads microdata', () => {
-    expect(recipe(`<h1 itemprop="name">Goulash</h1>
-      <div itemprop="author" itemscope itemtype="http://schema.org/Person"><span itemprop="name">Jo</span></div>
+    expect(recipe(`<div itemprop="author" itemscope itemtype="http://schema.org/Person"><span itemprop="name">Jo</span></div>
+      <a class="fn">Jo’s kitchen</a><h1 itemprop="name">Goulash</h1>
       <span itemprop="recipeYield">4 servings</span> <meta itemprop="prepTime" content="PT20M"> <time itemprop="cookTime" datetime="PT2H">two hours</time>
       <ul><li itemprop="recipeIngredient">1 kg <a>beef</a></li><li itemprop="recipeIngredient">3 onions</li></ul>
       <div itemprop="recipeInstructions"><p>Brown the beef.</p><p>Simmer it with the onions.</p></div>`)).toMatchObject({
@@ -32,6 +32,7 @@ describe('markedRecipe', () => {
 
   it('reads lists whose items aren’t closed', () => {
     expect(recipe('<ul><li itemprop="recipeIngredient">1 kg beef<li itemprop="recipeIngredient">3 onions</ul>')?.ingredients).toEqual(['1 kg beef', '3 onions'])
+    expect(recipe('<p itemprop="recipeIngredient">1 kg beef<p itemprop="recipeInstructions">Brown it.')).toMatchObject({ ingredients: ['1 kg beef'], instructions: ['Brown it.'] })
   })
 
   it('reads microformats', () => {
