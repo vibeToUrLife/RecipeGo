@@ -124,7 +124,7 @@ describe('the service worker opening pages', () => {
         throw new TypeError('Failed to fetch')
       }),
     })
-    const list = '<h1>Southbay Kitchen — 购物清单</h1><script src="/_next/static/chunks/list.js"></script>'
+    const list = '<h1>Southbay Kitchen — 购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list.js"></script>'
     expect(await (await open('/rooms/r1/shopping-list', Promise.resolve(html(list)))).text()).toBe(list)
     // The page itself wasn't fetched a second time: only the file it needs.
     expect(fetch.mock.calls.map(([r]) => href(r))).toEqual([`${ORIGIN}/_next/static/chunks/list.js`])
@@ -139,6 +139,44 @@ describe('the service worker opening pages', () => {
     // Not so its saying the list is gone, or they've been signed out.
     const gone = Promise.resolve(new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/html' } }))
     expect((await open('/rooms/r1/shopping-list', gone)).status).toBe(404)
+  })
+
+  // Both come as an ordinary answer: the page was on its way before the list
+  // was asked for.
+  const FAILED = '<main>…</main><template data-dgst="757380000"></template>'
+  const NO_SUCH_ROOM = '<main>…</main><meta name="robots" content="noindex"/>'
+  const list = (what: string, file: string) => `<h1>${what}</h1><ul data-shopping-list="true"></ul><script src="/_next/static/chunks/${file}.js"></script>`
+  const noSignal = () => Promise.reject(new TypeError('Failed to fetch'))
+  const phone = async () => {
+    const w = worker({ fetch: vi.fn(async () => new Response('file()')) })
+    await w.open('/shopping-list', Promise.resolve(html(list('购物清单', 'mine'))))
+    await w.open('/rooms/r1/shopping-list', Promise.resolve(html(list('Southbay Kitchen — 购物清单', 'room'))))
+    return { ...w, pages: () => [...w.caches.stores.get('pages-v1')!.keys()], files: () => [...w.caches.stores.get('files-v1')!.keys()] }
+  }
+
+  it('still has the list for the shop when loading it failed since', async () => {
+    const { open, fire, fetch } = await phone()
+    expect(await (await open('/rooms/r1/shopping-list', Promise.resolve(html(FAILED)))).text()).toBe(FAILED)
+    fetch.mockResolvedValueOnce(html(FAILED))
+    await fire('message', { data: { type: 'keep', path: '/shopping-list' } })
+    expect(await (await open('/rooms/r1/shopping-list', noSignal())).text()).toContain('Southbay Kitchen')
+    expect(await (await open('/shopping-list', noSignal())).text()).toContain('购物清单')
+  })
+
+  it('lets go of the list of a room that’s gone, once told so', async () => {
+    const { open, pages, files } = await phone()
+    await open('/rooms/r1/shopping-list', Promise.resolve(html(NO_SUCH_ROOM)))
+    expect(pages()).toEqual([`${ORIGIN}/shopping-list`])
+    expect(files()).toEqual([`${ORIGIN}/_next/static/chunks/mine.js`])
+    expect(await (await open('/rooms/r1/shopping-list', noSignal())).text()).not.toContain('Southbay Kitchen')
+  })
+
+  it('keeps the lists of the rooms they’re in now, and their own', async () => {
+    const { fire, pages } = await phone()
+    await fire('message', { data: { type: 'rooms', ids: ['r1', 'r2'] } })
+    expect(pages()).toHaveLength(2)
+    await fire('message', { data: { type: 'rooms', ids: ['r2'] } })
+    expect(pages()).toEqual([`${ORIGIN}/shopping-list`])
   })
 })
 
@@ -234,8 +272,8 @@ describe('the welcome animation, from the service worker', () => {
   it('keeps its files when a kept list’s old files are cleared away', async () => {
     const { caches, open } = worker({ fetch: site() })
     await open('/rooms/r1', Promise.resolve(html(PAGE)))
-    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><script src="/_next/static/chunks/list.js"></script>')))
-    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><script src="/_next/static/chunks/list2.js"></script>')))
+    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list.js"></script>')))
+    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list2.js"></script>')))
     expect((await kept(caches, 'files-v1')).sort()).toEqual([
       `${ORIGIN}/_next/static/chunks/app.css`,
       `${ORIGIN}/_next/static/chunks/list2.js`,
@@ -246,7 +284,7 @@ describe('the welcome animation, from the service worker', () => {
   it('isn’t listed with the kept lists offline, and goes on signing out', async () => {
     const { caches, open, fire } = worker({ fetch: site() })
     await open('/rooms/r1', Promise.resolve(html(PAGE)))
-    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1>')))
+    await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div>')))
     const offline = await (await open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
     expect(offline).toContain('href="/shopping-list"')
     expect(offline).not.toContain('__welcome')

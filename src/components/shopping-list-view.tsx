@@ -286,7 +286,9 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
     .filter((g) => g.rows.length > 0)
 
   return (
-    <div className="space-y-5">
+    // data-shopping-list: how the service worker knows a page with the list in
+    // it, to keep for offline, from one that failed.
+    <div className="space-y-5" data-shopping-list>
       {(!online || unsent > 0) && (
         <p role="status" className="flex items-start gap-2 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
           <WifiOff className="mt-0.5 size-4 shrink-0" />

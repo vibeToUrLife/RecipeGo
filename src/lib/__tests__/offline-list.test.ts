@@ -4,6 +4,7 @@ import {
   forgetOfflineLists,
   forgetTick,
   keepForOffline,
+  keepOnlyRooms,
   rememberTick,
   sendUnsentTicks,
   unsentTicks,
@@ -122,7 +123,7 @@ describe('messages to the service worker', () => {
     delete (navigator as unknown as Record<string, unknown>).serviceWorker
   })
 
-  it('ask it to keep a list, or to forget the kept lists, once it is running', async () => {
+  it('ask it to keep a list, only those of some rooms, or none, once it is running', async () => {
     const postMessage = vi.fn()
     Object.defineProperty(navigator, 'serviceWorker', {
       value: { ready: Promise.resolve({ active: { postMessage } }) },
@@ -130,17 +131,20 @@ describe('messages to the service worker', () => {
     })
 
     keepForOffline('/rooms/r1/shopping-list')
+    keepOnlyRooms(['r1'])
     forgetOfflineLists()
-    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(3))
 
     expect(postMessage).toHaveBeenNthCalledWith(1, { type: 'keep', path: '/rooms/r1/shopping-list' })
-    expect(postMessage).toHaveBeenNthCalledWith(2, { type: 'forget' })
+    expect(postMessage).toHaveBeenNthCalledWith(2, { type: 'rooms', ids: ['r1'] })
+    expect(postMessage).toHaveBeenNthCalledWith(3, { type: 'forget' })
   })
 
   it('do nothing where there is no service worker', () => {
     expect('serviceWorker' in navigator).toBe(false)
     expect(() => {
       keepForOffline('/shopping-list')
+      keepOnlyRooms([])
       forgetOfflineLists()
     }).not.toThrow()
   })

@@ -111,6 +111,13 @@ export function keepForOffline(path: string) {
   navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'keep', path })).catch(() => {})
 }
 
+// The rooms they're in now: the lists kept of any other, left or deleted since,
+// go. Only for a page that always comes from the server, as a kept one would
+// tell of the rooms there were when it was kept.
+export function keepOnlyRooms(ids: string[]) {
+  navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'rooms', ids })).catch(() => {})
+}
+
 // No one's signed in, so the lists kept on this phone go. (Kept ticks stay:
 // they're just item ids, sent once someone who can see those items is back.)
 export function forgetOfflineLists() {

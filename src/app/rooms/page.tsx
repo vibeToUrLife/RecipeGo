@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { AppNav } from '@/components/app-nav'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ForgetOtherRooms } from '@/components/forget-other-rooms'
 import { InviteActions } from '@/components/invite-actions'
 import { RoomNameForm } from '@/components/room-name-form'
 import { NotificationSettings } from '@/components/notification-settings'
@@ -14,6 +15,7 @@ export default async function RoomsPage() {
   return (
     <>
       <AppNav />
+      <ForgetOtherRooms rooms={rooms.map((r) => r.id)} />
       <main className="mx-auto max-w-2xl px-4 py-6">
         <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.title')}</h1>
 

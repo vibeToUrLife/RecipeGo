@@ -7,6 +7,8 @@
 //   server failing, the copy.
 //   The list also asks for a fresh copy whenever it changes (a "keep"
 //   message), as tapping to it from another page fetches no page to keep.
+//   The list of a room they've left, or that's been deleted, goes: once the
+//   server says so, or the page of their rooms does (a "rooms" message).
 // - The app's built files a kept list needs (/_next/static) are kept with it.
 //   Their names change with every build, so a kept one is never out of date,
 //   and ones no kept list needs any more are cleared away.
@@ -82,8 +84,9 @@ self.addEventListener('fetch', (event) => {
 })
 
 self.addEventListener('message', (event) => {
-  const { type, path } = event.data ?? {}
+  const { type, path, ids } = event.data ?? {}
   if (type === 'keep' && typeof path === 'string' && LIST.test(path)) event.waitUntil(keep(path))
+  else if (type === 'rooms' && Array.isArray(ids)) event.waitUntil(keepOnlyRooms(ids))
   else if (type === 'forget') event.waitUntil(forget())
 })
 
@@ -163,6 +166,18 @@ function store(path, response, since) {
   return storing
 }
 
+function keepOnlyRooms(ids) {
+  storing = storing.then(async () => {
+    const pages = await caches.open(PAGES)
+    for (const request of await pages.keys()) {
+      const room = /^\/rooms\/([^/]+)/.exec(new URL(request.url).pathname)?.[1]
+      if (room && !ids.includes(room)) await pages.delete(request)
+    }
+    await keepFiles()
+  }).catch(() => {})
+  return storing
+}
+
 function storeWelcome(response, since) {
   storing = storing.then(() => since === forgotten && keepWelcome(response)).catch(() => {})
   return storing
@@ -180,9 +195,17 @@ function keepable(response) {
   return response.ok && !response.redirected && (response.headers.get('content-type') ?? '').includes('text/html')
 }
 
+// A page is on its way before the list in it has been read, so it's an ordinary
+// answer (200) whatever came of that. Only one with the list in it is kept. One
+// that says there's no such room (Next.js marks those so) takes the copy away;
+// any other, an error's, leaves it for the next time there's no signal.
 async function keepList(path, response) {
   if (!keepable(response)) return
-  await (await caches.open(PAGES)).put(path, response)
+  const html = await response.clone().text()
+  const pages = await caches.open(PAGES)
+  if (html.includes('data-shopping-list')) await pages.put(path, response)
+  else if (html.includes('<meta name="robots" content="noindex"')) await pages.delete(path)
+  else return
   await keepFiles()
 }
 
