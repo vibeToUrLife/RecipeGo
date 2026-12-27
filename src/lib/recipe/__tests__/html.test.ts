@@ -39,6 +39,11 @@ describe('linesOf', () => {
     expect(linesOf('<p>Rinse.</p><p>Fry.</p>')).toEqual(['Rinse.', 'Fry.'])
   })
 
+  it('keeps words apart that only their looks do, and no others', () => {
+    expect(linesOf('<p><span>2</span><span>eggs</span></p>')).toEqual(['2 eggs'])
+    expect(linesOf('<p>Un<span>salted</span> butter</p>')).toEqual(['Unsalted butter'])
+  })
+
   it('goes by the line breaks of plain text', () => {
     expect(linesOf('Rinse.\r\nFry <i>gently</i>.\n\n Simmer. ')).toEqual(['Rinse.', 'Fry gently.', 'Simmer.'])
   })
