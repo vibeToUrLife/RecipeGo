@@ -489,7 +489,7 @@ nothing from then on, until December: now it joins again, with a new token.
 ## 5. What's already done well (defend these)
 - **Auth boundary** via the Next 16 `proxy.ts` convention (`src/proxy.ts`) — you correctly used
   the renamed middleware API instead of legacy `middleware.ts`; it gates all non-public routes
-  incl. the import API (`utils/supabase/middleware.ts:26-35`, with the `getUser()`-immediately rule honored).
+  incl. the import API (`utils/supabase/middleware.ts`, which asks who it is before anything else).
 - **Service-role key containment** — no `NEXT_PUBLIC_`, one file that reads it, and two uses:
   notifications, and clearing out unused photos.
 - **RLS everywhere**, recursion-safe via `SECURITY DEFINER` helpers with `search_path = ''`; the
@@ -498,11 +498,11 @@ nothing from then on, until December: now it joins again, with a new token.
 - **Static SSRF pre-filter** is genuinely thorough (IPv4-mapped IPv6, decimal/hex/octal
   normalization, `.local`/`.internal`, `0.0.0.0`) — verified empirically, and now backed by the
   resolved-IP layer (C1).
-- **Host-header hardening** on the internal-recipe shortcut (`route.ts:78` uses the proxy-set
-  host, not the client `Host`).
-- **1,335 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 144 checks on a real database (who may do what, saves, photos, realtime);
-  clean separation of `lib/` helpers.
+- **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
+  the client `Host`).
+- **1,475 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 211 checks on a real database (who may do what, saves, limits,
+  photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
 
@@ -547,6 +547,7 @@ unless it only shows on a real screen.
 | **Import, pages without recipe data** | A page that only shows its recipe to readers gave nothing but a title | Read from its older markup (`microdata.ts`), or from its text by its headings and amounts, in English, Chinese and Malay (`written.ts`); the form then says to check it against the page |
 | **What's typed** | Lost when a save, an invite or an item was refused or found no signal, when an import came in over it, or when a new version went out | Stays in its box, a recipe's even over a reload; an import asks first |
 | **Signing in** | Didn't come back to the page asked for; an outage of the sign-in service signed people out; signing out did so on every device | Comes back; an outage asks to try again; signs out this browser |
+| **Email and passwords** | Whoever forgot their password was locked out for good; when no email could be sent, signing up didn't say so. That's how it is for anyone outside the project until it's given a mail server of its own | A link by email sets a new password, in whichever browser it's opened; the form says what's the matter and what else they can do, and SETUP.md how to set up email |
 | **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word; a tick waiting for a signal went out as whoever signed in next on that phone, and was lost | The page stays; the kept list too; every button says when it failed; a tick waits for whoever made it |
 | **Dates** | "Today" and "this week" went by the server's clock: last week's plan until 8 on a Monday morning in Malaysia | By the clock where the person is |
 | **On a phone** | Pop-ups taller than the screen lost their buttons; long names widened pages; the Back button did nothing on a page opened by itself; "Spin again" couldn't be tapped at some angles | All reachable |
