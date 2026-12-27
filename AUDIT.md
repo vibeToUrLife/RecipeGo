@@ -1,7 +1,6 @@
 # RecipeGo — Technical / Security Audit
 
-> **Status, 27 Dec 2026.** Of the findings below, all but two are fixed or settled: M3 (Google
-> Fonts at build time) and L3 (README screenshots) are still open. Each keeps its original
+> **Status, 27 Dec 2026.** Every finding below is fixed or settled. Each keeps its original
 > analysis, headed by its current status; the table has a Status column. A second audit, of the
 > whole app this time, is summed up in [§7](#7-second-audit-27-dec-2026). §1 has a toolchain run
 > from 31 Oct, and §3's line references are from then too. File:line citations elsewhere are
@@ -29,14 +28,14 @@ README or `CLAUDE.md`. File:line citations are exact.
 | H3 | 🟠 High | Image upload: no server-side MIME/size validation; public bucket | `storage.sql:1`, `image-upload.tsx:30` | ✅ Fixed: bucket takes JPEG/PNG/WebP up to 5 MiB; extension from the MIME type |
 | M1 | 🟡 Medium | Import tests mock the fetch → false confidence in "SSRF guard" | `route.test.ts:3`, `url-guard.test.ts` | ✅ Fixed: DNS→private, redirect→private and oversize tests (`fetch-html*.test.ts`) |
 | M2 | 🟡 Medium | Realtime `setAuth` called once — token-refresh propagation unproven | `room-realtime.tsx:41` | ✅ Answered: supabase-js re-auths the socket on token refresh (`room-realtime.tsx:81-94`) |
-| M3 | 🟡 Medium | Build has a hard build-time dependency on Google Fonts | `layout.tsx:2,9` | ⚠️ Open: still `next/font/google` |
+| M3 | 🟡 Medium | Build has a hard build-time dependency on Google Fonts | `layout.tsx:2,9` | ⏸ Kept, knowingly: it's the build that needs Google, never a visitor |
 | M4 | 🟡 Medium | `npm run lint` fails (19 errors, 2 warnings) | multiple | ✅ Fixed: lint exits 0 |
 | L1 | 🟢 Low | No CI (`.github/` absent) — nothing gates lint/test/build | repo root | ✅ Fixed: `ci.yml` runs lint, tests and build on every push |
 | L2 | 🟢 Low | No `LICENSE` | repo root | ✅ Fixed: MIT `LICENSE` |
-| L3 | 🟢 Low | No screenshots/demo in `README.md` | `README.md` | ⚠️ Partly: live-demo link added; the screenshot images don't exist yet |
+| L3 | 🟢 Low | No screenshots/demo in `README.md` | `README.md` | ✅ Fixed: a live-demo link and six screenshots |
 | L4 | 🟢 Low | Default `create-next-app` boilerplate SVGs left in `public/` | `public/` | ✅ Fixed: gone; `public/` holds only the home-screen icons |
 | L5 | 🟢 Low | `get_shareable_recipe` — broad `SECURITY DEFINER` read (any auth user, any recipe by UUID) | `share_recipe.sql:7` | ⏸ By design: unchanged |
-| L6 | 🟢 Low | Dead code: `createAdminClient` defined but never called | `admin.ts:4` | ✅ Fixed: `admin.ts` removed |
+| L6 | 🟢 Low | Dead code: `createAdminClient` defined but never called | `admin.ts:4` | ✅ Settled: in use, for notifications and for clearing out unused photos |
 | L7 | 🟢 Low | All import failure modes collapse to one generic response | `route.ts:98` | ✅ Fixed: the form says whether the site refused, has no such page, can't be reached, or sent a file |
 | L8 | 🟢 Low | `.gitignore` misses non-`.local` env files | `.gitignore` | ✅ Fixed: `.env*` ignored, `!.env.example` kept |
 | L9 | 🟢 Low | pgTAP RLS/realtime DB tests never run (no CI, needs Docker) | `supabase/tests/*` | ✅ Fixed: CI's `database` job runs `supabase test db` on a fresh database |
@@ -290,9 +289,11 @@ interviewer probes — see the Q&A in §4.*
 ---
 
 ### 🟡 M3 — Build depends on Google Fonts at build time (non-hermetic)
-> **Status (Oct 2026): ⚠️ Open.** `layout.tsx` still loads Inter and Fraunces through
-> `next/font/google`. The build passes wherever Google Fonts is reachable (it was on 31 Oct),
-> so this only bites a locked-down build.
+> **Status (Dec 2026): ⏸ Kept, knowingly.** `next/font/google` fetches the files while building
+> and serves them from the app itself, so a visitor's browser never asks Google for anything (the
+> fix below is wrong about that part). When Google can't be reached, a build fails and the last
+> deployment stays up; running it again is all it takes. Keeping the files here instead means ten
+> of them, one for each group of scripts, with a rule each, to be updated by hand.
 
 **Current state:** `layout.tsx:2,9-10` pulls `Inter` + `Fraunces` via `next/font/google`, which
 fetches from `fonts.googleapis.com` during `next build`. That's what broke the build in this
@@ -336,9 +337,9 @@ locally). Get `lint` to exit 0.
 - **L2 — No `LICENSE`.** For a public portfolio repo, absence means "all rights reserved" by
   default and is ambiguous. Add MIT (or your choice). **Effort: XS.** **Now: ✅ fixed** — MIT.
 - **L3 — No screenshots/demo in `README.md`.** Reviewers skim; a hero screenshot + a live demo
-  link dramatically raises first impression. **Effort: S.** **Now: ⚠️ partly** — the README
-  has a live-demo link and a screenshot table, but the images it points at
-  (`docs/screenshots/*.png`) haven't been captured yet, so they show as broken.
+  link dramatically raises first impression. **Effort: S.** **Now: ✅ fixed** — the README
+  has a live-demo link and six screenshots (`docs/screenshots/*.png`), taken of the app as it
+  runs, with made-up recipes.
 - **L4 — Boilerplate SVGs in `public/`** (`next.svg`, `vercel.svg`, `window.svg`, `globe.svg`,
   `file.svg`). Leftover `create-next-app` cruft reads as unfinished. Delete the unused ones.
   **Effort: XS.** **Now: ✅ fixed** — they're gone; `public/` holds only the home-screen app
@@ -350,9 +351,10 @@ locally). Get `lint` to exit 0.
   justify it out loud. **Effort: n/a (design note).** **Now: ⏸ unchanged**, by design.
 - **L6 — Dead code:** `createAdminClient` (`utils/supabase/admin.ts:4`) is never called anywhere
   in `src/` (only referenced in `docs/`). Harmless — and it means the service-role key path is
-  entirely unused — but delete it or wire it up. **Effort: XS.** **Now: ✅ fixed** — `admin.ts`
-  is gone. (Since November the key has one use, in `lib/push/send.ts`: reading the phones to
-  notify, which RLS keeps from everyone but their owner.)
+  entirely unused — but delete it or wire it up. **Effort: XS.** **Now: ✅ settled** — it's
+  wired up, for two things RLS keeps from everyone but their owner: the phones to notify
+  (`lib/push/send.ts`), and taking photos no recipe uses any more out of storage
+  (`lib/data/photos.ts`).
 - **L7 — Undifferentiated import failures.** `route.ts:98-100` collapses every failure
   (404, timeout, non-HTML, JS-rendered SPA, paywall) into the same `needsManualEntry` 200; the
   client (`import-bar.tsx:22`) shows one generic toast. Functionally *correct* (it never breaks —
@@ -468,9 +470,16 @@ now answered in the code: the SDK re-auths the socket on refresh.
   next step if that ever matters.
 - **"Can someone upload a non-image?"** → no: the bucket only takes JPEG, PNG and WebP up to
   5 MiB, enforced by Storage itself, and the extension comes from the MIME type (H3).
-- **"Where does the service-role key live?"** → on the server, in one file: `lib/push/send.ts`
-  saves each phone's push subscription and reads those of the members to notify. The browser
-  client only ever gets the anon key (`utils/supabase/client.ts`).
+- **"Where does the service-role key live?"** → on the server, read in one file,
+  `utils/supabase/admin.ts`, for two uses: `lib/push/send.ts` saves each phone's push
+  subscription and reads those of the members to notify, and `lib/data/photos.ts` removes photos
+  no recipe uses any more. The browser client only ever gets the anon key
+  (`utils/supabase/client.ts`).
+- **"What happens to a recipe's photos when it's deleted?"** → they go too, once the answer is on
+  its way. The database says which files no recipe or step uses, anyone's (`unused_photos()`,
+  for the service role alone), and Storage deletes them. The same goes for photos that were
+  replaced, those of a deleted room, and, a week on, those uploaded for a recipe that was never
+  saved.
 - **"Walk me through your realtime."** → §3.
 - **"What happens when the JWT expires on an open tab?"** → supabase-js re-auths the realtime
   socket on `TOKEN_REFRESHED`; the component sets the token once, for the first subscribe (M2).
@@ -481,7 +490,8 @@ now answered in the code: the SDK re-auths the socket on refresh.
 - **Auth boundary** via the Next 16 `proxy.ts` convention (`src/proxy.ts`) — you correctly used
   the renamed middleware API instead of legacy `middleware.ts`; it gates all non-public routes
   incl. the import API (`utils/supabase/middleware.ts:26-35`, with the `getUser()`-immediately rule honored).
-- **Service-role key containment** — no `NEXT_PUBLIC_`, and only the notifications use it.
+- **Service-role key containment** — no `NEXT_PUBLIC_`, one file that reads it, and two uses:
+  notifications, and clearing out unused photos.
 - **RLS everywhere**, recursion-safe via `SECURITY DEFINER` helpers with `search_path = ''`; the
   realtime security model rests on it and holds.
 - **Realtime lifecycle** — correct `removeChannel` cleanup, thoughtful reconnect catch-up.
@@ -490,8 +500,8 @@ now answered in the code: the SDK re-auths the socket on refresh.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts:78` uses the proxy-set
   host, not the client `Host`).
-- **1,252 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 125 checks on a real database (who may do what, saves, realtime);
+- **1,335 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 144 checks on a real database (who may do what, saves, photos, realtime);
   clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -501,8 +511,7 @@ now answered in the code: the SDK re-auths the socket on refresh.
 ## 6. Recommended work order
 Ordered by (risk reduction ÷ effort), interview-impact weighted.
 
-**Progress, 27 Dec 2026:** 1–5, 7 and 9 are done. What's left: 6 (fonts), and the screenshots
-in 8 (L3).
+**Progress, 27 Dec 2026:** all done but 6 (fonts), which was decided against: see M3.
 
 1. ✅ **C1 — Fix the SSRF** (resolve-and-pin IP + manual redirect re-validation). *M.* The one
    finding that's genuinely dangerous **and** the one you'll be asked about. Do it first.
@@ -513,10 +522,10 @@ in 8 (L3).
 4. ✅ **H3 — Bucket `allowed_mime_types` + `file_size_limit`.** *S.* One migration, real hardening.
 5. ✅ **M4 + L1 — Green the lint, add CI.** *S–M.* CI makes lint/test/build gate every push; a red
    `lint` on a portfolio repo is free points lost.
-6. ⚠️ **M3 — Self-host fonts** (`next/font/local`). *S.* Hermetic, reproducible builds.
+6. ⏸ **M3 — Self-host fonts** (`next/font/local`). *S.* Hermetic, reproducible builds.
 7. ✅ **M2 — Verify realtime token refresh.** *S.* Cheap certainty on a likely interview question.
-8. ⚠️ **Polish sweep — L2/L3/L4/L8** (LICENSE, README screenshots, delete boilerplate SVGs, tighten
-   `.gitignore`). *XS–S.* First-impression multipliers. *(All done but the screenshots, L3.)*
+8. ✅ **Polish sweep — L2/L3/L4/L8** (LICENSE, README screenshots, delete boilerplate SVGs, tighten
+   `.gitignore`). *XS–S.* First-impression multipliers.
 9. ✅ **L5/L6/L7/L9** *(L5 kept by design.)* (document the share capability, drop dead admin
    client, per-reason import feedback, wire DB tests into CI). *XS–S.* Finishing touches.
 
@@ -539,15 +548,18 @@ unless it only shows on a real screen.
 | **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word | The page stays; the kept list too; every button says when it failed |
 | **Dates** | "Today" and "this week" went by the server's clock: last week's plan until 8 on a Monday morning in Malaysia | By the clock where the person is |
 | **On a phone** | Pop-ups taller than the screen lost their buttons; long names widened pages; the Back button did nothing on a page opened by itself; "Spin again" couldn't be tapped at some angles | All reachable |
-| **Smaller** | The aisle went by any part of a name (eggplant was eggs) and never by a Chinese one; changes at the same moment notified twice; a recipe's link showed "not found" to whoever it was sent to; deleting a recipe didn't ask | Fixed |
+| **Photos** | A recipe's photos stayed in storage, open to whoever had their address, when it or its room was deleted, when they were replaced, and when the recipe was never saved | Gone once no recipe uses them (`20261227140000_unused_photos.sql`, `photos.ts`) |
+| **Colours** | Text too faint to read: cream on the green buttons (3.5:1), on the banners (down to 2.4) and white on the wheel (2.6); errors and toasts; a count that was black on black in the dark theme | At least 4.5:1 in both themes, which `colours.test.ts` checks |
+| **Smaller** | The aisle went by any part of a name (eggplant was eggs) and never by a Chinese one; changes at the same moment notified twice; a recipe's link showed "not found" to whoever it was sent to; deleting a recipe didn't ask; a recipe typed in by hand was saved as if for one; three meals' thirds of an onion made 0.99 | Fixed |
 
 Left as they are, knowingly:
-- The photo bucket is public (H3): a photo shows to whoever has its address, which can't be
-  guessed or listed any more. A photo stays in storage after its recipe is deleted, as a copy of
-  that recipe may still show it.
+- The photo bucket is public (H3): the photo of a recipe there is shows to whoever has its
+  address, which can't be guessed or listed any more. One that has been deleted may still come
+  from a cache for some hours.
 - Realtime sends the id of a deleted row, and nothing else of it, to signed-in users outside the
   room: a limit of Supabase's `postgres_changes`.
-- White on the app's green is 3.5:1 in the light theme, under the 4.5:1 advised for small text.
+- A meal ticked as eaten is faded to 30%, less than small text should have: that's what tells it
+  from the rest at a glance.
 
 ---
 *The first audit was read-only: it wrote this report and changed nothing else.*

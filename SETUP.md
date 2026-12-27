@@ -439,7 +439,7 @@ The app parses common formats (`200g flour`, `1/2 cup sugar`). Unusual lines may
 
 ## 15. Security notes
 
-- **`SUPABASE_SERVICE_ROLE_KEY` is all-powerful** — it bypasses every security rule. It is used **server-side only**, is never sent to the browser, and must never be prefixed with `NEXT_PUBLIC_`. If it ever leaks, rotate it in **Project Settings → API Keys**. The app uses it for notifications alone: to save each phone's subscription (after checking it's a real push service's address) and to read the other members' when telling them about a change, which RLS keeps from everyone but their owner.
+- **`SUPABASE_SERVICE_ROLE_KEY` is all-powerful** — it bypasses every security rule. It is used **server-side only**, is never sent to the browser, and must never be prefixed with `NEXT_PUBLIC_`. If it ever leaks, rotate it in **Project Settings → API Keys**. The app uses it for two things RLS keeps from everyone but their owner. One is notifications: to save each phone's subscription (after checking it's a real push service's address) and to read the other members' when telling them about a change. The other is deleting photos from storage once no recipe uses them, whoever in the room uploaded them; without the key they stay there.
 - **`VAPID_PRIVATE_KEY`** signs every notification. Keep it secret like a password; if it leaks, make a new pair (section 11), and everyone turns notifications on again.
 - **Row-Level Security (RLS)** is the real boundary: every table has policies so each signed-in user can only read/write their **own** rows. The `anon`/publishable key is safe to expose in the browser precisely because RLS restricts what it can do.
 - **`.env.local` is gitignored** — keep it that way; never commit real keys.

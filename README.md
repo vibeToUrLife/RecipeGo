@@ -65,7 +65,7 @@ Open `.env.local` and fill in the three values. You find all three in your Supab
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | "anon / public" key under "Project API keys" |
 | `SUPABASE_SERVICE_ROLE_KEY` | "service_role / secret" key under "Project API keys" |
 
-> **Security note:** `SUPABASE_SERVICE_ROLE_KEY` bypasses Row-Level Security. Never expose it to the browser and never prefix it with `NEXT_PUBLIC_`. It is used only on the server, for notifications.
+> **Security note:** `SUPABASE_SERVICE_ROLE_KEY` bypasses Row-Level Security. Never expose it to the browser and never prefix it with `NEXT_PUBLIC_`. It is used only on the server, for notifications and to delete photos no recipe uses any more.
 
 Notifications also need a VAPID key pair (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and optionally `VAPID_SUBJECT`): see [SETUP.md, "Optional: Notifications"](SETUP.md#11-optional-notifications). Without them the app works as before, just without notifications.
 
@@ -207,7 +207,7 @@ If you are using a custom domain, substitute that for the Vercel-assigned domain
 Run through this checklist after your first deployment (or after any migration change) to confirm everything is wired together correctly.
 
 - [ ] **Sign up** with a new email address. After clicking the confirmation link you are redirected to the home page and a row appears in the `profiles` table in your Supabase dashboard.
-- [ ] **Add a recipe manually.** Click "Add a recipe", fill in title, ingredients, and steps, save → the recipe appears in your library. Click it to open the detail page.
+- [ ] **Add a recipe manually.** Click "Add a recipe", fill in title, servings, ingredients, and steps, save → the recipe appears in your library. Click it to open the detail page.
 - [ ] **Import a recipe from a URL.** Click "Add a recipe", paste a link from a popular food blog (e.g. seriouseats.com or budgetbytes.com) under "Import from a website", click Import → the form is pre-filled with the parsed ingredients and steps. Review and save.
 - [ ] **Change a recipe's photo.** On a recipe's edit page, upload a tall phone photo → "Photo saved" appears; leave without pressing Save → the recipe page shows the new photo whole, top to bottom, not a strip cut from its middle.
 - [ ] **Share a recipe.** On a recipe, click Share and open the copied link signed in as someone else → it shows the recipe, and "Add to my recipes" fills in the form with it.
