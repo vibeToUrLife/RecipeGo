@@ -1,6 +1,5 @@
 import Link from 'next/link'
-import { signOut } from '@/app/login/oauth'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { listMyRooms } from '@/lib/data/rooms'
 import { RoomSwitcher } from '@/components/room-switcher'
 import { BackButton } from '@/components/back-button'
@@ -8,14 +7,14 @@ import { NavLinks } from '@/components/nav-links'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { MobileMenu } from '@/components/mobile-menu'
-import { getT } from '@/lib/i18n-server'
+import { SignOutButton } from '@/components/sign-out-button'
 import { BrandMark } from '@/components/icons'
 import { PushSync } from '@/components/push-sync'
 
 // Pages that know their room (e.g. a recipe's detail/edit page) can pass
 // roomId so the nav keeps the room context even when it isn't in the URL.
 export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
-  const [myRooms, t] = await Promise.all([listMyRooms(), getT()])
+  const myRooms = await listMyRooms()
   return (
     <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
       <PushSync />
@@ -32,15 +31,13 @@ export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
           <div className="hidden items-center gap-2 lg:flex">
             <RoomSwitcher rooms={myRooms} roomId={roomId} />
             <NavLinks roomId={roomId} />
-            <form action={signOut}>
-              <Button type="submit" variant="ghost" size="sm">{t('nav.signOut')}</Button>
-            </form>
+            <SignOutButton className={buttonVariants({ variant: 'ghost', size: 'sm' })} />
           </div>
           {/* Always visible (compact) */}
           <ThemeToggle />
           <LanguageSwitcher />
           {/* Mobile: everything in a hamburger */}
-          <MobileMenu rooms={myRooms} signOut={signOut} roomId={roomId} />
+          <MobileMenu rooms={myRooms} roomId={roomId} />
         </div>
       </nav>
     </header>

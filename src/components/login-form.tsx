@@ -1,0 +1,68 @@
+'use client'
+import { useActionState, type ComponentProps } from 'react'
+import { useFormStatus } from 'react-dom'
+import { unstable_rethrow } from 'next/navigation'
+import { login, signup, type SignInAnswer } from '@/app/login/actions'
+import { signInWithGoogle } from '@/app/login/oauth'
+import { useT } from '@/components/i18n-provider'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+const WAYS = { login, signup, google: signInWithGoogle }
+type State = SignInAnswer & { email?: string }
+
+// Signs in, or up, and goes on to `next`, the page asked for before. What's
+// wrong is said here, by the form, with the email still in it.
+export function LoginForm({ next, notice }: { next: string | null; notice?: string }) {
+  const t = useT()
+  const [state, submit] = useActionState(
+    async (_: State, form: FormData): Promise<State> => {
+      const email = String(form.get('email') ?? '')
+      try {
+        return { ...(await WAYS[form.get('way') as keyof typeof WAYS](form)), email }
+      } catch (e) {
+        unstable_rethrow(e)
+        return { error: t('login.failed'), email }
+      }
+    },
+    { message: notice },
+  )
+  return (
+    <form action={submit} className="space-y-4">
+      {state.error && (
+        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p>
+      )}
+      {state.message && (
+        <p role="status" className="rounded-md bg-secondary/15 px-3 py-2 text-sm">{state.message}</p>
+      )}
+      <input type="hidden" name="next" value={next ?? ''} />
+      <div className="space-y-2">
+        <Label htmlFor="email">{t('login.email')}</Label>
+        <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state.email} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="password">{t('login.password')}</Label>
+        <Input id="password" name="password" type="password" autoComplete="current-password" required minLength={6} />
+      </div>
+      <div className="flex gap-2">
+        <Way value="login" className="flex-1">{t('login.logIn')}</Way>
+        <Way value="signup" variant="secondary" className="flex-1">{t('login.signUp')}</Way>
+      </div>
+      <Way value="google" variant="outline" className="w-full" formNoValidate>{t('login.continueGoogle')}</Way>
+    </form>
+  )
+}
+
+// One of the ways in. Pressing one holds them all until it's answered: a second
+// press on "Sign up" was refused as too soon after the first, and that was all
+// they were told.
+function Way({ value, children, ...props }: ComponentProps<typeof Button> & { value: keyof typeof WAYS }) {
+  const t = useT()
+  const { pending, data } = useFormStatus()
+  return (
+    <Button type="submit" name="way" value={value} disabled={pending} {...props}>
+      {pending && data.get('way') === value ? t('login.wait') : children}
+    </Button>
+  )
+}

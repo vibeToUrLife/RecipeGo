@@ -28,8 +28,9 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   const editMatch = pathname.match(/^\/recipes\/([^/]+)\/edit$/)
   if (editMatch) return back(`/recipes/${editMatch[1]}`)
 
-  // Any other recipe page (detail, new) → back to the recipe list it belongs to.
-  if (pathname.startsWith('/recipes/')) return back(roomId ? `/rooms/${roomId}` : '/')
+  // Any other recipe page (detail, new) → back to the recipe list it belongs to
+  // ("/" alone would go to the room used last).
+  if (pathname.startsWith('/recipes/')) return back(roomId ? `/rooms/${roomId}` : '/?home=1')
 
   // Everything else → normal browser back.
   return (

@@ -1,6 +1,7 @@
 'use client'
 import { unstable_rethrow } from 'next/navigation'
 import { toast } from 'sonner'
+import { isSignedOut } from '@/lib/signed-out'
 
 // What a server action answers. An error is for the person to read as it is, in
 // their language; anything unexpected is thrown instead, which puts the cause
@@ -18,7 +19,8 @@ export async function attempt<T extends { error?: string }>(run: () => Promise<T
     toast.error(answer.error)
   } catch (e) {
     unstable_rethrow(e) // on its way to another page
-    toast.error(failed)
+    // Signed out meanwhile is said for the page as a whole (components/watch-answers.tsx).
+    if (!isSignedOut(e)) toast.error(failed)
   }
   return null
 }

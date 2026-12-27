@@ -1,9 +1,12 @@
 'use server'
-import { createClient } from '@/utils/supabase/server'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { headers } from 'next/headers'
+import type { SignInAnswer } from '@/app/login/actions'
+import { getT } from '@/lib/i18n-server'
+import { AFTER_GOOGLE, returnTo } from '@/lib/return-to'
+import { createClient } from '@/utils/supabase/server'
 
-export async function signInWithGoogle() {
+export async function signInWithGoogle(form: FormData): Promise<SignInAnswer> {
   const supabase = await createClient()
   const origin = (await headers()).get('origin')!
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -17,12 +20,10 @@ export async function signInWithGoogle() {
       queryParams: { prompt: 'select_account' },
     },
   })
-  if (error) redirect('/auth/auth-code-error')
-  if (data.url) redirect(data.url)
-}
-
-export async function signOut() {
-  const supabase = await createClient()
-  await supabase.auth.signOut()
-  redirect('/login')
+  if (error) return { error: (await getT())('login.failed') }
+  // The page to go on to afterwards is kept here rather than put in redirectTo:
+  // Supabase only goes back to the addresses it's been told of, to the letter.
+  const next = returnTo(form.get('next'))
+  if (next) (await cookies()).set(AFTER_GOOGLE, next, { path: '/auth/callback', maxAge: 600, httpOnly: true, sameSite: 'lax' })
+  redirect(data.url)
 }

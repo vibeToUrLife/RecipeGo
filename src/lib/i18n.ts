@@ -117,7 +117,6 @@ const EN: Record<string, string> = {
   'form.importManual': 'Couldn’t auto-read this page — enter details manually.',
   'form.importFailed': 'Import failed',
   'form.importBadUrl': 'That doesn’t look like a recipe link we can fetch.',
-  'form.importSignedOut': 'Your session expired — sign in again to import.',
   'form.importRateLimited': 'Too many imports. Try again in {n}s.',
 
   // image upload
@@ -341,6 +340,18 @@ const EN: Record<string, string> = {
   'login.logIn': 'Log in',
   'login.signUp': 'Sign up',
   'login.continueGoogle': 'Continue with Google',
+  'login.wait': 'One moment…',
+  'login.failed': 'Couldn’t sign you in just now. Please try again.',
+  'login.badCredentials': 'That email and password don’t go together. Please check both.',
+  'login.notConfirmed': 'Confirm your email first: open the link we sent you.',
+  'login.exists': 'There’s an account with that email already. Log in instead.',
+  'login.weakPassword': 'Choose a stronger password: longer, and harder to guess.',
+  'login.badEmail': 'That doesn’t look like an email address.',
+  'login.tooMany': 'Too many tries. Wait a minute, then try again.',
+  'login.checkEmail': 'We’ve sent a link to {email}. Open it to confirm your account.',
+  'login.linkExpired': 'That link has expired, or was used already. Log in, or sign up again for a new one.',
+  'login.notFinished': 'Signing in didn’t finish. If you’ve just confirmed your email, log in here; otherwise please try again.',
+  'login.signedOut': 'You’ve been signed out.',
 
   // spin wheel
   'spin.button': 'Surprise me',
@@ -570,7 +581,6 @@ const ZH: Record<string, string> = {
   'form.importManual': '无法自动读取此页面——请手动填写详情。',
   'form.importFailed': '导入失败',
   'form.importBadUrl': '这个链接看起来不是我们能抓取的食谱页面。',
-  'form.importSignedOut': '登录已过期——请重新登录后再导入。',
   'form.importRateLimited': '导入太频繁了，请在 {n} 秒后重试。',
 
   'img.uploading': '上传中…',
@@ -782,6 +792,18 @@ const ZH: Record<string, string> = {
   'login.logIn': '登录',
   'login.signUp': '注册',
   'login.continueGoogle': '使用 Google 继续',
+  'login.wait': '请稍候…',
+  'login.failed': '暂时无法登录，请再试一次。',
+  'login.badCredentials': '邮箱和密码对不上，请检查一下。',
+  'login.notConfirmed': '请先确认邮箱：打开我们发给你的链接。',
+  'login.exists': '这个邮箱已经注册过了，请直接登录。',
+  'login.weakPassword': '密码太弱了，请换一个更长、更难猜的。',
+  'login.badEmail': '这不像是一个邮箱地址。',
+  'login.tooMany': '尝试次数太多了，请等一分钟再试。',
+  'login.checkEmail': '我们已向 {email} 发送了一个链接，打开它就能确认账号。',
+  'login.linkExpired': '这个链接已过期，或已经用过了。请直接登录，或重新注册以获取新的链接。',
+  'login.notFinished': '登录没有完成。如果你刚确认了邮箱，请在这里登录；否则请再试一次。',
+  'login.signedOut': '你已退出登录。',
 
   'spin.button': '帮我选',
   'spin.title': '不知道吃什么？',

@@ -52,12 +52,10 @@ export function PlanRealtime() {
 
   useEffect(
     () =>
-      refreshOnChange(router, 'plan', (userId) =>
-        // Your own meals have no room_id to filter on, so match on whose they
-        // are. That takes in the meals you put on a room's plan too; a change to
-        // one of those re-pulls this page for nothing, which does no harm.
-        userId ? [{ table: 'meal_plan_entries', filter: `user_id=eq.${userId}` }] : [],
-      ),
+      // Your own meals have no room_id to filter on, so match on whose they
+      // are. That takes in the meals you put on a room's plan too; a change to
+      // one of those re-pulls this page for nothing, which does no harm.
+      refreshOnChange(router, 'plan', (userId) => [{ table: 'meal_plan_entries', filter: `user_id=eq.${userId}` }]),
     [router],
   )
 
@@ -70,7 +68,7 @@ export function PlanRealtime() {
 function refreshOnChange(
   router: { refresh: () => void },
   name: string,
-  watchesFor: (userId: string | undefined) => Watch[],
+  watchesFor: (userId: string) => Watch[],
 ): () => void {
   const supabase = createClient()
   let cancelled = false
@@ -110,12 +108,11 @@ function refreshOnChange(
     // @supabase/ssr's createBrowserClient uses the default auth (no custom
     // accessToken fn). So when the ~1h access token rotates on a long-lived tab,
     // the realtime socket is re-authed automatically; we don't re-setAuth here.
-    const { data } = await supabase.auth.getSession()
-    if (cancelled) return
-    if (data.session) supabase.realtime.setAuth(data.session.access_token)
+    const { data: { session } } = await supabase.auth.getSession()
+    if (cancelled || !session) return // signed out: there's nothing it would be told
+    supabase.realtime.setAuth(session.access_token)
 
-    const watches = watchesFor(data.session?.user.id)
-    if (watches.length === 0) return
+    const watches = watchesFor(session.user.id)
     channel = supabase.channel(name)
     for (const { table, filter } of watches) {
       channel.on(

@@ -86,14 +86,17 @@ describe('ImportBar', () => {
     expect(onImported).not.toHaveBeenCalled()
   })
 
-  it('tells the user to sign in again when the session expired', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Unauthorized' }, { status: 401 })))
+  it('leaves it to the page as a whole to say they’ve been signed out', async () => {
+    const asked = vi.fn(async () => new Response('signed-out', { status: 401 }))
+    vi.stubGlobal('fetch', asked)
     const onImported = vi.fn()
 
     render(<ImportBar onImported={onImported} />)
     typeUrlAndImport()
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('form.importSignedOut'))
+    await waitFor(() => expect(asked).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'form.import' })).toBeEnabled())
+    expect(toast.error).not.toHaveBeenCalled()
     expect(onImported).not.toHaveBeenCalled()
   })
 

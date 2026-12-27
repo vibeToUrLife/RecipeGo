@@ -1,22 +1,34 @@
+import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { homeFor } from '@/lib/last-collection'
+import { AFTER_GOOGLE, returnTo } from '@/lib/return-to'
 import { createClient } from '@/utils/supabase/server'
 
+// Where Google, and the link in the email that confirms an account, come back
+// to, with a code to sign in with.
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
-  const code = searchParams.get('code')
-  let next = searchParams.get('next') ?? '/'
-  if (!next.startsWith('/')) next = '/'
+  // The site as the browser knows it, rather than as the server behind it does.
+  const host = request.headers.get('x-forwarded-host')
+  const site = host ? `${request.headers.get('x-forwarded-proto')?.split(',')[0] ?? 'https'}://${host}` : origin
 
+  const jar = await cookies()
+  const next = returnTo(jar.get(AFTER_GOOGLE)?.value)
+  jar.delete({ name: AFTER_GOOGLE, path: '/auth/callback' })
+
+  const code = searchParams.get('code')
   if (code) {
     const supabase = await createClient()
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host')
-      const isLocal = process.env.NODE_ENV === 'development'
-      if (isLocal) return NextResponse.redirect(`${origin}${next}`)
-      if (forwardedHost) return NextResponse.redirect(`https://${forwardedHost}${next}`)
-      return NextResponse.redirect(`${origin}${next}`)
+      const home = next ?? (await homeFor(supabase, data.user.id, jar.get('last_collection')?.value))
+      return NextResponse.redirect(site + home)
     }
   }
-  return NextResponse.redirect(`${origin}/auth/auth-code-error`)
+  // Back to the login page, which says so. The usual reasons: they changed
+  // their mind at Google; the link had been used, or was too old; or it was
+  // opened in another browser than the one they signed up in, in which case the
+  // email is confirmed all the same, and they can log in.
+  const notice = searchParams.get('error_code') === 'otp_expired' ? 'link-expired' : 'not-finished'
+  return NextResponse.redirect(`${site}/login?notice=${notice}`)
 }

@@ -39,11 +39,9 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
         if (res.status === 429) {
           const retry = Number(res.headers.get('Retry-After'))
           toast.error(t('form.importRateLimited', { n: Number.isFinite(retry) && retry > 0 ? retry : 60 }))
-        } else if (res.status === 401) {
-          toast.error(t('form.importSignedOut'))
         } else if (res.status === 400) {
           toast.error(t('form.importBadUrl'))
-        } else {
+        } else if (res.status !== 401) { // signed out, which components/watch-answers.tsx says
           toast.error(t('form.importFailed'))
         }
         return

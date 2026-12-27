@@ -132,6 +132,13 @@ describe('the service worker opening pages', () => {
     expect([...caches.stores.get('files-v1')!.keys()]).toEqual([`${ORIGIN}/_next/static/chunks/list.js`])
 
     expect(await (await open('/rooms/r1/shopping-list', Promise.reject(new TypeError('Failed to fetch')))).text()).toBe(list)
+    // The server failing is as good as no signal, and leaves the copy as it is.
+    const failing = () => Promise.resolve(new Response('Service Unavailable', { status: 503, headers: { 'Content-Type': 'text/html' } }))
+    expect(await (await open('/rooms/r1/shopping-list', failing())).text()).toBe(list)
+    expect(await (await open('/rooms/r1/shopping-list', failing())).text()).toBe(list)
+    // Not so its saying the list is gone, or they've been signed out.
+    const gone = Promise.resolve(new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/html' } }))
+    expect((await open('/rooms/r1/shopping-list', gone)).status).toBe(404)
   })
 })
 

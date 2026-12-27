@@ -3,7 +3,8 @@
 // a room changes its meal plan or shopping list.
 //
 // - A shopping list page comes from the network when there is one, keeping a
-//   copy; with none (or one too weak to bring it in a few seconds), the copy.
+//   copy; with none (or one too weak to bring it in a few seconds), or the
+//   server failing, the copy.
 //   The list also asks for a fresh copy whenever it changes (a "keep"
 //   message), as tapping to it from another page fetches no page to keep.
 // - The app's built files a kept list needs (/_next/static) are kept with it.
@@ -44,9 +45,11 @@ self.addEventListener('activate', (event) => {
     await self.registration.navigationPreload?.enable().catch(() => {})
     await self.clients.claim()
     // A copy of the welcome animation from the start, rather than only once
-    // a page has been opened through this worker. Not waited for: the pages
-    // this worker now looks after can't be answered until it's active.
-    fetch('/login', { credentials: 'same-origin' }).then((response) => storeWelcome(response, forgotten)).catch(() => {})
+    // a page has been opened through this worker; from the login page, as
+    // someone signed out gets it (signed in, it goes on to the recipes). Not
+    // waited for: the pages this worker now looks after can't be answered until
+    // it's active.
+    fetch('/login', { credentials: 'omit' }).then((response) => storeWelcome(response, forgotten)).catch(() => {})
   })())
 })
 
@@ -132,7 +135,8 @@ async function list(path, fresh) {
   const kept = await caches.match(path, { cacheName: PAGES })
   if (!kept) return fresh.catch(() => offlinePage())
   const slow = new Promise((resolve) => setTimeout(resolve, SLOW_MS, kept))
-  return Promise.race([fresh, slow]).catch(() => kept)
+  const working = fresh.then((response) => (response.status < 500 ? response : kept))
+  return Promise.race([working, slow]).catch(() => kept)
 }
 
 // One fetch per list at a time, however many changes ask for it.

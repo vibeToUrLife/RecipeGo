@@ -18,7 +18,10 @@ const TRIES = 2
 type Tries = { first: number; count: number }
 
 // Through here, so tests can stand in for it (jsdom won't let location be).
-export const page = { reload: () => window.location.reload() }
+export const page = {
+  reload: () => window.location.reload(),
+  open: (url: string) => window.location.assign(url),
+}
 
 function tries(): Tries | null {
   try {

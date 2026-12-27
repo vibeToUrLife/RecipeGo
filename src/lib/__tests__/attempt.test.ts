@@ -22,6 +22,11 @@ describe('attempt', () => {
     expect(toast.error).toHaveBeenCalledWith('It failed')
   })
 
+  it('leaves it to the page to say they’ve been signed out', async () => {
+    expect(await attempt(() => Promise.reject(new Error('signed-out')), 'It failed')).toBeNull()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('lets a move to another page through, which isn’t a failure', async () => {
     await expect(attempt(async () => redirect('/rooms'), 'It failed')).rejects.toThrow('NEXT_REDIRECT')
     expect(toast.error).not.toHaveBeenCalled()

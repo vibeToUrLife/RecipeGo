@@ -14,7 +14,7 @@ describe('NavLinks', () => {
     nav.pathname = '/'
     nav.roomId = null
     render(<NavLinks />)
-    expect(link('nav.recipes')).toHaveAttribute('href', '/')
+    expect(link('nav.recipes')).toHaveAttribute('href', '/?home=1') // "/" alone goes to the room used last
     expect(link('nav.plan')).toHaveAttribute('href', '/plan')
     expect(link('nav.ingredients')).toHaveAttribute('href', '/cook')
     expect(link('nav.shoppingList')).toHaveAttribute('href', '/shopping-list')

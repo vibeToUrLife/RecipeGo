@@ -26,4 +26,11 @@ describe('proxy matcher', () => {
   it('serves the service worker without a login check', () => {
     expect(checked('/sw.js')).toBe(false)
   })
+
+  // Signing out has to work with the sign-in service down, which the check waits for.
+  it('leaves signing in with Google, and out, to see to the session themselves', () => {
+    expect(checked('/auth/callback')).toBe(false)
+    expect(checked('/auth/sign-out')).toBe(false)
+    expect(checked('/login')).toBe(true)
+  })
 })

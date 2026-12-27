@@ -16,7 +16,8 @@ export function NavLinks({ roomId: roomIdProp }: { roomId?: string | null } = {}
   const t = useT()
   // An explicit prop (even null = personal) wins over the URL-derived value.
   const roomId = roomIdProp !== undefined ? roomIdProp : hookRoomId
-  const recipesHref = roomId ? `/rooms/${roomId}` : '/'
+  // home=1, as "/" alone goes to the room used last.
+  const recipesHref = roomId ? `/rooms/${roomId}` : '/?home=1'
   const cookHref = roomId ? `/rooms/${roomId}/cook` : '/cook'
   const shoppingHref = roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list'
   const planHref = roomId ? `/rooms/${roomId}/plan` : '/plan'
@@ -32,10 +33,11 @@ export function NavLinks({ roomId: roomIdProp }: { roomId?: string | null } = {}
 }
 
 // A green pill link; the current page gets a ring. `exact` is for a home link
-// (`/`, `/rooms/{id}`), which would otherwise match every page under it.
+// (`/?home=1`, `/rooms/{id}`), which would otherwise match every page under it.
 function NavPill({ href, exact = false, children }: { href: string; exact?: boolean; children: ReactNode }) {
   const pathname = usePathname()
-  const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`)
+  const [path] = href.split('?')
+  const active = pathname === path || (!exact && pathname.startsWith(`${path}/`))
   return (
     <Button
       asChild

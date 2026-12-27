@@ -6,11 +6,12 @@ import type { Room } from '@/lib/db-types'
 import { cn } from '@/lib/utils'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import { useT } from '@/components/i18n-provider'
+import { SignOutButton } from '@/components/sign-out-button'
 
 // Hamburger menu shown only on small screens (the inline nav is hidden there).
 // Pages that know their room (e.g. a recipe's detail/edit page) can pass roomId
 // so the menu keeps the room context even when it isn't in the URL.
-export function MobileMenu({ rooms, signOut, roomId: roomIdProp }: { rooms: Room[]; signOut: () => void; roomId?: string | null }) {
+export function MobileMenu({ rooms, roomId: roomIdProp }: { rooms: Room[]; roomId?: string | null }) {
   const [open, setOpen] = useState(false)
   const hookRoomId = useCurrentRoomId()
   // An explicit prop (even null = personal) wins over the URL-derived value.
@@ -20,7 +21,7 @@ export function MobileMenu({ rooms, signOut, roomId: roomIdProp }: { rooms: Room
   // or "My Recipes" when personal — e.g. "Southbay Kitchen – 计划".
   const currentRoom = roomId ? rooms.find((r) => r.id === roomId) : null
   const collectionLabel = currentRoom ? currentRoom.name : t('nav.myRecipes')
-  const recipesHref = roomId ? `/rooms/${roomId}` : '/'
+  const recipesHref = roomId ? `/rooms/${roomId}` : '/?home=1'
   const cookHref = roomId ? `/rooms/${roomId}/cook` : '/cook'
   const shoppingHref = roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list'
   const planHref = roomId ? `/rooms/${roomId}/plan` : '/plan'
@@ -56,9 +57,7 @@ export function MobileMenu({ rooms, signOut, roomId: roomIdProp }: { rooms: Room
             ))}
             <Link href="/rooms" onClick={close} className={item}>{t('nav.manageRooms')}</Link>
             <div className="my-1 border-t" />
-            <form action={signOut}>
-              <button type="submit" className={`${item} w-full text-left`}>{t('nav.signOut')}</button>
-            </form>
+            <SignOutButton className={`${item} w-full text-left`} />
           </div>
         </>
       )}
