@@ -34,6 +34,13 @@ describe('SpinWheel', () => {
     expect(wheel(container)).toHaveClass('pointer-events-none')
   })
 
+  it('writes each name in the colour that can be read on its slice', () => {
+    const { container } = render(<SpinWheel recipes={recipes(['A', 'B', 'C', 'D'])} />)
+    const fills = (what: string) => [...container.querySelectorAll(what)].map((el) => el.getAttribute('fill'))
+    expect(fills('path')).toEqual(['var(--primary)', 'var(--accent)', 'var(--secondary)', 'var(--primary)'])
+    expect(fills('text')).toEqual(['var(--primary-foreground)', 'var(--accent-foreground)', 'var(--secondary-foreground)', 'var(--primary-foreground)'])
+  })
+
   it('cuts a name to its slice, a Chinese one sooner', () => {
     const { container, rerender } = render(<SpinWheel recipes={recipes(['外婆的家常红烧肉配青菜', 'Mapo tofu'])} />)
     expect(labels(container)).toEqual(['外婆的家常红烧肉配青菜', 'Mapo tofu'])

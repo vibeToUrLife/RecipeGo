@@ -62,7 +62,7 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
 
   return (
     <div className="mb-5 rounded-xl border-2 border-dashed border-primary/30 bg-accent/10 p-4">
-      <p className="flex items-center gap-1.5 text-sm font-semibold text-primary"><LinkIcon />{t('form.importTitle')}</p>
+      <p className="flex items-center gap-1.5 text-sm font-semibold"><LinkIcon className="text-primary" />{t('form.importTitle')}</p>
       <p className="mb-3 text-xs text-muted-foreground">
         {t('form.importHint')}
       </p>

@@ -10,10 +10,10 @@ export default async function SpinPage() {
     <>
       <AppNav />
       <main className="mx-auto max-w-3xl px-4 py-6">
-        <section className="mb-6 rounded-2xl bg-gradient-to-br from-accent to-primary p-6 text-primary-foreground shadow-sm">
+        <section className="mb-6 rounded-2xl bg-banner p-6 text-primary-foreground shadow-sm">
           <DiceIcon className="block size-5 opacity-90" />
           <h1 className="mt-1 font-serif text-3xl">{t('spin.title')}</h1>
-          <p className="mt-2 text-sm opacity-90">{t('spin.subtitle')}</p>
+          <p className="mt-2 text-sm">{t('spin.subtitle')}</p>
         </section>
         <SpinWheel recipes={recipes} />
       </main>

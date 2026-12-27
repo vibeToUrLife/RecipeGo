@@ -22,10 +22,10 @@ export default async function RoomCookPage({ params }: { params: Promise<{ roomI
     <>
       <AppNav />
       <main className="mx-auto max-w-5xl px-4 py-6">
-        <section className="mb-6 rounded-2xl bg-gradient-to-br from-accent to-primary p-6 text-primary-foreground shadow-sm">
-          <p className="text-xs font-medium uppercase tracking-widest opacity-90">{t('rooms.cookEyebrow', { room: room.name })}</p>
+        <section className="mb-6 rounded-2xl bg-banner p-6 text-primary-foreground shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-widest">{t('rooms.cookEyebrow', { room: room.name })}</p>
           <h1 className="mt-1 font-serif text-3xl">{t('cook.title')}</h1>
-          <p className="mt-2 max-w-prose text-sm opacity-90">
+          <p className="mt-2 max-w-prose text-sm">
             {t('cook.introRoom')}
           </p>
         </section>

@@ -15,8 +15,8 @@ export default async function HomePage() {
       <RememberCollection value="personal" />
       <AppNav />
       <main className="mx-auto max-w-5xl px-4 py-6">
-        <section className="mb-6 rounded-2xl bg-gradient-to-br from-accent to-primary p-6 text-primary-foreground">
-          <p className="text-xs uppercase tracking-widest opacity-90">{t('home.fromYourKitchen')}</p>
+        <section className="mb-6 rounded-2xl bg-banner p-6 text-primary-foreground">
+          <p className="text-xs uppercase tracking-widest">{t('home.fromYourKitchen')}</p>
           <h1 className="mt-1 font-serif text-3xl">{t('home.recipesSaved', { n: recipes.length })}</h1>
         </section>
         <RecipeLibrary recipes={recipes} />

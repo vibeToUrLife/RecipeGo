@@ -33,7 +33,7 @@ export function NavSkeleton() {
 /** The gradient banner at the top of the library / cook / plan screens. */
 export function HeroSkeleton() {
   return (
-    <section className="mb-6 rounded-2xl bg-gradient-to-br from-accent to-primary p-6">
+    <section className="mb-6 rounded-2xl bg-banner p-6">
       <Shimmer className="h-3 w-28 bg-primary-foreground/25" />
       <Shimmer className="mt-3 h-8 w-64 max-w-full bg-primary-foreground/25" />
     </section>

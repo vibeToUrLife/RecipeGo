@@ -17,13 +17,9 @@ function titleCase(s: string) {
 }
 
 function CountBadge({ children, tone = 'primary' }: { children: React.ReactNode; tone?: 'primary' | 'secondary' | 'accent' }) {
-  const tones = {
-    primary: 'bg-primary/10 text-primary',
-    secondary: 'bg-secondary/15 text-secondary',
-    accent: 'bg-accent/25 text-accent-foreground',
-  }
+  const tones = { primary: 'bg-primary/10', secondary: 'bg-secondary/15', accent: 'bg-accent/25' }
   return (
-    <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold ${tones[tone]}`}>
+    <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold text-foreground ${tones[tone]}`}>
       {children}
     </span>
   )

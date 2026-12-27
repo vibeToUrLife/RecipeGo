@@ -26,7 +26,7 @@ export function MobileMenu({ rooms, roomId: roomIdProp }: { rooms: Room[]; roomI
   const shoppingHref = roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list'
   const planHref = roomId ? `/rooms/${roomId}/plan` : '/plan'
   const close = () => setOpen(false)
-  const item = 'block rounded-md px-3 py-2 text-sm hover:bg-muted'
+  const item = 'block rounded-md px-3 py-2 text-sm hover:bg-muted hover:text-foreground'
 
   return (
     <div className="relative lg:hidden">

@@ -42,16 +42,20 @@
   --popover-foreground: oklch(0.311 0.027 66.57);
   --primary: oklch(0.559 0.139 41.75);
   --primary-foreground: oklch(0.975 0.012 79.79);
-  --secondary: oklch(0.608 0.092 121.21);
+  --secondary: oklch(0.53 0.092 121.21);
   --secondary-foreground: oklch(0.975 0.012 79.79);
   --muted: oklch(0.936 0.019 83.06);
   --muted-foreground: oklch(0.50 0.03 66);
   --accent: oklch(0.706 0.118 53.83);
   --accent-foreground: oklch(0.311 0.027 66.57);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.505 0.213 27.518);
   --border: oklch(0.897 0.025 83.42);
   --input: oklch(0.897 0.025 83.42);
   --ring: oklch(0.559 0.139 41.75);
+  /* The banner at the top of a page goes from one to the other. Here that's
+     down from the primary, as its cream text is hard to read on the accent. */
+  --banner-from: var(--primary);
+  --banner-to: oklch(0.47 0.125 40);
 }
 
 .dark {
@@ -75,6 +79,12 @@
   --border: oklch(1 0 0 / 14%);
   --input: oklch(1 0 0 / 18%);
   --ring: oklch(0.68 0.15 45);
+  --banner-from: var(--accent);
+  --banner-to: var(--primary);
+}
+
+@utility bg-banner {
+  background-image: linear-gradient(to bottom right, var(--banner-from), var(--banner-to));
 }
 
 @layer base {
@@ -85,6 +95,14 @@
   /* What the browser scrolls to by itself (a box left empty, on saving) stops
      below the bar at the top, with its label, instead of under it. */
   html { scroll-padding-top: 5.5rem; }
+}
+
+/* What a toast says, a little darker than sonner has it in its light theme:
+   that was too faint on the tint behind it. */
+.toaster[data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: hsl(140 100% 25%);
+  --error-text: hsl(360 100% 42%);
+  --info-text: hsl(210 92% 42%);
 }
 
 /* Something carried about the page (lib/use-carry.ts): a closed hand wherever

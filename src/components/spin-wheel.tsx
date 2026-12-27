@@ -5,7 +5,7 @@ import type { Recipe } from '@/lib/db-types'
 import { useT } from '@/components/i18n-provider'
 import { Button } from '@/components/ui/button'
 
-const COLORS = ['var(--primary)', 'var(--accent)', 'var(--secondary)']
+const COLORS = ['primary', 'accent', 'secondary']
 const CX = 110
 const CY = 110
 const R = 104
@@ -84,7 +84,7 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
         >
           <svg viewBox="0 0 220 220" className="h-full w-full">
             {n === 1 ? (
-              <circle cx={CX} cy={CY} r={R} fill={COLORS[0]} stroke="#fff" strokeWidth="1.5" />
+              <circle cx={CX} cy={CY} r={R} fill={`var(--${COLORS[0]})`} stroke="#fff" strokeWidth="1.5" />
             ) : (
               recipes.map((r, i) => {
                 const start = i * seg
@@ -100,7 +100,7 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
                   <g key={r.id}>
                     <path
                       d={`M ${CX} ${CY} L ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${R} ${R} 0 ${seg > 180 ? 1 : 0} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)} Z`}
-                      fill={COLORS[i % COLORS.length]}
+                      fill={`var(--${COLORS[i % COLORS.length]})`}
                       stroke="#fff"
                       strokeWidth="1.5"
                     />
@@ -108,7 +108,7 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
                       <text
                         x={lx}
                         y={ly}
-                        fill="#fff"
+                        fill={`var(--${COLORS[i % COLORS.length]}-foreground)`}
                         fontSize={fontSize}
                         fontWeight={600}
                         textAnchor="middle"
