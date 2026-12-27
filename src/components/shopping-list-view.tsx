@@ -14,7 +14,8 @@ import { isComposing } from '@/lib/ime'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
 import { forgetTick, keepForOffline, rememberTick, sendUnsentTicks, unsentTicks, useOnline, useUnsentTicks } from '@/lib/offline-list'
-import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction, refreshListAction } from '@/app/shopping-list/actions'
+import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
+import { refreshPageAction } from '@/app/actions'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -89,13 +90,11 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
 
   // A kept copy shows the list as it was when kept. Opened with a signal after
   // all (one too weak to bring the list in time), or once the phone is back
-  // online, it catches up with what others changed meanwhile. Through a server
-  // action, which, unlike a router refresh, gives up quietly if the signal
-  // fails again instead of reloading the page.
+  // online, it catches up with what others changed meanwhile.
   const catchUp = useEffectEvent(() => {
     start(async () => {
       try {
-        await refreshListAction()
+        await refreshPageAction()
       } catch {
         // Still no signal: the next time it's back.
       }

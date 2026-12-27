@@ -1,19 +1,23 @@
 'use client'
-import { useRouter } from 'next/navigation'
+import { useTransition } from 'react'
+import { refreshPageAction } from '@/app/actions'
 import { useLocale, useT } from '@/components/i18n-provider'
+import { attempt } from '@/lib/attempt'
 import type { Locale } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 export function LanguageSwitcher() {
   const locale = useLocale()
   const t = useT()
-  const router = useRouter()
+  const [, start] = useTransition()
 
   function choose(next: Locale) {
     if (next === locale) return
-    // 1 year; re-render server components so the new locale flows through.
+    // 1 year; the page comes back from the server in the new language.
     document.cookie = `locale=${next}; path=/; max-age=31536000; samesite=lax`
-    router.refresh()
+    start(async () => {
+      await attempt(refreshPageAction, t('common.errorRetry'))
+    })
   }
 
   const base = 'px-1.5 py-0.5 text-xs whitespace-nowrap transition sm:px-2'

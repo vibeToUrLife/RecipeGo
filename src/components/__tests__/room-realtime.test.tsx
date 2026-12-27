@@ -1,12 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { RoomRealtime, PlanRealtime } from '@/components/room-realtime'
 
 // --- mocks ---
-const refresh = vi.fn()
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh }),
-}))
+const refresh = vi.fn(async () => ({}))
+vi.mock('@/app/actions', () => ({ refreshPageAction: () => refresh() }))
 
 let channels: string[] = []
 let watched: unknown[] = []
@@ -46,7 +44,8 @@ beforeEach(() => {
   watched = []
   handlers = []
   subscribeCb = undefined
-  refresh.mockClear()
+  refresh.mockReset()
+  refresh.mockResolvedValue({})
   removeChannel.mockClear()
   setAuth.mockClear()
   getSession.mockReset()
@@ -193,6 +192,76 @@ describe('coming back to the page', () => {
     vi.advanceTimersByTime(300)
     expect(refresh).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
+  })
+
+  // As in a shop: the phone's unlocked, and what it asks for doesn't get through.
+  describe('when the signal fails', () => {
+    const noSignal = () => new TypeError('Load failed')
+    let online = true
+    beforeEach(() => {
+      online = true
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
+    })
+    afterEach(() => delete (navigator as unknown as Record<string, unknown>).onLine)
+
+    const unlock = async () => {
+      render(<PlanRealtime />)
+      await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
+      vi.useFakeTimers()
+      setVisibility('hidden')
+      vi.advanceTimersByTime(60_000)
+      setVisibility('visible')
+      await vi.advanceTimersByTimeAsync(300)
+    }
+
+    it('tries again every ten seconds until the page comes', async () => {
+      refresh.mockRejectedValueOnce(noSignal()).mockRejectedValueOnce(noSignal())
+      await unlock()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(refresh).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(refresh).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(refresh).toHaveBeenCalledTimes(3)
+    })
+
+    it('waits, without any, until the phone is back online', async () => {
+      online = false
+      refresh.mockRejectedValueOnce(noSignal())
+      await unlock()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      online = true
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(300)
+      expect(refresh).toHaveBeenCalledTimes(2)
+    })
+
+    it("doesn't put off a change that comes in meanwhile", async () => {
+      let fail = (_: Error) => {}
+      refresh.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      await unlock()
+      handlers[0]()
+      fail(noSignal())
+      await vi.advanceTimersByTimeAsync(300)
+      expect(refresh).toHaveBeenCalledTimes(2)
+    })
+
+    it("doesn't ask again when the server answered, but not with the page (signed out, say)", async () => {
+      refresh.mockRejectedValueOnce(new Error('An unexpected response was received from the server.'))
+      await unlock()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops once the page is left', async () => {
+      refresh.mockRejectedValue(noSignal())
+      await unlock()
+      cleanup()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('leaves a page with nothing to watch (no one signed in) alone', async () => {

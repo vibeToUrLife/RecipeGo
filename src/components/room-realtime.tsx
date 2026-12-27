@@ -1,6 +1,6 @@
 'use client'
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { refreshPageAction } from '@/app/actions'
 import { createClient } from '@/utils/supabase/client'
 
 // Room-scoped tables that carry a room_id column.
@@ -21,6 +21,10 @@ type Watch = { table: string; filter: string }
 // minute to come to light, and the changes made in between were missed.
 const AWAY_MS = 5_000
 
+// A page the signal failed to bring is asked for again after this long: too
+// weak a signal can fail it without the phone ever going offline.
+const RETRY_MS = 10_000
+
 /**
  * Invisible subscriber. While mounted, listens for Postgres changes to the
  * current room's tables and re-pulls the server-rendered page (debounced) so
@@ -28,16 +32,14 @@ const AWAY_MS = 5_000
  * scopes events to room members, so no manual authorization is needed here.
  */
 export function RoomRealtime({ roomId }: { roomId: string }) {
-  const router = useRouter()
-
   useEffect(() => {
     if (!roomId) return
-    return refreshOnChange(router, `room:${roomId}`, () => [
+    return refreshOnChange(`room:${roomId}`, () => [
       ...ROOM_ID_TABLES.map((table) => ({ table, filter: `room_id=eq.${roomId}` })),
       // The room row itself (rename / delete) is keyed by id, not room_id.
       { table: 'rooms', filter: `id=eq.${roomId}` },
     ])
-  }, [roomId, router])
+  }, [roomId])
 
   return null
 }
@@ -48,15 +50,13 @@ export function RoomRealtime({ roomId }: { roomId: string }) {
  * computer, or in another tab, without reloading.
  */
 export function PlanRealtime() {
-  const router = useRouter()
-
   useEffect(
     () =>
       // Your own meals have no room_id to filter on, so match on whose they
       // are. That takes in the meals you put on a room's plan too; a change to
       // one of those re-pulls this page for nothing, which does no harm.
-      refreshOnChange(router, 'plan', (userId) => [{ table: 'meal_plan_entries', filter: `user_id=eq.${userId}` }]),
-    [router],
+      refreshOnChange('plan', (userId) => [{ table: 'meal_plan_entries', filter: `user_id=eq.${userId}` }]),
+    [],
   )
 
   return null
@@ -65,20 +65,27 @@ export function PlanRealtime() {
 // Opens one channel listening for the changes watchesFor names (it's handed the
 // signed-in user's id) and re-pulls the page, debounced, on each, and on coming
 // back to the page after a while away, or back online. Returns the cleanup.
-function refreshOnChange(
-  router: { refresh: () => void },
-  name: string,
-  watchesFor: (userId: string) => Watch[],
-): () => void {
+function refreshOnChange(name: string, watchesFor: (userId: string) => Watch[]): () => void {
   const supabase = createClient()
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | null = null
   let connectedOnce = false
   let channel: ReturnType<typeof supabase.channel> | null = null
 
-  const scheduleRefresh = () => {
+  const scheduleRefresh = (after = 300) => {
     if (timer) clearTimeout(timer)
-    timer = setTimeout(() => router.refresh(), 300)
+    timer = setTimeout(refresh, after)
+  }
+  const refresh = async () => {
+    timer = null
+    try {
+      await refreshPageAction()
+    } catch (e) {
+      // The signal failed it (a TypeError, from fetch), and the phone may never
+      // say it's back online. Any other failure is an answer from the server,
+      // which would only be the same again.
+      if (e instanceof TypeError && navigator.onLine && !cancelled && !timer) scheduleRefresh(RETRY_MS)
+    }
   }
 
   let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : null
@@ -118,7 +125,7 @@ function refreshOnChange(
       channel.on(
         'postgres_changes',
         { event: '*', schema: 'public', table, filter },
-        scheduleRefresh,
+        () => scheduleRefresh(),
       )
     }
 

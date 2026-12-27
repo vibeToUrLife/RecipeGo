@@ -51,12 +51,6 @@ export async function toggleItemAction(id: string, checked: boolean): Promise<An
   return stillThere(await setItemChecked(id, checked === true))
 }
 
-// Changes nothing: revalidating sends back the list as the server has it now,
-// for a page opened from the copy this phone kept for offline.
-export async function refreshListAction() {
-  revalidatePath('/', 'layout')
-}
-
 export async function removeItemAction(id: string): Promise<Answer> {
   await removeItem(id)
   revalidatePath('/', 'layout')

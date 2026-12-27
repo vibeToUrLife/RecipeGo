@@ -5,13 +5,13 @@ import { ShoppingListView } from '@/components/shopping-list-view'
 import {
   clearShoppingListAction,
   completeShoppingAction,
-  refreshListAction,
   removeItemAction,
   toggleItemAction,
   updateItemNameAction,
   updateItemQuantityAction,
   addShoppingItemAction,
 } from '@/app/shopping-list/actions'
+import { refreshPageAction } from '@/app/actions'
 import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
@@ -21,6 +21,7 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
+vi.mock('@/app/actions', () => ({ refreshPageAction: vi.fn() }))
 vi.mock('@/app/shopping-list/actions', () => ({
   toggleItemAction: vi.fn(),
   removeItemAction: vi.fn(),
@@ -29,7 +30,6 @@ vi.mock('@/app/shopping-list/actions', () => ({
   addShoppingItemAction: vi.fn(),
   updateItemQuantityAction: vi.fn(),
   updateItemNameAction: vi.fn(),
-  refreshListAction: vi.fn(),
 }))
 
 const row = (over: Partial<ShoppingListRow> = {}): ShoppingListRow => ({
@@ -361,8 +361,8 @@ describe('ShoppingListView with no signal', () => {
     vi.mocked(completeShoppingAction).mockReset()
     vi.mocked(completeShoppingAction).mockResolvedValue({ saved: 0, cleared: 1 })
     vi.mocked(removeItemAction).mockReset()
-    vi.mocked(refreshListAction).mockReset()
-    vi.mocked(refreshListAction).mockResolvedValue(undefined)
+    vi.mocked(refreshPageAction).mockReset()
+    vi.mocked(refreshPageAction).mockResolvedValue({})
   })
   afterEach(() => {
     delete (navigator as unknown as Record<string, unknown>).onLine
@@ -555,47 +555,47 @@ describe('ShoppingListView with no signal', () => {
     it('leaves a list fresh from the server alone', async () => {
       render(<ShoppingListView items={[row()]} renderedAt={Date.now()} />)
       await act(async () => {})
-      expect(refreshListAction).not.toHaveBeenCalled()
+      expect(refreshPageAction).not.toHaveBeenCalled()
     })
 
     it('fetches the list afresh when the one opened is a copy kept earlier', async () => {
       render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(5)} />)
-      await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
     })
 
     // A clock a minute or more fast made every answer look old, and each was
     // asked for again as soon as it came, for as long as the list was open.
     it.each([['fast', -10], ['slow', 10]])('asks once, not for ever, on a phone whose clock is %s', async (_which, minutes) => {
       const { rerender } = render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(-minutes)} />)
-      await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
       for (let i = 1; i <= 3; i++) {
         rerender(<ShoppingListView items={[row()]} renderedAt={minutesAgo(-minutes) + i * 1000} />)
         await act(async () => {})
       }
-      expect(refreshListAction).toHaveBeenCalledTimes(1)
+      expect(refreshPageAction).toHaveBeenCalledTimes(1)
     })
 
     it('waits for a signal to do so', async () => {
       online = false
       render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(5)} />)
       await act(async () => {})
-      expect(refreshListAction).not.toHaveBeenCalled()
+      expect(refreshPageAction).not.toHaveBeenCalled()
 
       goOnline(true)
-      await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
     })
 
     it('catches up on what others changed once the phone is back online', async () => {
       render(<ShoppingListView items={[row()]} renderedAt={Date.now()} />)
       goOnline(false)
       goOnline(true)
-      await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
     })
 
     it('gives up quietly if the signal fails again', async () => {
-      vi.mocked(refreshListAction).mockRejectedValue(noSignal())
+      vi.mocked(refreshPageAction).mockRejectedValue(noSignal())
       render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(5)} />)
-      await waitFor(() => expect(refreshListAction).toHaveBeenCalled())
+      await waitFor(() => expect(refreshPageAction).toHaveBeenCalled())
       expect(box()).toBeInTheDocument()
       expect(toast.error).not.toHaveBeenCalled()
     })
