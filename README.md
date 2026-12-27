@@ -10,14 +10,11 @@ RecipeGo is a multi-user recipe management app where every cook has their own pr
 
 ## Screenshots
 
-<!-- Placeholder image paths — capture the screens listed in the commit notes and drop the
-     PNGs into docs/screenshots/ using these exact filenames. Do not commit faked images. -->
-
 |  |  |
 |---|---|
 | **Recipe library** <br> ![Recipe library](docs/screenshots/library-desktop.png) | **Recipe detail &amp; serving scaler** <br> ![Recipe detail](docs/screenshots/recipe-detail-desktop.png) |
 | **Import from a URL** <br> ![Import from a URL](docs/screenshots/import-desktop.png) | **Weekly meal planner** <br> ![Weekly meal planner](docs/screenshots/meal-planner-desktop.png) |
-| **Shopping list — merged &amp; aisle-grouped** <br> ![Shopping list](docs/screenshots/shopping-list-mobile.png) | **Live room sync** <br> ![Live room sync](docs/screenshots/room-sync-mobile.png) |
+| **Shopping list — merged &amp; aisle-grouped** <br> <img src="docs/screenshots/shopping-list-mobile.png" alt="Shopping list" width="185"> | **Live room sync**, on two phones <br> <img src="docs/screenshots/room-sync-mobile.png" alt="The same list, ticked alike, on two phones" width="384"> |
 
 ---
 
