@@ -14,10 +14,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version-file: package.json # "engines", as on Vercel
           cache: npm
       - run: npm ci
       - run: npm run lint
@@ -36,8 +36,8 @@ jobs:
   database:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
         with:
           version: 2.122.1
       - run: supabase db start
@@ -79,9 +79,9 @@ jobs:
           fi
           echo "SUPABASE_PROJECT_ID=$ref" >> "$GITHUB_ENV"
           echo "set=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.secrets.outputs.set == 'true'
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         if: steps.secrets.outputs.set == 'true'
         with:
           version: 2.122.1
@@ -138,7 +138,7 @@ jobs:
           echo "VERCEL_ORG_ID=$org" >> "$GITHUB_ENV"
           echo "VERCEL_PROJECT_ID=$project" >> "$GITHUB_ENV"
           echo "set=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.secrets.outputs.set == 'true'
       - name: Deploy to production
         if: steps.secrets.outputs.set == 'true'
