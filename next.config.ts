@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
     remotePatterns: supabase ? [new URL('/storage/v1/object/public/recipe-images/**', supabase)] : [],
   },
   poweredByHeader: false,
+  // `next dev` would otherwise write notes for coding agents into an AGENTS.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   headers: async () => [{
     source: '/:path*',
     headers: [
