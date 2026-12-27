@@ -34,7 +34,7 @@ beforeEach(() => {
 const recipe = (over: Partial<RecipeWithChildren> = {}) => ({
   id: 'r1', title: 'Mapo tofu', servings: 2, room_id: null,
   ingredients: [
-    { name: 'tofu', quantity: 300, unit: 'g', category: 'Other' },
+    { name: 'tofu', quantity: 300, unit: 'g', category: 'Produce' },
     { name: 'salt', quantity: null, unit: null, category: 'Spices' },
   ],
   ...over,
@@ -47,8 +47,8 @@ describe('adding a recipe to the list', () => {
     expect(added()).toEqual([{
       p_room: null,
       p_items: [
+        { name: 'tofu', quantity: 600, unit: 'g', category: 'Produce', is_food: true, source_recipe_ids: ['r1'] },
         { name: 'salt', quantity: null, unit: null, category: 'Spices', is_food: true, source_recipe_ids: ['r1'] },
-        { name: 'tofu', quantity: 600, unit: 'g', category: 'Other', is_food: true, source_recipe_ids: ['r1'] },
       ],
     }])
     // It used to delete every food item and put them all back.
@@ -117,7 +117,7 @@ describe('what several meals take', () => {
   it('adds up the same ingredient across them, each scaled to its meal', () => {
     const tofu = recipe()
     expect(additionsFor([{ recipe: tofu, servings: 2 }, { recipe: { ...tofu, id: 'r2' }, servings: 4 }])).toContainEqual(
-      { name: 'tofu', quantity: 900, unit: 'g', isFood: true, category: 'Other', recipeIds: ['r1', 'r2'] })
+      { name: 'tofu', quantity: 900, unit: 'g', isFood: true, category: 'Produce', recipeIds: ['r1', 'r2'] })
   })
 })
 

@@ -218,7 +218,7 @@ describe('addWeekToShoppingList', () => {
     holder.rows = [planned('r1', 2), planned('r2', 4)]
     expect(await addWeekToShoppingList('2026-06-29', 'room-1')).toEqual({ meals: 2, missing: 0 })
     expect(vi.mocked(addToList).mock.calls).toEqual([
-      ['room-1', [{ name: 'tofu', quantity: 300, unit: 'g', isFood: true, category: 'Other', recipeIds: ['r1', 'r2'] }]],
+      ['room-1', [{ name: 'tofu', quantity: 300, unit: 'g', isFood: true, category: 'Produce', recipeIds: ['r1', 'r2'] }]],
     ])
     // Not the ones ticked as eaten, which have nothing left to buy.
     expect(asked(queries()[0], 'is', 'eaten_at', null)).toBe(true)
