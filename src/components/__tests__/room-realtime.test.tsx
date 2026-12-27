@@ -148,7 +148,20 @@ describe('a connection that comes late, or ends', () => {
     subscribeCb!('CLOSED') // as the library says when a page closes its own
     await vi.advanceTimersByTimeAsync(60_000)
     expect(channels).toHaveLength(1)
+    expect(getSession).toHaveBeenCalledTimes(1)
     expect(refresh).not.toHaveBeenCalled()
+  })
+})
+
+describe('nobody signed in', () => {
+  it('isn’t asked about again and again', async () => {
+    vi.useFakeTimers()
+    getSession.mockResolvedValue({ data: { session: null } })
+    render(<PlanRealtime />)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getSession).toHaveBeenCalledTimes(1)
+    expect(channels).toEqual([])
+    vi.useRealTimers()
   })
 })
 
