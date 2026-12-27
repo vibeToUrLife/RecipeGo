@@ -36,7 +36,7 @@ describe('RoomSubNav', () => {
 
   it('hides from lg up, where the header shows these pills itself', () => {
     render(<RoomSubNav roomId="r1" />)
-    expect(screen.getByRole('navigation')).toHaveClass('lg:hidden')
+    expect(screen.getByRole('navigation', { name: 'nav.room' })).toHaveClass('lg:hidden')
   })
 
   it('stays pinned under the header when the page scrolls', () => {

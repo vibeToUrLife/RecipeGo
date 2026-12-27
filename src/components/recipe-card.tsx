@@ -23,7 +23,7 @@ export function RecipeCard({ recipe, hint }: { recipe: Recipe; hint?: string }) 
           )}
         </div>
         <div className="p-3">
-          <h3 className="font-serif text-lg leading-tight text-primary">{recipe.title}</h3>
+          <h2 className="font-serif text-lg leading-tight text-primary">{recipe.title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {total > 0 ? t('detail.min', { n: total }) : t('card.noTimeSet')} · {t('card.servingsCount', { n: recipe.servings })}
           </p>

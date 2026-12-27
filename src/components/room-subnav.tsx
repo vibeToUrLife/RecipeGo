@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef } from 'react'
 import { NavLinks } from '@/components/nav-links'
+import { useT } from '@/components/i18n-provider'
 
 // A room's pill row under the page heading. It renders the header's own links,
 // so the order always matches the header, and it only shows below lg — where
@@ -15,6 +16,7 @@ import { NavLinks } from '@/components/nav-links'
 // don't all fit (in English, on a narrow phone) the row scrolls sideways, with
 // no scrollbar, and opens with the current page's pill in the middle.
 export function RoomSubNav({ roomId }: { roomId: string }) {
+  const t = useT()
   const row = useRef<HTMLElement>(null)
   useEffect(() => {
     const nav = row.current
@@ -25,6 +27,7 @@ export function RoomSubNav({ roomId }: { roomId: string }) {
   return (
     <nav
       ref={row}
+      aria-label={t('nav.room')} // the header is a navigation bar too
       className="sticky top-[61px] z-15 -mx-4 -mt-2 mb-4 flex gap-3 overflow-x-auto bg-background/80 px-4 py-2 backdrop-blur [scrollbar-width:none] print:hidden lg:hidden [&::-webkit-scrollbar]:hidden"
     >
       <NavLinks roomId={roomId} />
