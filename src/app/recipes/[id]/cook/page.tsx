@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { getRecipe } from '@/lib/data/recipes'
 import { CookMode } from '@/components/cook-mode'
+import { MAX_SERVINGS } from '@/lib/recipe/limits'
 
 // Full-screen cooking view. No AppNav — the point is that nothing competes with
 // the current step. `?servings=` carries whatever the detail page's scaler was
@@ -17,7 +18,7 @@ export default async function CookModePage({
   if (!recipe) notFound()
 
   const asked = Number(servings)
-  const target = Number.isFinite(asked) && asked >= 1 && asked <= 100 ? Math.round(asked) : recipe.servings
+  const target = Number.isFinite(asked) && asked >= 1 && asked <= MAX_SERVINGS ? Math.round(asked) : recipe.servings
 
   return <CookMode recipe={recipe} servings={target} />
 }

@@ -13,6 +13,7 @@ import type { IngredientInput } from '@/lib/types'
 import { useT } from '@/components/i18n-provider'
 import { TimerIcon } from '@/components/icons'
 import { RecipePhoto } from '@/components/recipe-photo'
+import { DIFFICULTY } from '@/lib/i18n'
 
 // A read-only recipe view shown in a modal from a planned meal — lets you check
 // the ingredients and method without leaving the plan. Fetches the full recipe
@@ -68,7 +69,7 @@ export function RecipeViewDialog({
         ) : !recipe ? (
           <p className="py-8 text-center text-sm text-muted-foreground">{t('plan.recipeLoadFailed')}</p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-3">
             <RecipePhoto
               src={img}
               alt={recipe.title}
@@ -76,11 +77,11 @@ export function RecipeViewDialog({
               className={img ? 'aspect-[4/3] max-h-[50vh] w-full rounded-xl' : 'h-40 rounded-xl'}
             />
 
-            {recipe.description && <p className="text-sm text-muted-foreground">{recipe.description}</p>}
+            {recipe.description && <p className="text-sm whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
             {(total > 0 || recipe.difficulty) && (
               <p className="text-sm text-muted-foreground">
                 {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}</>}
-                {recipe.difficulty ? ` · ${recipe.difficulty}` : ''}
+                {recipe.difficulty ? ` · ${t(DIFFICULTY[recipe.difficulty])}` : ''}
               </p>
             )}
 
@@ -115,8 +116,8 @@ export function RecipeViewDialog({
                   return (
                     <li key={s.id} className="flex gap-2">
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs">{s.step_number}</span>
-                      <div className="flex-1 space-y-2">
-                        <span>{s.text}</span>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        {s.text && <p className="whitespace-pre-line">{s.text}</p>}
                         {stepImg && (
                           <RecipePhoto src={stepImg} alt="" sizes="(max-width: 640px) 100vw, 30rem" className="aspect-[4/3] w-full rounded-lg" />
                         )}

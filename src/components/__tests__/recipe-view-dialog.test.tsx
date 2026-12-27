@@ -64,7 +64,7 @@ describe('RecipeViewDialog shopping-list button', () => {
   it('follows the stepper when you shop for a different number of people', async () => {
     open(4)
     await screen.findByRole('button', { name: 'detail.addToList' })
-    await userEvent.click(screen.getByRole('button', { name: '＋' }))
+    await userEvent.click(screen.getByRole('button', { name: 'detail.more' }))
     await userEvent.click(screen.getByRole('button', { name: 'detail.addToList' }))
 
     await waitFor(() => expect(addToListAction).toHaveBeenCalledWith('r1', 5))

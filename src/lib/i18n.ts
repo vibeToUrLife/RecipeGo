@@ -47,6 +47,7 @@ const EN: Record<string, string> = {
   // home / recipe library
   'home.fromYourKitchen': 'FROM YOUR KITCHEN',
   'home.recipesSaved': '{n} recipes saved',
+  'home.recipesSaved.one': '{n} recipe saved',
   'home.noRecipes': 'No recipes yet.',
   'home.noRecipesHint': 'Add your first recipe or import one from a URL.',
   'home.addRecipe': 'Add a recipe',
@@ -66,6 +67,11 @@ const EN: Record<string, string> = {
   'detail.method': 'METHOD',
   'detail.confirmDelete': 'Confirm delete',
   'detail.deleting': 'Deleting…',
+  'detail.deleteTitle': 'Delete this recipe?',
+  'detail.deleteBody': 'It also comes off every meal plan it’s on. This can’t be undone.',
+  'detail.deleteFailed': 'Couldn’t delete it. Please try again.',
+  'detail.fewer': 'Fewer servings',
+  'detail.more': 'More servings',
   'detail.min': '{n} min',
   'detail.shareCopied': 'Link copied — paste it into “Import from a website” to add this recipe.',
   'detail.shareCopyManual': 'Copy this link to share',
@@ -209,6 +215,7 @@ const EN: Record<string, string> = {
   'cook.ready': 'Ready to cook',
   'cook.readyEmpty': 'Add the ingredients you have above — recipes you can make right now will appear here.',
   'cook.items': '{n} items',
+  'cook.items.one': '{n} item',
   'cook.almost': 'Almost there',
   'cook.stillNeed': 'Still need:',
   'cook.saveFailed': 'Could not save your ingredients — please try again.',
@@ -236,6 +243,7 @@ const EN: Record<string, string> = {
   'plan.thisWeek': 'This week',
   'plan.copyLastWeek': 'Copy last week',
   'plan.copiedLastWeek': 'Copied {n} meals from last week',
+  'plan.copiedLastWeek.one': 'Copied {n} meal from last week',
   'plan.nothingLastWeek': 'Nothing was planned last week',
   'plan.lastWeekAlreadyHere': 'This week already has last week’s meals',
   'plan.randomFill': 'Random fill',
@@ -272,6 +280,7 @@ const EN: Record<string, string> = {
   'plan.forPeople': 'For how many people',
   'plan.addWeekToList': 'Add this week to shopping list',
   'plan.addedMeals': '{n} meals added to your shopping list',
+  'plan.addedMeals.one': '{n} meal added to your shopping list',
   'plan.empty': 'Nothing planned yet. Tap “Add” to plan a meal.',
   'plan.remove': 'Remove',
   'plan.moveTo': 'Move to another day',
@@ -348,6 +357,7 @@ const EN: Record<string, string> = {
   // recipe card
   'card.noTimeSet': 'No time set',
   'card.servingsCount': '{n} servings',
+  'card.servingsCount.one': '{n} serving',
 
   // form (extra)
   'form.deleteRecipe': 'Delete recipe',
@@ -487,6 +497,11 @@ const ZH: Record<string, string> = {
   'detail.method': '做法',
   'detail.confirmDelete': '确认删除',
   'detail.deleting': '删除中…',
+  'detail.deleteTitle': '删除这个食谱？',
+  'detail.deleteBody': '排了它的计划里也会一起去掉。删除后不能恢复。',
+  'detail.deleteFailed': '没能删除，请再试一次。',
+  'detail.fewer': '减少份量',
+  'detail.more': '增加份量',
   'detail.min': '{n} 分钟',
   'detail.shareCopied': '链接已复制——粘贴到“从网站导入”即可添加此食谱。',
   'detail.shareCopyManual': '复制此链接以分享',
@@ -842,8 +857,12 @@ const ZH: Record<string, string> = {
 
 const DICTS: Record<Locale, Record<string, string>> = { en: EN, zh: ZH }
 
+// The difficulties' names, by what the database calls them.
+export const DIFFICULTY = { easy: 'form.diffEasy', medium: 'form.diffMedium', hard: 'form.diffHard' } as const
+
 export function translate(locale: Locale, key: string, vars?: Record<string, string | number>): string {
-  let s = DICTS[locale][key] ?? EN[key] ?? key
+  // One of something reads differently in English ("1 serving").
+  let s = (vars?.n === 1 ? DICTS[locale][`${key}.one`] : undefined) ?? DICTS[locale][key] ?? EN[key] ?? key
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       s = s.split(`{${k}}`).join(String(v))

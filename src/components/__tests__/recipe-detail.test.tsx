@@ -54,7 +54,20 @@ describe('RecipeDetail print/PDF', () => {
     expect(printed).toHaveClass('print:block')
     expect(printed).toHaveTextContent('detail.servings: 2')
 
-    await userEvent.click(screen.getByRole('button', { name: '＋' }))
+    await userEvent.click(screen.getByRole('button', { name: 'detail.more' }))
     expect(printed).toHaveTextContent('detail.servings: 3')
+  })
+})
+
+describe('RecipeDetail text', () => {
+  it('names the difficulty in the reader’s language', () => {
+    render(<RecipeDetail recipe={recipe} />)
+    expect(screen.getByText(/form\.diffEasy/)).toBeVisible()
+  })
+
+  it('keeps the lines a description and a step were typed in', () => {
+    render(<RecipeDetail recipe={{ ...recipe, description: 'One\nTwo', steps: [{ ...recipe.steps[0], text: 'First\nThen' }] }} />)
+    expect(screen.getByText(/One/)).toHaveClass('whitespace-pre-line')
+    expect(screen.getByText(/First/)).toHaveClass('whitespace-pre-line')
   })
 })

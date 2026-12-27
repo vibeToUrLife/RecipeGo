@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { X, ChevronLeft, ChevronRight, ListChecks, Lightbulb, LightbulbOff, CircleCheck } from 'lucide-react'
@@ -10,52 +10,82 @@ import { formatQuantity } from '@/lib/fraction'
 import { publicImageUrl } from '@/lib/image-url'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { forgetCookingPlace, keepCookingPlace, useCookingPlace } from '@/lib/cooking-place'
 import { useT } from '@/components/i18n-provider'
 
+// Done comes up under the finger that just pressed Next, so for this long after
+// reaching the last step it isn't taken for a press of its own.
+const SETTLE_MS = 600
+
 // Hands-on cooking screen: one step at a time in large type, a tickable
-// ingredient list, and the screen held awake. Everything is local state — this
-// is a view over the recipe, nothing here writes to the database.
+// ingredient list, and the screen held awake. A view over the recipe: nothing
+// here writes to the database, only to this tab, where it keeps the place.
 export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; servings: number }) {
   const t = useT()
   const router = useRouter()
-  const [index, setIndex] = useState(0)
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const place = useCookingPlace(recipe.id)
   const [panelOpen, setPanelOpen] = useState(false)
+  const reachedLast = useRef(-Infinity)
 
   const steps = recipe.steps
   const last = steps.length - 1
+  // The recipe may have lost steps since.
+  const index = Math.max(0, Math.min(place?.step ?? 0, last))
+  const checked: ReadonlySet<string> = new Set(place?.ticked)
   const base: IngredientInput[] = recipe.ingredients.map((i) => ({
     name: i.name, quantity: i.quantity, unit: i.unit, category: i.category,
   }))
   const scaled = scaleIngredients(base, recipe.servings, servings)
 
-  const exit = useCallback(() => router.push(`/recipes/${recipe.id}`), [router, recipe.id])
-  const next = useCallback(() => setIndex((i) => Math.min(i + 1, last)), [last])
-  const prev = useCallback(() => setIndex((i) => Math.max(i - 1, 0)), [])
+  function goTo(step: number) {
+    if (step < 0 || step > last || step === index) return
+    if (step === last) reachedLast.current = performance.now()
+    keepCookingPlace(recipe.id, step, [...checked])
+  }
+  const next = () => goTo(index + 1)
+  const prev = () => goTo(index - 1)
+
+  // In place of this page, so that Back from the recipe doesn't start cooking.
+  const exit = () => router.replace(`/recipes/${recipe.id}`)
+  function finish() {
+    if (performance.now() - reachedLast.current < SETTLE_MS) return
+    forgetCookingPlace()
+    exit()
+  }
 
   const awake = useScreenWakeLock()
 
+  // The sheet over the step is a page of its own to the phone's Back button,
+  // which closes it rather than leaving the cooking.
+  function openPanel() {
+    window.history.pushState(null, '')
+    setPanelOpen(true)
+  }
+  const closePanel = useCallback(() => window.history.back(), [])
+  useEffect(() => {
+    if (!panelOpen) return
+    const close = () => setPanelOpen(false)
+    window.addEventListener('popstate', close)
+    return () => window.removeEventListener('popstate', close)
+  }, [panelOpen])
+
   // Sticky hands, small screen: arrow keys move between steps, Escape backs out
   // (closing the ingredient sheet first if it's covering the step).
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
+    if (e.key === 'ArrowRight') { e.preventDefault(); next() }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
+    else if (e.key === 'Escape') { if (panelOpen) closePanel(); else exit() }
+  })
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement | null
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
-      if (e.key === 'ArrowRight') { e.preventDefault(); next() }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
-      else if (e.key === 'Escape') { if (panelOpen) setPanelOpen(false); else exit() }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [next, prev, exit, panelOpen])
+    const listener = (e: KeyboardEvent) => onKey(e)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   function toggleIngredient(key: string) {
-    setChecked((current) => {
-      const copy = new Set(current)
-      if (copy.has(key)) copy.delete(key)
-      else copy.add(key)
-      return copy
-    })
+    keepCookingPlace(recipe.id, index, checked.has(key) ? [...checked].filter((k) => k !== key) : [...checked, key])
   }
 
   // The checkbox is the focusable control; the text beside it is a second, much
@@ -73,7 +103,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             <span
               id={labelId}
               onClick={() => toggleIngredient(key)}
-              className={`flex-1 cursor-pointer select-none ${isOn ? 'text-muted-foreground line-through' : ''}`}
+              className={`min-w-0 flex-1 cursor-pointer select-none ${isOn ? 'text-muted-foreground line-through' : ''}`}
             >
               <span className="font-medium">{formatQuantity(ing.quantity)}{ing.unit ? ` ${t('unit.' + ing.unit)}` : ''}</span>
               {' '}{ing.name}
@@ -117,7 +147,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             {awake ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
             <span className="sr-only">{awake ? t('cookMode.screenOn') : t('cookMode.screenOff')}</span>
           </span>
-          <Button variant="outline" size="sm" className="lg:hidden" onClick={() => setPanelOpen(true)}>
+          <Button variant="outline" size="sm" className="lg:hidden" onClick={openPanel}>
             <ListChecks className="size-4" /> {t('cookMode.ingredients')}
           </Button>
         </div>
@@ -134,7 +164,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-5xl flex-1 gap-6 px-4 py-6 lg:grid-cols-[18rem_1fr]">
+      <div className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         {/* Desktop: the list stays alongside the step. */}
         <aside className="hidden lg:block">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
@@ -146,7 +176,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary text-lg text-primary-foreground">
               {index + 1}
             </span>
-            <p className="mt-4 max-w-prose text-xl leading-relaxed sm:text-2xl">{step.text}</p>
+            <p className="mt-4 max-w-prose text-xl leading-relaxed whitespace-pre-line sm:text-2xl">{step.text}</p>
             {stepImg && (
               <Image
                 src={stepImg}
@@ -167,7 +197,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             <ChevronLeft className="size-5" /> {t('cookMode.prev')}
           </Button>
           {index === last ? (
-            <Button size="lg" className="h-12 px-6 text-base" onClick={exit}>
+            <Button size="lg" className="h-12 px-6 text-base" onClick={finish}>
               <CircleCheck className="size-5" /> {t('cookMode.finish')}
             </Button>
           ) : (
@@ -183,13 +213,13 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
             className="absolute inset-0 bg-black/40"
-            aria-label={t('common.cancel')}
-            onClick={() => setPanelOpen(false)}
+            aria-label={t('common.close')}
+            onClick={closePanel}
           />
           <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-serif text-lg text-primary">{t('detail.ingredients')}</h2>
-              <Button variant="ghost" size="icon" onClick={() => setPanelOpen(false)} aria-label={t('common.cancel')}>
+              <Button variant="ghost" size="icon" onClick={closePanel} aria-label={t('common.close')}>
                 <X className="size-5" />
               </Button>
             </div>

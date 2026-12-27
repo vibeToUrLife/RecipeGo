@@ -15,6 +15,7 @@ import { ServingsStepper } from '@/components/servings-stepper'
 import { useT } from '@/components/i18n-provider'
 import { ChefHatIcon, TimerIcon } from '@/components/icons'
 import { RecipePhoto } from '@/components/recipe-photo'
+import { DIFFICULTY } from '@/lib/i18n'
 
 export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
   const t = useT()
@@ -42,7 +43,7 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
       />
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-        <h1 className="font-serif text-3xl text-primary">{recipe.title}</h1>
+        <h1 className="min-w-0 font-serif text-3xl text-primary">{recipe.title}</h1>
         <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
           <PrintButton label={t('print.recipe')} hint={t('print.hint')} />
           <ShareRecipeButton recipeId={recipe.id} />
@@ -50,9 +51,9 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
           <DeleteRecipeButton recipeId={recipe.id} />
         </div>
       </div>
-      {recipe.description && <p className="mt-1 text-muted-foreground">{recipe.description}</p>}
+      {recipe.description && <p className="mt-1 whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
-        {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}</>} {recipe.difficulty ? `· ${recipe.difficulty}` : ''}
+        {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}</>} {recipe.difficulty ? `· ${t(DIFFICULTY[recipe.difficulty])}` : ''}
       </p>
 
       <div className="my-4">
@@ -76,7 +77,7 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
         )}
       </div>
 
-      <div className="grid gap-6 sm:grid-cols-[40%_1fr]">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-[40%_minmax(0,1fr)]">
         <section>
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
           <ul className="space-y-1 text-sm">
@@ -95,8 +96,8 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
               return (
                 <li key={s.id} className="flex gap-2 print:break-inside-avoid">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs">{s.step_number}</span>
-                  <div className="flex-1 space-y-2">
-                    <span>{s.text}</span>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    {s.text && <p className="whitespace-pre-line">{s.text}</p>}
                     {stepImg && (
                       <RecipePhoto src={stepImg} alt="" sizes="(max-width: 768px) 100vw, 720px" className="aspect-[4/3] w-full rounded-lg" />
                     )}

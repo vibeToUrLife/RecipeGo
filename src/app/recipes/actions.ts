@@ -118,11 +118,12 @@ export async function removeRecipe(id: string) {
   const roomId = recipe?.room_id ?? null
   await deleteRecipe(id)
   revalidatePath(`/recipes/${id}`)
+  // In place of the recipe's page, which Back would find gone.
   if (roomId) {
     revalidatePath(`/rooms/${roomId}`)
-    redirect(`/rooms/${roomId}`)
+    redirect(`/rooms/${roomId}`, RedirectType.replace)
   } else {
     revalidatePath('/')
-    redirect('/')
+    redirect('/?home=1', RedirectType.replace)
   }
 }
