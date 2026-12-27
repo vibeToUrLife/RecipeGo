@@ -16,7 +16,7 @@ export function LanguageSwitcher() {
     router.refresh()
   }
 
-  const base = 'px-2 py-0.5 text-xs transition'
+  const base = 'px-1.5 py-0.5 text-xs whitespace-nowrap transition sm:px-2'
   const active = 'bg-primary text-primary-foreground'
   const idle = 'text-muted-foreground hover:text-foreground'
 

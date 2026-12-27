@@ -5,6 +5,13 @@ import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 
+// Whether there's a page of the app to go back to: not when this one was opened
+// on its own, from a notification or a link. Browsers without the Navigation API
+// only tell how many pages there are.
+function canGoBack(): boolean {
+  return (window as { navigation?: { canGoBack: boolean } }).navigation?.canGoBack ?? window.history.length > 1
+}
+
 // Pages that know their recipe's room (detail/edit) pass roomId so "back" lands
 // on the right recipe list.
 export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = {}) {
@@ -18,9 +25,11 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   // page (you got there from the switcher, so there's nowhere to go "back" to).
   if (pathname === '/' || /^\/rooms\/[^/]+$/.test(pathname)) return null
 
+  // On a narrow phone the arrow alone, to leave room for the app's name.
+  const label = <>← <span className="max-[411px]:sr-only">{t('common.back')}</span></>
   const back = (href: string) => (
     <Button asChild variant="ghost" size="sm">
-      <Link href={href}>← {t('common.back')}</Link>
+      <Link href={href}>{label}</Link>
     </Button>
   )
 
@@ -30,12 +39,13 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
 
   // Any other recipe page (detail, new) → back to the recipe list it belongs to
   // ("/" alone would go to the room used last).
-  if (pathname.startsWith('/recipes/')) return back(roomId ? `/rooms/${roomId}` : '/?home=1')
+  const list = roomId ? `/rooms/${roomId}` : '/?home=1'
+  if (pathname.startsWith('/recipes/')) return back(list)
 
-  // Everything else → normal browser back.
+  // Everything else → normal browser back, or to the recipes without one.
   return (
-    <Button variant="ghost" size="sm" onClick={() => router.back()} aria-label={t('common.back')}>
-      ← {t('common.back')}
+    <Button variant="ghost" size="sm" onClick={() => (canGoBack() ? router.back() : router.push(list))} aria-label={t('common.back')}>
+      {label}
     </Button>
   )
 }
