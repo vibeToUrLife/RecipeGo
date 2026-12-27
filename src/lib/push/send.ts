@@ -47,9 +47,10 @@ function vapidLooksRight(publicKey: string, privateKey: string, subject: string)
 
 export const pushConfigured = (): boolean => config() !== null
 
-// The push services the server will send to. A subscription's address is where
-// the server POSTs, so one anywhere else isn't saved, or sent to.
-const PUSH_HOSTS = ['.googleapis.com', '.mozilla.com', '.push.apple.com', '.notify.windows.com']
+// The push services the server will send to: those of Chrome (and most others),
+// Firefox, Safari and Edge. A subscription's address is where the server POSTs,
+// so one anywhere else, Google's other services included, isn't saved or sent to.
+const PUSH_HOSTS = ['.fcm.googleapis.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com']
 export function isPushEndpoint(endpoint: unknown): endpoint is string {
   if (typeof endpoint !== 'string' || endpoint.length > 1000) return false
   try {

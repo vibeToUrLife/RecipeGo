@@ -9,5 +9,6 @@ describe('email', () => {
     expect(isValidEmail('a@b.co')).toBe(true)
     expect(isValidEmail('nope')).toBe(false)
     expect(isValidEmail('')).toBe(false)
+    expect(isValidEmail(`${'a'.repeat(250)}@b.co`)).toBe(false) // no address is that long
   })
 })

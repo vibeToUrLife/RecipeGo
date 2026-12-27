@@ -4,7 +4,6 @@ import { recipeFrom } from '@/lib/recipe/from-page'
 import { isBlockedImportUrl } from '@/lib/recipe/url-guard'
 import { createClient } from '@/utils/supabase/server'
 import { getSharedRecipe } from '@/lib/data/recipes'
-import { rateLimit } from '@/lib/rate-limit'
 import type { ImportedRecipe, ImportProblem } from '@/lib/recipe/types'
 
 export const runtime = 'nodejs'
@@ -44,18 +43,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invalid URL' }, { status: 400 })
   }
 
-  // The proxy gates this route to signed-in users, so there's always one,
-  // unless there was no getting an answer. The user id is the per-user
-  // rate-limit key, so one account can't turn the import endpoint into an
-  // SSRF/DoS amplifier.
+  // Ten a minute each, so that no account can have the server fetch page after
+  // page. The database counts them, for whoever is asking, and says how many
+  // seconds are left to wait. The proxy gates this route to signed-in users, so
+  // it only fails when there's no reaching the database.
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Couldn’t check who you are' }, { status: 503 })
-  const limit = rateLimit(`import:${user.id}`, 10, 60_000)
-  if (!limit.ok) {
+  const { data: wait, error } = await supabase.rpc('take_import_turn')
+  if (error) {
+    console.error('Could not count an import', error)
+    return NextResponse.json({ error: 'Couldn’t check who you are' }, { status: 503 })
+  }
+  if (wait > 0) {
     return NextResponse.json(
       { error: 'Too many imports — please slow down.' },
-      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      { status: 429, headers: { 'Retry-After': String(wait) } },
     )
   }
 

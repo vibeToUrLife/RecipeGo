@@ -5,7 +5,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
   redirect: vi.fn((to: string) => { throw new Error(`to ${to}`) }),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string) => k }))
+vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string, vars?: object) => (vars ? `${k} ${JSON.stringify(vars)}` : k) }))
 vi.mock('@/lib/data/recipes', () => ({
   createRecipe: vi.fn(), updateRecipe: vi.fn(), deleteRecipe: vi.fn(), getRecipe: vi.fn(), setRecipeImage: vi.fn(),
 }))
@@ -83,6 +83,22 @@ describe('saveRecipe', () => {
   ])('says a number is wrong: %s', async (_, fields) => {
     expect(await saving(fields)).toEqual({ error: 'form.badNumber' })
     expect(createRecipe).not.toHaveBeenCalled()
+  })
+
+  // Nothing the form takes is cut off without a word, so it's told here.
+  it.each([
+    ['the title', { title: 'Soup '.repeat(41) }, 'Soup Soup Soup Soup Soup Soup ', 200],
+    ['the description', { description: '汤'.repeat(10_001) }, '汤'.repeat(30), 10_000],
+    ['an ingredient', { ing_name: ['leeks', 'x'.repeat(501)], ing_qty: ['', ''] }, 'x'.repeat(30), 500],
+    ['a step', { step_text: ['Chop', 'Stir '.repeat(2001)] }, 'Stir Stir Stir Stir Stir Stir ', 10_000],
+  ])('says which text is too long: %s', async (_, fields, start, n) => {
+    expect(await saving(fields)).toEqual({ error: `form.tooLong ${JSON.stringify({ start, n })}` })
+    expect(createRecipe).not.toHaveBeenCalled()
+  })
+  it('takes them up to there, spaces around them aside', async () => {
+    await expect(saving({
+      title: ` ${'x'.repeat(200)} `, description: 'x'.repeat(10_000), ing_name: 'x'.repeat(500), ing_qty: '', step_text: ` ${'x'.repeat(10_000)}\n`,
+    })).rejects.toThrow('to /recipes/r9')
   })
 
   it.each([

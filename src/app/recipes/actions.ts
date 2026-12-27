@@ -5,7 +5,7 @@ import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setRecipeImage } f
 import { clearUnusedPhotos, photosIn, photosOf, withoutLostPhotos } from '@/lib/data/photos'
 import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
-import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
+import { MAX_INGREDIENT, MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS, MAX_TEXT, MAX_TITLE } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
 import type { RecipeFormData } from '@/lib/db-types'
@@ -21,16 +21,27 @@ function number(value: FormDataEntryValue | undefined | null, { min = 0, max, wh
   return n
 }
 
+// A text that's no longer than it can be. The form takes any, as cutting off
+// the end of what was pasted would lose it without a word: this says which.
+class TooLong extends Error {
+  constructor(readonly text: string, readonly max: number) { super() }
+}
+function text(value: FormDataEntryValue | undefined | null, max: number): string {
+  const clean = typeof value === 'string' ? value.trim() : ''
+  if (clean.length > max) throw new TooLong(clean, max)
+  return clean
+}
+
 const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
 
 function parseForm(formData: FormData): RecipeFormData {
-  const text = (name: string) => ((formData.get(name) as string | null) ?? '').trim()
+  const one = (name: string) => ((formData.get(name) as string | null) ?? '').trim()
   const names = formData.getAll('ing_name') as string[]
   const qtys = formData.getAll('ing_qty')
   const units = formData.getAll('ing_unit') as string[]
   const ingredients = names
     .map((name, i) => ({
-      name: name.trim(),
+      name: text(name, MAX_INGREDIENT),
       quantity: number(qtys[i], { max: MAX_QUANTITY, whole: false }),
       unit: VALID_UNITS.includes(units[i] as NonNullable<Unit>) ? (units[i] as Unit) : null,
       category: categorizeIngredient(name),
@@ -43,23 +54,23 @@ function parseForm(formData: FormData): RecipeFormData {
   const stepTexts = formData.getAll('step_text') as string[]
   const stepImages = formData.getAll('step_image') as string[]
   const steps = stepTexts
-    .map((t, i) => ({ text: t.trim(), image_path: stepImages[i] || null }))
+    .map((t, i) => ({ text: text(t, MAX_TEXT), image_path: stepImages[i] || null }))
     .filter((s) => s.text.length > 0 || s.image_path)
     .map((s, i) => ({ step_number: i + 1, text: s.text, image_path: s.image_path }))
 
   // On a recipe that exists, a photo nobody touched here is left as it is.
-  const photo = text('image_path')
-  const untouched = formData.get('id') && photo === text('image_path_was')
+  const photo = one('image_path')
+  const untouched = formData.get('id') && photo === one('image_path_was')
   return {
-    title: text('title'),
-    description: text('description') || null,
+    title: text(formData.get('title'), MAX_TITLE),
+    description: text(formData.get('description'), MAX_TEXT) || null,
     servings: number(formData.get('servings'), { min: 1, max: MAX_SERVINGS }) ?? 1,
     prep_minutes: number(formData.get('prep_minutes'), { max: MAX_MINUTES }),
     cook_minutes: number(formData.get('cook_minutes'), { max: MAX_MINUTES }),
-    difficulty: DIFFICULTIES.find((d) => d === text('difficulty')) ?? null,
-    source_url: text('source_url') || null,
+    difficulty: DIFFICULTIES.find((d) => d === one('difficulty')) ?? null,
+    source_url: one('source_url') || null,
     ...(untouched ? {} : { image_path: photo || null }),
-    room_id: text('room_id') || null,
+    room_id: one('room_id') || null,
     ingredients,
     steps,
   }
@@ -98,6 +109,7 @@ export async function saveRecipe(before: SaveRecipeState, formData: FormData): P
     }
   } catch (e: unknown) {
     if (e instanceof BadNumber) return { ...before, error: t('form.badNumber') }
+    if (e instanceof TooLong) return { ...before, error: t('form.tooLong', { start: e.text.slice(0, 30), n: e.max }) }
     const code = (e as { code?: string })?.code
     if (code === '23505') return { ...before, error: t('form.duplicateName') }
     // Not a member of the room it's for (any more).

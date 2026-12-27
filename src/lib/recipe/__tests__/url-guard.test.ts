@@ -17,6 +17,7 @@ describe('isBlockedImportUrl', () => {
   })
   it('blocks unparseable strings', () => {
     expect(isBlockedImportUrl('not a url')).toBe(true)
+    expect(isBlockedImportUrl(`https://example.com/${'a'.repeat(4000)}`)).toBe(true) // too long to be one
   })
   it('blocks localhost', () => {
     expect(isBlockedImportUrl('http://localhost/x')).toBe(true)

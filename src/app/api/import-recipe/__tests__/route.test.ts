@@ -1,21 +1,19 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// rate-limit.ts imports 'server-only' (a build-time guard against client bundling);
-// neutralize it outside a server bundle.
 vi.mock('server-only', () => ({}))
 
 vi.mock('@/lib/recipe/fetch-html', async (original) => ({ ...(await original<object>()), fetchHtml: vi.fn() }))
 
-// The route now authenticates (for the per-user rate-limit key), so stub the
-// server client to return a signed-in user.
-const getUser = vi.fn()
-const rpc = vi.fn()
-vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn(async () => ({ auth: { getUser }, rpc })) }))
+// The database, as it answers whoever is signed in: how long to wait before
+// another import, and a recipe that's shared.
+const turn = vi.fn()
+const sharedRecipe = vi.fn()
+const rpc = vi.fn(async (name: string) => (name === 'take_import_turn' ? turn() : sharedRecipe()))
+vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn(async () => ({ rpc })) }))
 
 import { POST } from '../route'
 import { fetchHtml, PageProblem } from '@/lib/recipe/fetch-html'
-import { resetRateLimit } from '@/lib/rate-limit'
 
 const page = (recipe: object, head = '') => `<head><title>The page</title>${head}<script type="application/ld+json">${JSON.stringify(recipe)}</script></head>`
 const pancakes = { '@type': 'Recipe', name: 'Pancakes', recipeIngredient: ['200g flour'], recipeInstructions: ['Mix'] }
@@ -28,11 +26,9 @@ function req(body: unknown, headers: Record<string, string> = {}) {
 
 describe('POST /api/import-recipe', () => {
   beforeEach(() => {
-    vi.resetAllMocks()
-    resetRateLimit()
-    getUser.mockResolvedValue({ data: { user: { id: 'test-user' } } })
-    rpc.mockResolvedValue({ data: null, error: null })
-    vi.mocked(fetchHtml).mockResolvedValue(page(pancakes))
+    turn.mockReset().mockReturnValue({ data: 0, error: null })
+    sharedRecipe.mockReset().mockReturnValue({ data: null, error: null })
+    vi.mocked(fetchHtml).mockReset().mockResolvedValue(page(pancakes))
   })
 
   const imported = async (html: string) => {
@@ -56,17 +52,20 @@ describe('POST /api/import-recipe', () => {
     expect(json.ingredients).toEqual(['200g flour'])
     expect(json.needsManualEntry).toBeUndefined()
   })
-  it('rate-limits a single user after 10 imports in the window', async () => {
-    for (let i = 0; i < 10; i++) {
-      const ok = await POST(req({ url: 'https://example.com/r' }))
-      expect(ok.status).toBe(200)
-    }
+  it('fetches nothing when they’ve had their imports for now, and says how long to wait', async () => {
+    turn.mockReturnValue({ data: 42, error: null })
     const blocked = await POST(req({ url: 'https://example.com/r' }))
     expect(blocked.status).toBe(429)
-    expect(blocked.headers.get('Retry-After')).toBeTruthy()
+    expect(blocked.headers.get('Retry-After')).toBe('42')
+    expect(fetchHtml).not.toHaveBeenCalled()
+  })
+  it('counts only what it would fetch', async () => {
+    await POST(req({ url: 'file:///etc/passwd' }))
+    expect(turn).not.toHaveBeenCalled()
   })
   it('fetches nothing without knowing who’s asking', async () => {
-    getUser.mockResolvedValue({ data: { user: null } })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    turn.mockReturnValue({ data: null, error: { code: '42501' } })
     // Not that they're signed out: the proxy sees to that, before it gets here.
     expect((await POST(req({ url: 'https://example.com/r' }))).status).toBe(503)
     expect(fetchHtml).not.toHaveBeenCalled()
@@ -95,7 +94,7 @@ describe('POST /api/import-recipe', () => {
     const share = () => POST(req({ url }, { 'x-forwarded-host': 'recipego.example' }))
 
     it('takes it as it is, without fetching the page', async () => {
-      rpc.mockResolvedValue({ data: { title: 'Laksa', servings: 2, ingredients: [{ name: 'prawns', quantity: 0.333, unit: 'kg' }], steps: ['Boil.'] }, error: null })
+      sharedRecipe.mockReturnValue({ data: { title: 'Laksa', servings: 2, ingredients: [{ name: 'prawns', quantity: 0.333, unit: 'kg' }], steps: ['Boil.'] }, error: null })
       expect(await (await share()).json()).toMatchObject({
         name: 'Laksa', servings: 2, structuredIngredients: [{ name: 'prawns', quantity: 0.333, unit: 'kg' }], instructions: ['Boil.'],
       })

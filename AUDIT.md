@@ -24,7 +24,7 @@ README or `CLAUDE.md`. File:line citations are exact.
 |---|----------|---------|------------------|----------------------|
 | C1 | 🔴 Critical | SSRF: resolved IP never checked; redirects not re-validated | `url-guard.ts`, `fetch-html.ts:5`, `route.ts:72` | ✅ Fixed: resolved-IP check pinned to the socket; redirects followed by hand, each hop re-checked (`fetch-html.ts`) |
 | H1 | 🟠 High | No response-size cap on fetched HTML → OOM DoS | `fetch-html.ts:16` | ✅ Fixed: 3 MiB streamed cap; a larger `Content-Length` refused up front (`fetch-html.ts`) |
-| H2 | 🟠 High | No rate limit on the import endpoint (SSRF/DoS amplifier) | `route.ts` (whole handler) | ✅ Fixed: 10 imports a minute per user (`rate-limit.ts`; per warm instance) |
+| H2 | 🟠 High | No rate limit on the import endpoint (SSRF/DoS amplifier) | `route.ts` (whole handler) | ✅ Fixed: 10 imports a minute per user, counted in the database (`take_import_turn()`) |
 | H3 | 🟠 High | Image upload: no server-side MIME/size validation; public bucket | `storage.sql:1`, `image-upload.tsx:30` | ✅ Fixed: bucket takes JPEG/PNG/WebP up to 5 MiB; extension from the MIME type |
 | M1 | 🟡 Medium | Import tests mock the fetch → false confidence in "SSRF guard" | `route.test.ts:3`, `url-guard.test.ts` | ✅ Fixed: DNS→private, redirect→private and oversize tests (`fetch-html*.test.ts`) |
 | M2 | 🟡 Medium | Realtime `setAuth` called once — token-refresh propagation unproven | `room-realtime.tsx:41` | ✅ Fixed: supabase-js re-auths the socket on token refresh, but not in a background tab, whose channel is now joined again (§3e) |
@@ -183,10 +183,9 @@ abort once a cap (~2–5 MB is plenty for recipe HTML) is exceeded. Reject early
 ---
 
 ### 🟠 H2 — No rate limiting on `/api/import-recipe`
-> **Status (Oct 2026): ✅ Fixed, per instance.** `route.ts` allows each user 10 imports a minute
-> through `lib/rate-limit.ts`. It's an in-memory window, so on serverless it limits each warm
-> instance rather than globally — the file says as much; a shared store (Upstash, a Postgres
-> table) would make it global.
+> **Status (Dec 2026): ✅ Fixed.** `route.ts` allows each user 10 imports a minute, whichever of
+> the app's servers they come to: the database counts them (`take_import_turn()`, in
+> `20261227155000_small_limits.sql`). The first fix (Oct 2026) counted in each server's memory.
 
 **Current state:** `app/api/import-recipe/route.ts` has no throttle; the only `limit`/`rate`
 matches in the codebase are Supabase query `.limit()` calls (`lib/data/profile.ts`,
@@ -466,8 +465,8 @@ nothing from then on, until December: now it joins again, with a new token.
 - **"What stops a giant response from killing your server?"** → a streamed 3 MiB cap, with a
   larger declared `Content-Length` refused before reading (H1); the page is read tag by tag,
   never built into a tree, so a small page of deeply nested tags costs no more than a plain one
-  (§7); plus 10 imports a minute per user (H2) — per warm instance, so a shared store is the
-  next step if that ever matters.
+  (§7); plus 10 imports a minute per user (H2), counted in the database, since each serverless
+  instance only knows of the imports that came to it.
 - **"Can someone upload a non-image?"** → no: the bucket only takes JPEG, PNG and WebP up to
   5 MiB, enforced by Storage itself, and the extension comes from the MIME type (H3).
 - **"Where does the service-role key live?"** → on the server, read in one file,
@@ -542,12 +541,13 @@ unless it only shows on a real screen.
 | Area | What was wrong | What it does now |
 |---|---|---|
 | **Access rules** | An owner could put anyone in their room, or hand it to them, unasked, and so send them notifications; every signed-in user could read every name and list every photo's address; an invite could be moved to another room; a visitor without an account could call the database's functions | Joining takes a yes; names show to people you share a room with; photos can't be listed; visitors get nothing (`20261227120000_access_fixes.sql`) |
+| **Limits** | With a request made by hand, a member could put an endless amount or a text of megabytes in a room, and nobody in it could open the page any more; every member could read the addresses of people invited; imports were counted by each server for itself | The database refuses them, whatever they come from; only the owner sees an invite; it counts the imports too (`20261227155000_small_limits.sql`) |
 | **Saving** | A recipe was saved one request at a time: a connection lost half-way left it without ingredients, and of two people saving at once, one lost their changes. The same went for adding to the shopping list and finishing a shop | One database function each, all or nothing; whoever saves second is told (`20261227130000_atomic_saves.sql`) |
 | **Import** | A 22 KB page of nested tags could take the server down; some reserved addresses passed the guard; many real pages came out wrong (their markup, amounts, times, encodings) | Read tag by tag, with a cap on every part; only public addresses; rebuilt around how sites really write recipes (`html.ts`, `json-ld.ts`, `normalize.ts`, `parse-ingredient.ts`, `url-guard.ts`) |
 | **Import, pages without recipe data** | A page that only shows its recipe to readers gave nothing but a title | Read from its older markup (`microdata.ts`), or from its text by its headings and amounts, in English, Chinese and Malay (`written.ts`); the form then says to check it against the page |
 | **What's typed** | Lost when a save, an invite or an item was refused or found no signal, when an import came in over it, or when a new version went out | Stays in its box, a recipe's even over a reload; an import asks first |
 | **Signing in** | Didn't come back to the page asked for; an outage of the sign-in service signed people out; signing out did so on every device | Comes back; an outage asks to try again; signs out this browser |
-| **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word | The page stays; the kept list too; every button says when it failed |
+| **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word; a tick waiting for a signal went out as whoever signed in next on that phone, and was lost | The page stays; the kept list too; every button says when it failed; a tick waits for whoever made it |
 | **Dates** | "Today" and "this week" went by the server's clock: last week's plan until 8 on a Monday morning in Malaysia | By the clock where the person is |
 | **On a phone** | Pop-ups taller than the screen lost their buttons; long names widened pages; the Back button did nothing on a page opened by itself; "Spin again" couldn't be tapped at some angles | All reachable |
 | **Photos** | A recipe's photos stayed in storage, open to whoever had their address, when it or its room was deleted, when they were replaced, and when the recipe was never saved | Gone once no recipe uses them (`20261227140000_unused_photos.sql`, `photos.ts`) |

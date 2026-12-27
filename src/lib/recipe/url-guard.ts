@@ -32,7 +32,11 @@ export function isBlockedAddress(address: string): boolean {
   return true
 }
 
+// The longest address there is: past that it's something else that was pasted.
+const MAX_LENGTH = 4000
+
 export function isBlockedImportUrl(raw: string): boolean {
+  if (raw.length > MAX_LENGTH) return true
   let url: URL
   try {
     url = new URL(raw)

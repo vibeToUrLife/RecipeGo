@@ -1,5 +1,8 @@
-// The biggest numbers a recipe takes, well past any real one. The database's
-// own limit is an error that says nothing to anyone.
+// The biggest numbers and longest texts a recipe takes, well past any real one.
+// The database's own limits are an error that says nothing to anyone.
 export const MAX_SERVINGS = 1000
 export const MAX_MINUTES = 100_000 // about ten weeks
 export const MAX_QUANTITY = 100_000
+export const MAX_TITLE = 200
+export const MAX_INGREDIENT = 500
+export const MAX_TEXT = 10_000 // what it's about, or one of its steps

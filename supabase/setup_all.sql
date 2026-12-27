@@ -22,8 +22,8 @@ begin
   insert into public.profiles (id, display_name, avatar_url)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
-    new.raw_user_meta_data ->> 'avatar_url'
+    left(coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)), 200),
+    left(new.raw_user_meta_data ->> 'avatar_url', 2000)
   );
   return new;
 end;
@@ -160,7 +160,8 @@ create policy "members select" on public.room_members for select to authenticate
 create policy "members delete" on public.room_members for delete to authenticated using ( public.is_room_owner(room_id) or user_id = (select auth.uid()) );
 
 alter table public.room_invites enable row level security;
-create policy "invites select" on public.room_invites for select to authenticated using ( public.is_room_member(room_id) or lower(email) = lower((select auth.email())) );
+-- An invite has somebody's e-mail address in it, so it's between the two of them.
+create policy "invites select" on public.room_invites for select to authenticated using ( public.is_room_owner(room_id) or lower(email) = lower((select auth.email())) );
 create policy "invites insert" on public.room_invites for insert to authenticated with check ( public.is_room_owner(room_id) and invited_by = (select auth.uid()) and status = 'pending' );
 create policy "invites update" on public.room_invites for update to authenticated using ( lower(email) = lower((select auth.email())) and status = 'pending' ) with check ( lower(email) = lower((select auth.email())) and status = 'declined' );
 create policy "invites delete" on public.room_invites for delete to authenticated using ( public.is_room_owner(room_id) );
@@ -280,6 +281,8 @@ create policy "insert own recipe_tags" on public.recipe_tags for insert to authe
   with check ( exists (select 1 from public.recipes r where r.id = recipe_id and r.user_id = (select auth.uid())) );
 create policy "delete own recipe_tags" on public.recipe_tags for delete to authenticated
   using ( exists (select 1 from public.recipes r where r.id = recipe_id and r.user_id = (select auth.uid())) );
+-- The app has no tags, so nobody has any use for the two tables.
+revoke all on public.tags, public.recipe_tags from authenticated;
 
 -- ========== 4. SHOPPING LIST ==========
 create table public.shopping_list_items (
@@ -356,7 +359,8 @@ create policy "plan select" on public.meal_plan_entries for select to authentica
           or (room_id is not null and public.is_room_member(room_id)) );
 drop policy if exists "plan insert" on public.meal_plan_entries;
 create policy "plan insert" on public.meal_plan_entries for insert to authenticated
-  with check ( user_id = (select auth.uid()) and (room_id is null or public.is_room_member(room_id)) );
+  with check ( user_id = (select auth.uid()) and (room_id is null or public.is_room_member(room_id))
+               and public.can_access_recipe(recipe_id) );
 drop policy if exists "plan update" on public.meal_plan_entries;
 create policy "plan update" on public.meal_plan_entries for update to authenticated
   using ( (room_id is null and user_id = (select auth.uid()))
@@ -573,6 +577,21 @@ create policy "push subscriptions select" on public.push_subscriptions for selec
 create policy "push subscriptions delete" on public.push_subscriptions for delete to authenticated
   using ( user_id = (select auth.uid()) );
 
+-- Each change in a room goes to every phone of its other members. Twenty of
+-- each person's are kept: the one just saved, and the newest of the rest.
+create function public.keep_newest_phones()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  delete from public.push_subscriptions where endpoint in (
+    select s.endpoint from public.push_subscriptions s
+    where s.user_id = new.user_id and s.endpoint <> new.endpoint
+    order by s.created_at desc offset 19);
+  return null;
+end;
+$$;
+create trigger keep_newest_phones after insert or update of user_id on public.push_subscriptions
+  for each row execute function public.keep_newest_phones();
+
 -- When each member last set off each kind of notice in each room, so a run of
 -- changes (ten items added one by one) buzzes the others' phones once, not ten
 -- times. Only the server uses it, with the service role key: RLS is on and no
@@ -724,7 +743,71 @@ begin
   return n;
 end; $$;
 
--- ========== 10. VISITORS WITHOUT AN ACCOUNT ==========
+-- ========== 10. HOW LONG A TEXT CAN BE, AND HOW BIG AN AMOUNT ==========
+-- What one member puts in a room, everyone in it opens. A name of many
+-- megabytes, or an amount without end ('Infinity' is one the database takes),
+-- would keep the page it's on from opening, also for whoever wants to take it
+-- off. These are far past what the app itself takes. (Someone's own name, which
+-- comes with them as they sign up, is cut to fit in section 1.)
+do $$
+declare
+  one record;
+begin
+  for one in select * from (values
+    ('profiles', 'display_name', 200),
+    ('profiles', 'avatar_url', 2000),
+    ('room_invites', 'email', 320),
+    ('recipes', 'title', 1000),
+    ('recipes', 'description', 20000),
+    ('recipes', 'image_path', 1000),
+    ('recipes', 'source_url', 5000),
+    ('ingredients', 'name', 2000),
+    ('ingredients', 'unit', 100),
+    ('ingredients', 'category', 100),
+    ('steps', 'text', 20000),
+    ('steps', 'image_path', 1000),
+    ('shopping_list_items', 'name', 2000),
+    ('shopping_list_items', 'unit', 100),
+    ('shopping_list_items', 'category', 100),
+    ('pantry_items', 'name', 2000),
+    ('pantry_items', 'amount', 1000),
+    ('meal_plan_entries', 'note', 2000)
+  ) as t(table_name, column_name, longest) loop
+    execute format('alter table public.%I add constraint %I check ( char_length(%I) <= %s )',
+      one.table_name, one.table_name || '_' || one.column_name || '_length', one.column_name, one.longest);
+  end loop;
+end $$;
+alter table public.ingredients add constraint ingredients_quantity_size
+  check ( quantity between -1e12 and 1e12 );
+alter table public.shopping_list_items add constraint shopping_list_items_total_quantity_size
+  check ( total_quantity between -1e12 and 1e12 );
+alter table public.shopping_list_items add constraint shopping_list_items_source_recipe_ids_length
+  check ( cardinality(source_recipe_ids) <= 1000 );
+
+-- ========== 11. IMPORTS A MINUTE ==========
+-- To import a recipe the server fetches a page of somebody's choosing, so each
+-- person has ten a minute. Counted here, as the app runs on several servers at
+-- once, and each only knows of those that come to it.
+create table public.import_turns (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  since timestamptz not null default now(),
+  taken int not null default 1
+);
+-- No policy: only the function below gets to it.
+alter table public.import_turns enable row level security;
+revoke all on public.import_turns from authenticated;
+
+-- Takes one of them, and says how many seconds to wait first: 0 for none.
+create function public.take_import_turn()
+returns int language sql security definer set search_path = '' as $$
+  insert into public.import_turns as t (user_id) values ((select auth.uid()))
+  on conflict (user_id) do update set
+    taken = case when t.since > now() - interval '1 minute' then t.taken + 1 else 1 end,
+    since = case when t.since > now() - interval '1 minute' then t.since else now() end
+  returning case when taken > 10 then ceil(extract(epoch from since + interval '1 minute' - now()))::int else 0 end;
+$$;
+
+-- ========== 12. VISITORS WITHOUT AN ACCOUNT ==========
 -- They have no business in the database: every page but the login asks you to
 -- sign in. The key they'd use is in every page's code, though, and with it they
 -- could call these functions (one returns a whole recipe, given its id) and
@@ -742,9 +825,9 @@ grant execute on function
   public.shares_room_with(uuid), public.accept_room_invite(uuid), public.invite_to_room(uuid, text),
   public.my_pending_invites(), public.get_shareable_recipe(uuid),
   public.save_recipe(uuid, jsonb, jsonb, jsonb, timestamptz), public.add_to_shopping_list(uuid, jsonb),
-  public.complete_shopping(uuid[], text[])
+  public.complete_shopping(uuid[], text[]), public.take_import_turn()
   to authenticated, service_role;
 -- These only ever run from their triggers, which don't ask who may call them.
 revoke execute on function
-  public.handle_new_user(), public.handle_new_room(), public.keep_invite_target()
+  public.handle_new_user(), public.handle_new_room(), public.keep_invite_target(), public.keep_newest_phones()
   from authenticated;
