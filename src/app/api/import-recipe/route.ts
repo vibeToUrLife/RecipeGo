@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server'
 import { fetchHtml, PageProblem } from '@/lib/recipe/fetch-html'
-import { readPage } from '@/lib/recipe/html'
-import { findRecipe } from '@/lib/recipe/json-ld'
-import { normalizeRecipe } from '@/lib/recipe/normalize'
+import { recipeFrom } from '@/lib/recipe/from-page'
 import { isBlockedImportUrl } from '@/lib/recipe/url-guard'
 import { createClient } from '@/utils/supabase/server'
 import { getSharedRecipe } from '@/lib/data/recipes'
@@ -70,12 +68,9 @@ export async function POST(req: Request) {
       const shared = await getSharedRecipe(rid, url)
       return shared ? NextResponse.json(shared) : byHand(url, { problem: 'missing' })
     }
-    const page = readPage(await fetchHtml(url))
-    const found = findRecipe(page.jsonLd)
-    const recipe = found && normalizeRecipe(found, url, page.title)
+    const recipe = recipeFrom(await fetchHtml(url), url)
     // One that only says its name, or its rating, is no help either.
-    if (recipe?.ingredients.length || recipe?.instructions.length) return NextResponse.json(recipe)
-    return byHand(url, { name: recipe?.name || page.title })
+    return recipe.ingredients.length || recipe.instructions.length ? NextResponse.json(recipe) : byHand(url, recipe)
   } catch (e) {
     return byHand(url, { problem: e instanceof PageProblem ? e.problem : undefined })
   }

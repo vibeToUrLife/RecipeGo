@@ -53,6 +53,15 @@ describe('normalizeInstructions', () => {
     expect(normalizeInstructions('1. Rinse.\n2) Fry.\nStep 3: Simmer.\nSTEP 4\nServe.')).toEqual(['Rinse.', 'Fry.', 'Simmer.', 'Serve.'])
     expect(normalizeInstructions('1、焯水\n第二步：炒糖色\n步骤3 小火炖\n④装盘')).toEqual(['焯水', '炒糖色', '小火炖', '装盘'])
   })
+  it('takes apart steps that are all on one line', () => {
+    expect(normalizeInstructions('1. Mix at 2.5 speed.2. Bake for 10 min. 3) Eat 4 of them.')).toEqual(['Mix at 2.5 speed.', 'Bake for 10 min.', 'Eat 4 of them.'])
+    expect(normalizeInstructions('1、番茄切丁备用 2、鸡肉切块，腌制15分钟 3、下锅')).toEqual(['番茄切丁备用', '鸡肉切块，腌制15分钟', '下锅'])
+    expect(normalizeInstructions('①拌匀②烤熟')).toEqual(['拌匀', '烤熟'])
+    expect(normalizeInstructions('Use 1. the pan, 2. the lid.')).toEqual(['Use 1. the pan, 2. the lid.'])
+  })
+  it('leaves out rows with no words in them', () => {
+    expect(normalizeInstructions(['Mix.', ',', '1.', 'Bake.'])).toEqual(['Mix.', 'Bake.'])
+  })
   it('keeps the numbers that belong to a step', () => {
     const steps = ['10 minutes later, stir.', '2.5 cups of water go in.', '3-4 times, fold it.', '2 eggs next.']
     expect(normalizeInstructions(steps)).toEqual(steps)
@@ -60,7 +69,7 @@ describe('normalizeInstructions', () => {
 })
 
 describe('normalizeRecipe', () => {
-  const recipe = (node: object) => normalizeRecipe({ name: 'Soup', ...node }, 'http://src', 'The page')
+  const recipe = (node: object) => normalizeRecipe({ name: 'Soup', ...node }, 'http://src')
 
   it('maps core fields', () => {
     const out = normalizeRecipe({
@@ -80,8 +89,9 @@ describe('normalizeRecipe', () => {
     expect(out.sourceUrl).toBe('http://src')
   })
 
-  it('goes by the page’s title for one without a name', () => {
-    expect(recipe({ name: undefined }).name).toBe('The page')
+  it('reads its name', () => {
+    expect(recipe({ name: undefined }).name).toBe('')
+    expect(recipe({ name: ['', 'Bread'] }).name).toBe('Bread')
     expect(recipe({ name: { '@value': 'Bread', '@language': 'en' } }).name).toBe('Bread')
     expect(recipe({ name: 'Mac &amp; Cheese &#8211; Mom&#039;s' }).name).toBe('Mac & Cheese – Mom\'s')
   })
@@ -106,8 +116,29 @@ describe('normalizeRecipe', () => {
     expect(recipe({}).ingredients).toEqual([])
   })
 
+  it('takes apart ingredients that are all in one text', () => {
+    expect(recipe({ recipeIngredient: '鸡蛋2个、面粉200克；盐适量' }).ingredients).toEqual(['鸡蛋2个', '面粉200克', '盐适量'])
+    expect(recipe({ recipeIngredient: '2 eggs, 1 onion, sliced, 200 g flour' }).ingredients).toEqual(['2 eggs', '1 onion, sliced', '200 g flour'])
+    expect(recipe({ recipeIngredient: '1 onion (red, 2 cm), sliced' }).ingredients).toEqual(['1 onion (red, 2 cm), sliced'])
+  })
+
+  it('leaves out what a group of ingredients is for', () => {
+    expect(recipe({ recipeIngredient: ['For the sauce:', '1 onion', '酱料：', '2勺酱油', '-'] }).ingredients).toEqual(['1 onion', '2勺酱油'])
+  })
+
+  // For a wide screen and a narrow one, or in two systems of units.
+  it('takes a list once that a page has twice', () => {
+    const [flour, eggs, salt] = ['200 g flour', '2 eggs', '1 tsp salt']
+    expect(recipe({ recipeIngredient: [flour, eggs, salt, flour, eggs, salt], recipeInstructions: ['Mix', 'Bake', 'Mix', 'Bake'] }))
+      .toMatchObject({ ingredients: [flour, eggs, salt], instructions: ['Mix', 'Bake'] })
+    expect(recipe({ recipeIngredient: ['7 oz flour', '2 eggs', '4 oz butter', '200 g flour', '2 eggs', '110 g butter'] }).ingredients)
+      .toEqual(['200 g flour', '2 eggs', '110 g butter'])
+    const twice = [flour, eggs, 'For the top', salt, '1 onion', '3 carrots', salt] // salt in both parts of it
+    expect(recipe({ recipeIngredient: twice }).ingredients).toEqual(twice)
+  })
+
   it('stops at more rows than any recipe has', () => {
-    const many = Array(20_000).fill('1 g salt')
+    const many = Array.from({ length: 20_000 }, (_, i) => `${i} g salt`)
     expect(recipe({ recipeIngredient: many, recipeInstructions: many })).toMatchObject({ ingredients: { length: 200 }, instructions: { length: 200 } })
   })
 

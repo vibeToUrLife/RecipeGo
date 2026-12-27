@@ -15,6 +15,7 @@ export interface ImportedRecipe {
   structuredIngredients?: { name: string; quantity: number | null; unit: string | null }[]
   instructions: string[]
   sourceUrl: string
+  fromText?: boolean // read from what the page says, with no data in it to go by
   needsManualEntry?: boolean
   problem?: ImportProblem // with needsManualEntry
 }

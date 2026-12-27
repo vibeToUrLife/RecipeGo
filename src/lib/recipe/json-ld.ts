@@ -28,7 +28,7 @@ const isRecipe = (node: JsonLdNode) => [node['@type']].flat().some((type) => /(?
 
 export const ingredientsIn = (node: JsonLdNode) => node.recipeIngredient ?? node.ingredients // its name till 2016
 
-function told(node: JsonLdNode): number {
+export function told(node: JsonLdNode): number {
   return [ingredientsIn(node), node.recipeInstructions].filter((v) => (Array.isArray(v) ? v.length > 0 : v)).length
 }
 

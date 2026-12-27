@@ -3,26 +3,27 @@ import { Tokenizer } from 'htmlparser2'
 // Somebody else's HTML, read one tag after the next. Never built into a tree:
 // one nested deep enough takes the whole server down, and fits in a few KB.
 interface Reader {
-  open: (tag: string, attributes: Map<string, string>) => void // the map is the tag's till the next one
+  // The map is the tag's till the next one. It's at `at`, and what's in it starts at `from`.
+  open: (tag: string, attributes: Map<string, string>, at: number, from: number) => void
   text: (text: string) => void
-  close: (tag: string) => void
+  close: (tag: string, at: number) => void
 }
 
-function read(html: string, { open, text, close }: Reader) {
+export function read(html: string, { open, text, close }: Reader) {
   const attributes = new Map<string, string>()
-  let tag = '', name = '', value = ''
+  let at = 0, tag = '', name = '', value = ''
   const ignore = () => {}
   const tokenizer = new Tokenizer({}, {
-    onopentagname(start, end) { tag = html.slice(start, end).toLowerCase(); attributes.clear() },
+    onopentagname(start, end) { at = start - 1; tag = html.slice(start, end).toLowerCase(); attributes.clear() },
     onattribname(start, end) { name = html.slice(start, end).toLowerCase(); value = '' },
     onattribdata(start, end) { value += html.slice(start, end) },
     onattribentity(code) { value += String.fromCodePoint(code) },
     onattribend() { if (!attributes.has(name)) attributes.set(name, value) },
-    onopentagend() { open(tag, attributes) },
-    onselfclosingtag() { open(tag, attributes) },
+    onopentagend(end) { open(tag, attributes, at, end + 1) },
+    onselfclosingtag(end) { open(tag, attributes, at, end + 1) },
     ontext(start, end) { text(html.slice(start, end)) },
     ontextentity(code) { text(String.fromCodePoint(code)) },
-    onclosetag(start, end) { close(html.slice(start, end).toLowerCase()) },
+    onclosetag(start, end) { close(html.slice(start, end).toLowerCase(), start - 2) },
     oncdata: ignore, oncomment: ignore, ondeclaration: ignore, onend: ignore, onprocessinginstruction: ignore,
   })
   tokenizer.write(html)
@@ -62,22 +63,29 @@ export function readPage(html: string): Page {
 
 // Tags a browser starts a new line at.
 const LINE = 'address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|ol|p|pre|section|table|tr|ul'
-const STARTS_LINE = new RegExp(`^(?:${LINE})$`)
+export const STARTS_LINE = new RegExp(`^(?:${LINE})$`)
 const HAS_LINES = new RegExp(`<(?:${LINE})\\b`, 'i')
 const MARKUP = /<\/?[a-z][^<>]*>|&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/i
 
 function plain(html: string): string {
-  let out = '', hidden = false
+  let out = '', hidden = false, apart = false
   // With tags for its lines, a line break in the source is only a space.
   read(HAS_LINES.test(html) ? html.replace(/\s+/g, ' ') : html, {
     open(tag) {
       hidden = tag === 'script' || tag === 'style'
       if (STARTS_LINE.test(tag)) out += '\n'
+      // Set apart by nothing but their style: <span>2</span><span>eggs</span>.
+      else if (tag === 'td' || (apart && tag === 'span')) out += ' '
+      apart = false
     },
-    text(text) { if (!hidden) out += text },
+    text(text) {
+      if (!hidden) out += text
+      apart = false
+    },
     close(tag) {
       hidden = false
       if (STARTS_LINE.test(tag)) out += '\n'
+      if (tag === 'span') apart = true
     },
   })
   return out

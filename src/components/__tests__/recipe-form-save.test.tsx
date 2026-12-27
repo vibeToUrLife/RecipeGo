@@ -241,6 +241,16 @@ describe('an import', () => {
     expect(toast.success).toHaveBeenCalledWith('form.importedOk')
   })
 
+  it('says so when it was read from the page’s text, for as long as it’s in the form', () => {
+    render(<RecipeForm rooms={[]} />)
+    arrive({ ...imported, fromText: true })
+    expect(screen.getByRole('status')).toHaveTextContent('form.importedText')
+    expect(screen.getByRole('link', { name: 'form.openPage' })).toHaveAttribute('href', imported.sourceUrl)
+    expect(names()).toEqual(['flour'])
+    arrive({ ...imported, name: 'Waffles' })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('can be what the form opens with, as for a recipe someone shared', async () => {
     vi.mocked(saveRecipe).mockResolvedValue(null)
     render(<RecipeForm rooms={[]} imported={imported} />)

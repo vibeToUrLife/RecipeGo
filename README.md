@@ -26,7 +26,7 @@ RecipeGo is a multi-user recipe management app where every cook has their own pr
 | Auth & Database | Supabase — Postgres, Row-Level Security, Supabase Auth, Supabase Storage |
 | Auth adapter | `@supabase/ssr` (cookie-based sessions, works in Server Components and Route Handlers) |
 | Styling | Tailwind CSS v4 (CSS-first config — no `tailwind.config.js`) + shadcn/ui |
-| URL import | `htmlparser2` reads the page's own recipe data (JSON-LD) in `/api/import-recipe`; `undici` fetches it, from public addresses only |
+| URL import | `htmlparser2` reads the page in `/api/import-recipe`: its recipe data (JSON-LD, microdata), or, where it has none, its text; `undici` fetches it, from public addresses only |
 | Request interceptor | `src/proxy.ts` (Next.js 16 renamed `middleware.ts` → `proxy.ts`) |
 | Tests | Vitest (unit + route handler tests); `supabase test db` for pgTAP RLS tests |
 | DB migrations | Versioned SQL files in `supabase/migrations/` (profiles, recipes, storage, rooms, meal planner, live pages, and more) |

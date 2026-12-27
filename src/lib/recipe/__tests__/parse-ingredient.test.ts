@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { parseIngredientLine } from '../parse-ingredient'
+import { isAmount, parseIngredientLine } from '../parse-ingredient'
 
 describe('parseIngredientLine', () => {
   it('parses attached unit (200g flour)', () => {
@@ -135,7 +135,9 @@ describe('parseIngredientLine', () => {
       ['半杯糖', 0.5, 'cup', '糖'],
       ['一小撮盐', 1, 'pinch', '盐'],
       ['适量盐', null, 'to taste', '盐'],
-      ['3根葱', 3, null, '根葱'],
+      ['3根葱', 3, 'piece', '葱'],
+      ['一只鸡', 1, 'piece', '鸡'],
+      ['1罐番茄', 1, null, '罐番茄'],
       // How much a 斤 is depends on where you are.
       ['1斤五花肉', 1, null, '斤五花肉'],
       // Names that start with a number.
@@ -154,9 +156,33 @@ describe('parseIngredientLine', () => {
       ['姜 3-4片', 4, 'slice', '姜'],
       ['盐 适量', null, 'to taste', '盐'],
       ['Olive oil – 2 tbsp', 2, 'tbsp', 'Olive oil'],
+      ['蛋黄 5粒（A蛋）', 5, 'piece', '蛋黄（A蛋）'],
+      ['低筋面粉 100克，过筛', 100, 'g', '低筋面粉，过筛'],
+      ['姜丝10克，葱丝20克', null, null, '姜丝10克，葱丝20克'],
+      ['白糖 半勺', 0.5, 'tbsp', '白糖'],
+      ['水 一杯半', 1.5, 'cup', '水'],
+      ['三文鱼一片', 1, 'slice', '三文鱼'],
       ['00 flour 200g', 200, 'g', '00 flour'],
       ['100% cocoa 20 g', 20, 'g', '100% cocoa'],
       ['Juice of 2 lemons', null, null, 'Juice of 2 lemons'],
     ])
   })
+
+  describe('reads Malay', () => {
+    reads([
+      ['2 sudu besar minyak', 2, 'tbsp', 'minyak'],
+      ['1/2 sudu teh garam', 0.5, 'tsp', 'garam'],
+      ['1 cawan santan', 1, 'cup', 'santan'],
+      ['3 ulas bawang putih', 3, 'clove', 'bawang putih'],
+      ['1 ekor ayam', 1, 'piece', 'ayam'],
+      ['2 biji telur', 2, 'piece', 'telur'],
+      ['Garam secukup rasa', null, 'to taste', 'Garam'],
+      ['2 sudu kecil gula', 2, null, 'sudu kecil gula'],
+    ])
+  })
+})
+
+describe('isAmount', () => {
+  it.each(['200 g', '2', '1½ cups', '约 200克', '半根', '3罐', '适量', '2-3 tbsp.'])('knows %s is all amount', (text) => expect(isAmount(text)).toBe(true))
+  it.each(['200 g flour', 'flour', '半根葱', '', 'g', 'Step 1'])('knows “%s” isn’t', (text) => expect(isAmount(text)).toBe(false))
 })

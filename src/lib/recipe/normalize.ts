@@ -2,6 +2,7 @@ import type { ImportedRecipe } from '@/lib/recipe/types'
 import { linesOf, oneLine } from '@/lib/recipe/html'
 import { ingredientsIn, isNode, type JsonLdNode } from '@/lib/recipe/json-ld'
 import { MAX_MINUTES, MAX_SERVINGS } from '@/lib/recipe/limits'
+import { parseIngredientLine } from '@/lib/recipe/parse-ingredient'
 
 // Past what any recipe has: thousands of rows stop the browser the form is in,
 // and a text of a million digits stops the server.
@@ -14,6 +15,7 @@ const MAX_FIGURE = 100 // a time, or how many it serves
 const capped = (rows: string[], length: number) => rows.slice(0, MAX_ROWS).map((row) => row.slice(0, length))
 
 function textOf(value: unknown): string {
+  if (Array.isArray(value)) return value.map(textOf).find(Boolean) ?? ''
   if (isNode(value)) return textOf(value['@value'] ?? value.text ?? value.name)
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
@@ -50,20 +52,62 @@ function parseServings(value: unknown): number | null {
 const listOf = (value: unknown): unknown[] => [value].flat(Infinity)
 
 function parseIngredients(raw: unknown): string[] {
-  const rows = listOf(raw).map((value) => {
+  const values = listOf(raw).map((value) => {
     const amount = isNode(value) ? [value.value ?? value.amount, value.unitText ?? value.unit] : []
     return [...amount, value].map(textOf).filter(Boolean).join(' ')
   }).filter(Boolean)
-  // All of them in one text are one to a line.
-  return rows.length === 1 ? linesOf(rows[0]) : rows.map(oneLine).filter(Boolean)
+  // All of them in one text are one to a line, or have commas between them.
+  let rows = values.length === 1 ? linesOf(values[0]) : values.map(oneLine)
+  if (rows.length === 1) rows = rows[0].slice(0, MAX_STEP).split(BETWEEN).map((row) => row.trim())
+  // Not what a group of them is for: "For the sauce:".
+  rows = capped(rows.filter((row) => LETTER.test(row) && !/[:：]$/.test(row)), MAX_INGREDIENT)
+  const parsed = rows.map(parseIngredientLine)
+  return once(rows, (a, b) => rows[a] === rows[b]
+    || (parsed[a].unit !== parsed[b].unit && (parsed[a].name.endsWith(parsed[b].name) || parsed[b].name.endsWith(parsed[a].name))))
+}
+
+const LETTER = /\p{L}/u
+// A comma that isn't in the middle of one (1 onion, sliced), nor in brackets.
+const BETWEEN = /(?:[、；;]|，|,(?=\s*(?:\d|[¼-¾⅐-⅞])))(?![^(（]*[)）])/
+
+// Some pages have it all twice: for a wide screen and a narrow one, or in other
+// units, when it's the metric ones that are kept.
+const METRIC = /\d\s*(?:g|kg|ml|l|克|毫升)\b/i
+function once(rows: string[], same = (a: number, b: number) => rows[a] === rows[b]): string[] {
+  for (let n = 2; n <= rows.length / 2; n++) {
+    const copies = rows.flatMap((_, i) => (i >= n && same(i - n, i) ? [i] : []))
+    if (!copies.length || copies.length < rows.length * 0.3) continue
+    const [first, last] = [copies[0], copies.at(-1)!]
+    if (copies.length < (last - first + 1) * 0.7) continue
+    const [kept, other] = [rows.slice(first - n, first), rows.slice(first, first + n)]
+    const metric = (block: string[]) => block.filter((row) => METRIC.test(row)).length
+    return [...rows.slice(0, first - n), ...(metric(other) > metric(kept) ? other : kept), ...rows.slice(last + 1)]
+  }
+  return rows
 }
 
 // The number a site has put in front of a step itself; the app has its own.
-const NUMBER = /^(?:step\s*\d{1,2}\b|第\s*[\d一二三四五六七八九十]{1,3}\s*步|步骤\s*[\d一二三四五六七八九十]{1,3}|\d{1,2}(?=\s*[.)、．:：](?!\d))|[①-⑳])\s*[.)、．:：,，–—-]?\s*/i
+const NUMBER = /^(?:step\s*\d{1,2}\b|第\s*[\d一二三四五六七八九十]{1,3}\s*步|步骤\s*[\d一二三四五六七八九十]{1,3}|\d{1,2}(?=\s*[.)）、．:：](?!\d))|[①-⑳])\s*[.)）、．:：,，–—-]?\s*/i
+
+// Steps that are all on one line, "1. Mix. 2. Bake." or ①拌匀②烤熟, one by one.
+const STEP = /[①-⑳]|(?<!\d|\d[.,/])(\d{1,2})\s*[.、．)）](?!\d)/g
+export function stepsOn(line: string): string[] {
+  const starts: number[] = []
+  if (/^\P{L}*[1①]/u.test(line)) {
+    for (const { 0: mark, 1: digits, index } of line.matchAll(STEP)) {
+      const number = Number(digits ?? mark.charCodeAt(0) - '①'.charCodeAt(0) + 1)
+      if (number === starts.length + 1) starts.push(index)
+    }
+  }
+  return starts.length > 1 ? starts.map((from, i) => line.slice(i && from, starts[i + 1])) : [line]
+}
 
 export function normalizeInstructions(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.flatMap(normalizeInstructions)
-  if (!isNode(raw)) return linesOf(textOf(raw)).map((step) => step.replace(NUMBER, '')).filter(Boolean)
+  if (!isNode(raw)) {
+    const lines = linesOf(textOf(raw))
+    return (lines.length === 1 ? stepsOn(lines[0]) : lines).map((step) => step.trim().replace(NUMBER, '')).filter((step) => LETTER.test(step))
+  }
   // A section or a list has steps of its own; a step has its text, or, when
   // that's not there, only a name.
   for (const part of [raw.itemListElement, raw.item, raw.text, raw.name]) {
@@ -73,14 +117,14 @@ export function normalizeInstructions(raw: unknown): string[] {
   return []
 }
 
-export function normalizeRecipe(node: JsonLdNode, url: string, pageTitle = ''): ImportedRecipe {
+export function normalizeRecipe(node: JsonLdNode, url: string): ImportedRecipe {
   return {
-    name: (oneLine(textOf(node.name)) || pageTitle).slice(0, MAX_NAME),
+    name: oneLine(textOf(node.name)).slice(0, MAX_NAME),
     servings: parseServings(node.recipeYield),
     prepMinutes: parseDurationToMinutes(node.prepTime),
     cookMinutes: parseDurationToMinutes(node.cookTime),
-    ingredients: capped(parseIngredients(ingredientsIn(node)), MAX_INGREDIENT),
-    instructions: capped(normalizeInstructions(node.recipeInstructions), MAX_STEP),
+    ingredients: parseIngredients(ingredientsIn(node)),
+    instructions: once(capped(normalizeInstructions(node.recipeInstructions), MAX_STEP)),
     sourceUrl: url,
   }
 }

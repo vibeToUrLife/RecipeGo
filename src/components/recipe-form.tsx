@@ -40,7 +40,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
   const form = useRef<HTMLFormElement>(null)
   const blank = blankValues(defaultRoomId)
   const fresh = () => (recipe ? recipeValues(recipe) : imported ? importedValues(imported, blank) : blank)
-  const [filled, setFilled] = useState(() => ({ times: 0, values: fresh(), restored: false }))
+  const [filled, setFilled] = useState(() => ({ times: 0, values: fresh(), restored: false, fromText: false }))
   // An import that would take the place of something typed, till that's agreed to.
   const [arrived, setArrived] = useState<ImportedRecipe | null>(null)
   // What came of the last save, and which filling of the form that was: an
@@ -51,16 +51,16 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
   const [uploading, setUploading] = useState(0)
   const onBusy = (busy: boolean) => setUploading((n) => n + (busy ? 1 : -1))
 
-  const fill = (values: RecipeFormValues) => setFilled((now) => ({ times: now.times + 1, values, restored: false }))
+  const fill = (values: RecipeFormValues, fromText = false) => setFilled((now) => ({ times: now.times + 1, values, restored: false, fromText }))
 
   // The tab's storage can only be read once the page is up.
   useEffect(() => {
     const kept = unsaved(id)
-    if (kept) startTransition(() => setFilled((now) => ({ times: now.times + 1, values: kept, restored: true })))
+    if (kept) startTransition(() => setFilled((now) => ({ times: now.times + 1, values: kept, restored: true, fromText: false })))
   }, [id])
 
   function fillFrom(imported: ImportedRecipe) {
-    fill(importedValues(imported, typedValues(new FormData(form.current!))))
+    fill(importedValues(imported, typedValues(new FormData(form.current!))), imported.fromText)
     if (imported.needsManualEntry) toast.info(t(imported.problem ? `form.problem.${imported.problem}` : 'form.importManual'))
     else toast.success(t('form.importedOk'))
   }
@@ -115,6 +115,12 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
             {recipe ? t('form.discardChanges') : t('form.startOver')}
           </Button>
         </div>
+      )}
+      {filled.fromText && (
+        <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">
+          {t('form.importedText')}{' '}
+          <a href={filled.values.source} target="_blank" rel="noreferrer" className="font-medium text-primary underline">{t('form.openPage')}</a>
+        </p>
       )}
       <form
         ref={form}

@@ -75,6 +75,10 @@ describe('POST /api/import-recipe', () => {
   it('leaves a page without a recipe to be typed in, under its title', async () => {
     expect(await imported('<title>Our story</title>')).toMatchObject({ needsManualEntry: true, name: 'Our story', ingredients: [], instructions: [] })
   })
+  it('reads a recipe that’s only in the page’s text, and says that it did', async () => {
+    const written = '<title>Pancakes</title><h2>Ingredients</h2><p>200 g flour</p><p>2 eggs</p><h2>Method</h2><p>Whisk it all together, then fry it in butter, one at a time.</p>'
+    expect(await imported(written)).toMatchObject({ name: 'Pancakes', ingredients: ['200 g flour', '2 eggs'], fromText: true })
+  })
   it('takes a recipe with nothing but a name as none', async () => {
     expect(await imported(page({ '@type': 'Recipe', name: 'Stew' }))).toMatchObject({ needsManualEntry: true, name: 'Stew' })
     expect(await imported(page({ '@type': 'Recipe', recipeInstructions: ['Mix'] }))).toMatchObject({ name: 'The page', instructions: ['Mix'] })
