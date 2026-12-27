@@ -16,6 +16,18 @@ function edge(angleDeg: number) {
   return { x: CX + R * Math.sin(a), y: CY - R * Math.cos(a) }
 }
 
+const LABEL_R = R * 0.62
+
+// As much of a name as fits in `room`, in units of the text's size: a Chinese
+// character is about twice as wide as a letter.
+function fit(title: string, room: number): string {
+  const width = (char: string) => (char.charCodeAt(0) >= 0x2e80 ? 1 : 0.55)
+  const chars = [...title]
+  if (chars.reduce((sum, char) => sum + width(char), 0) <= room) return title
+  let left = room - width('…')
+  return chars.slice(0, chars.findIndex((char) => (left -= width(char)) < 0)).join('').trimEnd() + '…'
+}
+
 export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
   const t = useT()
   const [rotation, setRotation] = useState(0)
@@ -48,8 +60,9 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
   // With many recipes the labels become an unreadable ring — hide them and let
   // the result card reveal the winner instead.
   const showLabels = n <= 12
-  const maxChars = n <= 6 ? 12 : 8
   const fontSize = n <= 8 ? 9 : 7
+  // How far it is across a slice, where its label is.
+  const across = 2 * LABEL_R * Math.sin(Math.min(seg, 180) / 2 * Math.PI / 180)
 
   return (
     <div className="mx-auto max-w-sm space-y-6">
@@ -60,9 +73,10 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
           style={{ width: 0, height: 0, borderLeft: '11px solid transparent', borderRight: '11px solid transparent', borderTop: '18px solid var(--primary)' }}
           aria-hidden
         />
-        {/* rotating wheel */}
+        {/* rotating wheel: a square, whose unseen corners reach over the button
+            below as it turns, so they mustn't take the taps meant for it */}
         <div
-          className="h-full w-full drop-shadow"
+          className="pointer-events-none h-full w-full drop-shadow"
           style={{
             transform: `rotate(${rotation}deg)`,
             transition: spinning ? 'transform 4.2s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',
@@ -79,11 +93,9 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
                 const e = edge(end)
                 const mid = (start + end) / 2
                 const a = (mid * Math.PI) / 180
-                const lr = R * 0.62
-                const lx = CX + lr * Math.sin(a)
-                const ly = CY - lr * Math.cos(a)
+                const lx = CX + LABEL_R * Math.sin(a)
+                const ly = CY - LABEL_R * Math.cos(a)
                 const flip = mid > 90 && mid < 270
-                const label = r.title.length > maxChars ? r.title.slice(0, maxChars) + '…' : r.title
                 return (
                   <g key={r.id}>
                     <path
@@ -103,7 +115,7 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
                         dominantBaseline="middle"
                         transform={`rotate(${flip ? mid + 180 : mid}, ${lx.toFixed(2)}, ${ly.toFixed(2)})`}
                       >
-                        {label}
+                        {fit(r.title, (across - 4) / fontSize)}
                       </text>
                     )}
                   </g>
