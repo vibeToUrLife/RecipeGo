@@ -27,7 +27,10 @@ export async function getShoppingList(roomId: string | null = null): Promise<Sho
   q = roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
   const { data, error } = await q
   if (error) throw error
-  const rows = (data ?? []) as ShoppingListRow[]
+  // The aisle kept with an item is from the day it was added. It goes by the
+  // name alone, so it's worked out again, for old items to follow today's rules.
+  const rows = ((data ?? []) as ShoppingListRow[])
+    .map((r): ShoppingListRow => ({ ...r, category: r.is_food ? categorizeIngredient(r.name) : 'Other' }))
   return rows.sort((a, b) => {
     const ai = AISLE_ORDER.indexOf(a.category), bi = AISLE_ORDER.indexOf(b.category)
     return ai !== bi ? ai - bi : a.name.localeCompare(b.name)

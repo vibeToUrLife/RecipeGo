@@ -9,7 +9,7 @@ vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
 
 import { getRecipe } from '@/lib/data/recipes'
 import {
-  addRecipeToList, addShoppingItem, additionsFor, completeShopping, setItemChecked, setItemName, setItemQuantity,
+  addRecipeToList, addShoppingItem, additionsFor, completeShopping, getShoppingList, setItemChecked, setItemName, setItemQuantity,
 } from '@/lib/data/shopping'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
@@ -39,6 +39,30 @@ const recipe = (over: Partial<RecipeWithChildren> = {}) => ({
   ],
   ...over,
 }) as RecipeWithChildren
+
+describe('reading the list', () => {
+  const kept = (rows: { name: string; category: string; is_food?: boolean }[]) => {
+    db.current = fakeDb(() => ({ data: rows.map((r, i) => ({ id: `i${i}`, is_food: true, checked: false, ...r })) }))
+  }
+
+  // What's kept with an item is the aisle the rules of the day put it in: under
+  // earlier ones eggplant was eggs, and anything in Chinese was in no aisle.
+  it('files what’s been on it for a while by today’s rules', async () => {
+    kept([
+      { name: 'eggplant', category: 'Dairy & Eggs' }, { name: '酱油', category: 'Other' }, { name: '番茄', category: 'Other' },
+      { name: 'eggs', category: 'Dairy & Eggs' },
+    ])
+    expect((await getShoppingList()).map((r) => [r.name, r.category])).toEqual([
+      ['eggplant', 'Produce'], ['番茄', 'Produce'], ['eggs', 'Dairy & Eggs'], ['酱油', 'Pantry'],
+    ])
+  })
+
+  it('keeps household things out of the aisles, whatever they’re named', async () => {
+    kept([{ name: 'egg carton', category: 'Other', is_food: false }, { name: 'eggs', category: 'Other' }])
+    expect((await getShoppingList('room-1')).map((r) => [r.name, r.category])).toEqual([['eggs', 'Dairy & Eggs'], ['egg carton', 'Other']])
+    expect(asked(queries()[0], 'eq', 'room_id', 'room-1')).toBe(true)
+  })
+})
 
 describe('adding a recipe to the list', () => {
   it('sends what it takes, scaled, in one go, and touches nothing else', async () => {
