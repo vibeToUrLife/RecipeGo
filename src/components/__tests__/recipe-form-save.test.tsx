@@ -37,7 +37,7 @@ const recipe: RecipeWithChildren = {
   steps: [{ id: 's1', recipe_id: 'r1', step_number: 1, text: 'Roast it', image_path: null }],
 }
 const imported: ImportedRecipe = {
-  name: 'Pancakes', image: null, servings: 4, prepMinutes: 5, ingredients: ['200 g flour'], instructions: ['Whisk', 'Fry'],
+  name: 'Pancakes', servings: 4, prepMinutes: 5, ingredients: ['200 g flour'], instructions: ['Whisk', 'Fry'],
   sourceUrl: 'https://example.com/pancakes',
 }
 
@@ -263,10 +263,16 @@ describe('an import', () => {
     render(<RecipeForm rooms={[]} />)
     await type('form.title', 'Soup')
     await userEvent.type(screen.getByPlaceholderText('form.ingredientName'), 'leek')
-    arrive({ name: 'Some site', image: null, servings: null, ingredients: [], instructions: [], needsManualEntry: true, sourceUrl: 'https://example.com/x' })
+    arrive({ name: 'Some site', servings: null, ingredients: [], instructions: [], needsManualEntry: true, sourceUrl: 'https://example.com/x' })
     expect(toast.info).toHaveBeenCalledWith('form.importManual')
     expect(box('form.title')).toHaveValue('Soup')
     expect(names()).toEqual(['leek'])
+  })
+
+  it('says why a page gave nothing', () => {
+    render(<RecipeForm rooms={[]} />)
+    arrive({ name: '', servings: null, ingredients: [], instructions: [], needsManualEntry: true, problem: 'refused', sourceUrl: 'https://example.com/x' })
+    expect(toast.info).toHaveBeenCalledWith('form.problem.refused')
   })
 
   it('still asks when the text is what was brought back after a reload', async () => {

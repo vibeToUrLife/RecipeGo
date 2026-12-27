@@ -54,7 +54,7 @@ export function RecipeForm({ recipe, rooms, defaultRoomId }: { recipe?: RecipeWi
 
   function fillFrom(imported: ImportedRecipe) {
     fill(importedValues(imported, typedValues(new FormData(form.current!))))
-    if (imported.needsManualEntry) toast.info(t('form.importManual'))
+    if (imported.needsManualEntry) toast.info(t(imported.problem ? `form.problem.${imported.problem}` : 'form.importManual'))
     else toast.success(t('form.importedOk'))
   }
 

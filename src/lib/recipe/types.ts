@@ -1,7 +1,11 @@
+// Why there's no recipe from a page: it isn't given to anything but a browser,
+// isn't there, couldn't be got at, or isn't a web page. Not said when it could
+// be read and there's just no recipe in it to be found.
+export type ImportProblem = 'refused' | 'missing' | 'unreachable' | 'notAPage'
+
 export interface ImportedRecipe {
   name: string
   description?: string
-  image: string | null
   servings: number | null
   prepMinutes?: number
   cookMinutes?: number
@@ -12,4 +16,5 @@ export interface ImportedRecipe {
   instructions: string[]
   sourceUrl: string
   needsManualEntry?: boolean
+  problem?: ImportProblem // with needsManualEntry
 }

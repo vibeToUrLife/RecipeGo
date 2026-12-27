@@ -30,7 +30,7 @@ describe('ImportBar', () => {
 
   it('hands over a real import', async () => {
     const recipe = {
-      name: 'Pancakes', image: null, servings: 4,
+      name: 'Pancakes', servings: 4,
       ingredients: ['2 eggs'], instructions: ['Whisk'], sourceUrl: 'https://example.com/pancakes',
     }
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(recipe)))
@@ -113,7 +113,7 @@ describe('ImportBar', () => {
 
   it('still hands over a page it could not parse, for its link and title', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
-      needsManualEntry: true, name: '', image: null, servings: null,
+      needsManualEntry: true, name: '', servings: null,
       ingredients: [], instructions: [], sourceUrl: 'https://example.com/pancakes',
     })))
     const onImported = vi.fn()

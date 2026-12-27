@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server'
-import * as cheerio from 'cheerio'
-import { fetchHtml } from '@/lib/recipe/fetch-html'
-import { extractJsonLd } from '@/lib/recipe/extract-jsonld'
-import { findRecipeNode } from '@/lib/recipe/find-recipe-node'
+import { fetchHtml, PageProblem } from '@/lib/recipe/fetch-html'
+import { readPage } from '@/lib/recipe/html'
+import { findRecipe } from '@/lib/recipe/json-ld'
 import { normalizeRecipe } from '@/lib/recipe/normalize'
 import { isBlockedImportUrl } from '@/lib/recipe/url-guard'
 import { createClient } from '@/utils/supabase/server'
 import { rateLimit } from '@/lib/rate-limit'
-import type { ImportedRecipe } from '@/lib/recipe/types'
+import type { ImportedRecipe, ImportProblem } from '@/lib/recipe/types'
 
 export const runtime = 'nodejs'
 
@@ -54,7 +53,6 @@ async function importSharedRecipe(
   return {
     name: r.title ?? '',
     description: r.description ?? undefined,
-    image: null,
     servings: r.servings ?? null,
     prepMinutes: r.prep_minutes ?? undefined,
     cookMinutes: r.cook_minutes ?? undefined,
@@ -63,6 +61,13 @@ async function importSharedRecipe(
     instructions: (r.steps ?? []).filter(Boolean),
     sourceUrl: url,
   }
+}
+
+// No recipe to give: the form says why, and that it's to be typed in.
+function byHand(url: string, { name = '', problem }: { name?: string; problem?: ImportProblem } = {}) {
+  return NextResponse.json({
+    needsManualEntry: true, problem, name, servings: null, ingredients: [], instructions: [], sourceUrl: url,
+  } satisfies ImportedRecipe)
 }
 
 export async function POST(req: Request) {
@@ -77,12 +82,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invalid URL' }, { status: 400 })
   }
 
-  // The proxy gates this route to signed-in users; use the user id as the
-  // per-user rate-limit key so one account can't turn the import endpoint into
-  // an SSRF/DoS amplifier.
+  // The proxy gates this route to signed-in users, so there's always one,
+  // unless there was no getting an answer. The user id is the per-user
+  // rate-limit key, so one account can't turn the import endpoint into an
+  // SSRF/DoS amplifier.
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return NextResponse.json({ error: 'Couldn’t check who you are' }, { status: 503 })
   const limit = rateLimit(`import:${user.id}`, 10, 60_000)
   if (!limit.ok) {
     return NextResponse.json(
@@ -96,24 +102,17 @@ export async function POST(req: Request) {
   const rid = internalRecipeId(url, req.headers.get('x-forwarded-host') ?? req.headers.get('host'))
   if (rid) {
     const shared = await importSharedRecipe(supabase, rid, url)
-    if (shared) return NextResponse.json(shared)
-    return NextResponse.json({ needsManualEntry: true, name: '', image: null, ingredients: [], instructions: [], servings: null, sourceUrl: url })
+    return shared ? NextResponse.json(shared) : byHand(url, { problem: 'missing' })
   }
 
   try {
-    const html = await fetchHtml(url)
-    const node = findRecipeNode(extractJsonLd(html))
-    if (!node) {
-      const $ = cheerio.load(html)
-      return NextResponse.json({
-        needsManualEntry: true,
-        name: $('meta[property="og:title"]').attr('content') ?? $('title').text().trim() ?? '',
-        image: $('meta[property="og:image"]').attr('content') ?? null,
-        ingredients: [], instructions: [], servings: null, sourceUrl: url,
-      })
-    }
-    return NextResponse.json(normalizeRecipe(node, url))
-  } catch {
-    return NextResponse.json({ needsManualEntry: true, name: '', image: null, ingredients: [], instructions: [], servings: null, sourceUrl: url })
+    const page = readPage(await fetchHtml(url))
+    const found = findRecipe(page.jsonLd)
+    const recipe = found && normalizeRecipe(found, url, page.title)
+    // One that only says its name, or its rating, is no help either.
+    if (recipe?.ingredients.length || recipe?.instructions.length) return NextResponse.json(recipe)
+    return byHand(url, { name: recipe?.name || page.title })
+  } catch (e) {
+    return byHand(url, { problem: e instanceof PageProblem ? e.problem : undefined })
   }
 }
