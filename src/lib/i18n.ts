@@ -156,7 +156,6 @@ const EN: Record<string, string> = {
   'shop.foodHeading': 'Food',
   'shop.dailyHeading': 'Daily & other',
   'shop.done': '✓ Done — clear {n} ticked & save food to Ingredients',
-  'shop.added': 'Added to your list.',
   'shop.enterName': 'Enter an item name.',
   'shop.nameTooLong': 'Name too long (max 200 characters).',
   'shop.badQty': 'Enter a valid quantity.',
@@ -288,12 +287,10 @@ const EN: Record<string, string> = {
   'plan.addWeekToList': 'Add this week to shopping list',
   'plan.addedMeals': '{n} meals added to your shopping list',
   'plan.addedMeals.one': '{n} meal added to your shopping list',
-  'plan.empty': 'Nothing planned yet. Tap “Add” to plan a meal.',
   'plan.remove': 'Remove',
   'plan.moveTo': 'Move to another day',
   'plan.day': 'Day',
   'plan.meal': 'Meal',
-  'plan.move': 'Move',
   'plan.moved': 'Meal moved',
   'plan.viewRecipe': 'View recipe',
   'plan.editMeal': 'Edit meal',
@@ -388,7 +385,6 @@ const EN: Record<string, string> = {
   'card.servingsCount.one': '{n} serving',
 
   // form (extra)
-  'form.deleteRecipe': 'Delete recipe',
 
   // invites
   'invite.sent': 'Invitation sent — waiting for them to accept.',
@@ -624,7 +620,6 @@ const ZH: Record<string, string> = {
   'shop.foodHeading': '食物',
   'shop.dailyHeading': '日用及其他',
   'shop.done': '✓ 完成——清除 {n} 项已勾选并把食物存入食材',
-  'shop.added': '已加入你的清单。',
   'shop.enterName': '请输入物品名称。',
   'shop.nameTooLong': '名称过长（最多 200 个字符）。',
   'shop.badQty': '请输入有效的数量。',
@@ -750,12 +745,10 @@ const ZH: Record<string, string> = {
   'plan.forPeople': '几人份',
   'plan.addWeekToList': '把本周加入购物清单',
   'plan.addedMeals': '已将 {n} 餐加入购物清单',
-  'plan.empty': '本周还没有计划。点击“添加”来安排一餐。',
   'plan.remove': '移除',
   'plan.moveTo': '移到其他日期',
   'plan.day': '日期',
   'plan.meal': '餐次',
-  'plan.move': '移动',
   'plan.moved': '已移动',
   'plan.viewRecipe': '查看食谱',
   'plan.editMeal': '编辑餐次',
@@ -839,7 +832,6 @@ const ZH: Record<string, string> = {
   'card.noTimeSet': '未设置时间',
   'card.servingsCount': '{n} 份',
 
-  'form.deleteRecipe': '删除食谱',
 
   'invite.sent': '邀请已发送——等待对方接受。',
   'invite.emailLabel': '邮箱地址',
