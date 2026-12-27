@@ -1,6 +1,7 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import type { Recipe, LibraryRecipe, RecipeWithChildren, RecipeFormData } from '@/lib/db-types'
+import { isUuid } from '@/lib/is-uuid'
 
 // The database hands over at most 1000 rows a request and leaves the rest out
 // without saying so, so a longer list is fetched a thousand at a time.
@@ -56,6 +57,7 @@ export async function listRecipesWithIngredients(
 }
 
 export async function getRecipe(id: string): Promise<RecipeWithChildren | null> {
+  if (!isUuid(id)) return null
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('recipes')

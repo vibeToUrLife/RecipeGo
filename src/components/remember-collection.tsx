@@ -2,7 +2,7 @@
 import { useEffect } from 'react'
 
 // Persists which "collection" the user is viewing — a room id, or "personal" —
-// so opening the site fresh returns them there (see src/app/page.tsx). Set
+// so opening the site fresh returns them there (see lib/last-collection.ts). Set
 // client-side because server components can't write cookies; read server-side.
 export function RememberCollection({ value }: { value: string }) {
   useEffect(() => {

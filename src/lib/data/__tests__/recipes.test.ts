@@ -7,7 +7,7 @@ vi.mock('server-only', () => ({}))
 
 const db = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => db.client }))
-import { createRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import { createRecipe, getRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
 import type { RecipeFormData } from '@/lib/db-types'
 
 const ME = '11111111-2222-4333-8444-555555555555'
@@ -20,6 +20,14 @@ function answering(answer: (q: Query) => { data?: unknown; error?: unknown }, us
   queries = fake.queries
 }
 beforeEach(() => answering(() => ({ data: [] })))
+
+describe('getRecipe', () => {
+  it('finds nothing for a link that lost a letter, which the database would call an error', async () => {
+    answering(() => ({ error: { code: '22P02', message: 'invalid input syntax for type uuid' } }))
+    for (const id of [ME.slice(0, -1), 'soup', `${ME} `]) expect(await getRecipe(id)).toBeNull()
+    await expect(getRecipe(ME)).rejects.toMatchObject({ code: '22P02' })
+  })
+})
 
 describe('setRecipeImage', () => {
   const saved = () => queries.map((q) => argsOf(q, 'update')?.[0]).filter(Boolean)
