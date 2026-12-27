@@ -35,7 +35,7 @@ RecipeGo is a multi-user recipe management app where every cook has their own pr
 
 ## Prerequisites
 
-- **Node.js 20 or later** — [nodejs.org](https://nodejs.org)
+- **Node.js 24** — [nodejs.org](https://nodejs.org)
 - **A free Supabase project** — [supabase.com](https://supabase.com). The free tier is sufficient for local development and small deployments.
 - **Docker Desktop** _(optional)_ — only required if you want to run the pgTAP database-level RLS tests locally with `npm run test:db`. Not needed for regular development or deployment.
 
@@ -116,11 +116,15 @@ Google OAuth is optional — the app also supports email/password sign-in. To ad
 
 ---
 
-## Email confirmations
+## Emails
 
 By default, Supabase sends a confirmation email on sign-up. The confirmation link routes through `/auth/callback`, which exchanges the token for a session and redirects the user into the app.
 
-If you want to skip this step during local development, you can disable confirmations in **Authentication → Email** in the Supabase dashboard (toggle off "Confirm email"). Re-enable it before deploying to production.
+**Forgot your password?** on the login page sends a link too. It leads through `/auth/callback` to `/login/new-password`, and works in any browser, not only the one it was asked for in.
+
+Supabase's own mail service only writes to the project's members, a couple of times an hour. Before sharing the app, have it send through one of your own: see [SETUP.md](SETUP.md#before-you-share-it-email).
+
+If you want to skip confirming during local development, you can disable it in **Authentication → Email** in the Supabase dashboard (toggle off "Confirm email"). Re-enable it before deploying to production.
 
 ---
 
@@ -208,6 +212,7 @@ Run through this checklist after your first deployment (or after any migration c
 
 - [ ] **Sign up** with a new email address. After clicking the confirmation link you are redirected to the home page and a row appears in the `profiles` table in your Supabase dashboard.
 - [ ] **Add a recipe manually.** Click "Add a recipe", fill in title, servings, ingredients, and steps, save → the recipe appears in your library. Click it to open the detail page.
+- [ ] **Forget your password.** On the login page, enter your email and press "Forgot your password?" → an email arrives. Open its link in another browser and set a new password → you're in there, and anywhere else you were signed in is logged out.
 - [ ] **Import a recipe from a URL.** Click "Add a recipe", paste a link from a popular food blog (e.g. seriouseats.com or budgetbytes.com) under "Import from a website", click Import → the form is pre-filled with the parsed ingredients and steps. Review and save.
 - [ ] **Change a recipe's photo.** On a recipe's edit page, upload a tall phone photo → "Photo saved" appears; leave without pressing Save → the recipe page shows the new photo whole, top to bottom, not a strip cut from its middle.
 - [ ] **Share a recipe.** On a recipe, click Share and open the copied link signed in as someone else → it shows the recipe, and "Add to my recipes" fills in the form with it.

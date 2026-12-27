@@ -34,7 +34,7 @@ Install these once:
 
 | Tool | Why | Get it |
 |---|---|---|
-| **Node.js 20+** | Runs the app | https://nodejs.org (download the **LTS** version) |
+| **Node.js 24** | Runs the app | https://nodejs.org |
 | **A Supabase account** | Database, login, image storage (free tier) | https://supabase.com |
 | **A code editor** (optional) | Editing files | https://code.visualstudio.com |
 | **A Google account** (optional) | Only if you want "Sign in with Google" | — |
@@ -43,7 +43,7 @@ Install these once:
 Check Node is installed — open a terminal (PowerShell on Windows) and run:
 
 ```bash
-node --version    # should print v20.x or higher
+node --version    # should print v24.x
 npm --version
 ```
 
@@ -81,11 +81,9 @@ npm install
 The site's server code runs in **Tokyo** on Vercel (`hnd1`), next to a database
 in Supabase's Tokyo region (`ap-northeast-1`): every page load asks the database
 a few things in turn, and each trip across an ocean adds a noticeable wait to
-opening the app. If your project is in another region, change both places that
-say `hnd1` to the Vercel region nearest it (Vercel's docs list them, under
-Regions): `preferredRegion` in `src/app/layout.tsx` (the pages) and `regions` in
-`vercel.json` (everything else, including the login check every request passes
-first).
+opening the app. If your project is in another region, change `hnd1` under
+`regions` in `vercel.json` to the Vercel region nearest it (Vercel's docs list
+them, under Regions).
 
 Your **project ref** is the random ID in your project URL — e.g. in
 `https://abcdxyz123.supabase.co` the ref is `abcdxyz123`. You'll reuse it below.
@@ -170,7 +168,7 @@ You'll see `✓ Ready` and a local address. Open **http://localhost:3000** in yo
 3. By default Supabase requires **email confirmation**:
    - You'll see *"We've sent a link to you@example.com. Open it to confirm your account."*
    - Open your inbox, click the **Confirm your signup** link from Supabase.
-   - 📭 No email? Check spam, **or** manually confirm: Supabase → **Authentication → Users** → click your user → **Confirm**.
+   - 📭 No email? Check spam, **or** manually confirm: Supabase → **Authentication → Users** → click your user → **Confirm**. Supabase only writes to the project's own members until you've [set up email](#before-you-share-it-email).
 4. Back at **http://localhost:3000**, **Log in** with the same email + password. You're in! 🎉
 
 > **Want to skip email confirmation** (handy while testing)? Supabase → **Authentication → Sign In / Providers → Email** → turn **Confirm email** off. Turn it back on before sharing the app publicly: a room's invites go by email address, so without it anyone could sign up with someone else's and accept theirs.
@@ -237,6 +235,30 @@ Put the app on the internet so you can use it from any device.
    - (If you enabled Google, no change is needed in Google Cloud — Google only ever points at Supabase.)
 
 Every future `git push` to the `master` branch auto-deploys.
+
+### Before you share it: email
+
+Two things need an email to get through: signing up with an email address (the link that confirms it) and **Forgot your password?** (the link to set a new one). The mail service a new Supabase project comes with is only for trying things out: it writes to **the project's own members and no one else**, and to them only a couple of times an hour. Anyone else is told that email can't be sent to their address. (Signing in with Google needs no email.)
+
+So have Supabase send through a mail service of your own, under **Authentication → Emails → SMTP Settings → Enable Custom SMTP**. Two easy ways:
+
+- **Your own Gmail account**, with no domain needed. Turn on 2-Step Verification for it, make an app password at https://myaccount.google.com/apppasswords, and fill in:
+
+  | Field | Value |
+  |---|---|
+  | Sender email, and Username | your Gmail address |
+  | Sender name | `RecipeGo` |
+  | Host | `smtp.gmail.com` |
+  | Port | `465` |
+  | Password | the app password, not your own |
+
+- **A mail service** such as Resend, Brevo or Postmark, if you have a domain to send from. It gives you the same five things to fill in.
+
+Then:
+
+1. **Authentication → Rate Limits:** raise the number of emails an hour (30, once a mail service is set) if you expect more.
+2. **Authentication → URL Configuration:** the links lead to `https://<your-app>.vercel.app/auth/callback`, so that has to be among the **Redirect URLs** (step 5 above).
+3. Try it with an address that isn't a member of the Supabase project: sign up with it, then log out and press **Forgot your password?**.
 
 ### Optional: deploy database changes automatically
 
@@ -406,8 +428,11 @@ The Authorized redirect URI in Google must be **exactly** `https://<your-project
 **Google sign-in: "Access blocked / app not verified"**
 Add your email as a **Test user** on the consent screen, or **Publish** the consent screen.
 
-**Confirmation email never arrives**
-Check spam, or confirm the user manually under **Authentication → Users**. The free tier also has an hourly email limit.
+**Confirmation email never arrives, or "We can't send email to that address"**
+Supabase's own mail service only writes to the project's members, and only a couple of times an hour: [set up email](#before-you-share-it-email). Until then, confirm the person by hand under **Authentication → Users**, or have them continue with Google.
+
+**The link in an email leads to the login page, or to localhost**
+`https://<your-app>.vercel.app/auth/callback` isn't among the Redirect URLs, or the Site URL is still `http://localhost:3000`: Supabase → **Authentication → URL Configuration**.
 
 **Image upload fails**
 The message on the toast says which limit you hit:
