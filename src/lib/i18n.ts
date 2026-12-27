@@ -165,7 +165,10 @@ const EN: Record<string, string> = {
   'shop.completeFailed': 'Could not complete the shopping trip. Please try again.',
   'shop.addFailed': 'Could not add the item. Please try again.',
   'shop.clearAll': 'Clear all',
-  'shop.confirmClearAll': 'Yes, clear all {n}',
+  'shop.clearTitle': 'Clear the whole list?',
+  'shop.clearBody': 'All {n} item(s) on it will go, the ones not ticked yet too.',
+  'shop.clearRoom': 'This is the room’s list, so they’re gone for everyone in it.',
+  'shop.clearConfirm': 'Clear all',
   'shop.clearFailed': 'Could not clear the list. Please try again.',
   'shop.removeFailed': 'Could not remove the item. Please try again.',
   'shop.offline': 'No signal. Your ticks are kept on this phone and sent once you’re back online.',
@@ -371,7 +374,6 @@ const EN: Record<string, string> = {
   'common.errorRetry': 'Something went wrong. Please try again.',
   'common.saving': 'Saving…',
   'common.removing': 'Removing…',
-  'common.confirm': 'Confirm',
 
   // language switcher
   'lang.switcherLabel': 'Language',
@@ -407,6 +409,8 @@ const EN: Record<string, string> = {
   // rooms (members management)
   'rooms.memberRemoved': 'Member removed',
   'rooms.removeMember': 'Remove',
+  'rooms.removeTitle': 'Remove {name} from the room?',
+  'rooms.removeBody': 'They won’t see its recipes, plan or list any more, unless they’re invited again. The recipes they added stay in the room.',
   'rooms.membersTitle': '{room} — Members',
   'rooms.noMembers': 'No members yet.',
   'rooms.defaultMemberName': 'Member',
@@ -629,7 +633,10 @@ const ZH: Record<string, string> = {
   'shop.completeFailed': '无法完成此次购物，请重试。',
   'shop.addFailed': '无法添加物品，请重试。',
   'shop.clearAll': '全部清除',
-  'shop.confirmClearAll': '确认清除全部 {n} 项',
+  'shop.clearTitle': '清空整张清单？',
+  'shop.clearBody': '清单上的 {n} 项都会清掉，还没勾选的也一起清。',
+  'shop.clearRoom': '这是房间的清单，房间里的每个人都会看不到。',
+  'shop.clearConfirm': '全部清除',
   'shop.clearFailed': '无法清空清单，请重试。',
   'shop.removeFailed': '无法删除物品，请重试。',
   'shop.offline': '没有网络。打的勾先存在这台手机上，联网后自动同步。',
@@ -823,7 +830,6 @@ const ZH: Record<string, string> = {
   'common.errorRetry': '出错了，请重试。',
   'common.saving': '保存中…',
   'common.removing': '移除中…',
-  'common.confirm': '确认',
 
   'lang.switcherLabel': '语言',
 
@@ -852,6 +858,8 @@ const ZH: Record<string, string> = {
 
   'rooms.memberRemoved': '已移除成员',
   'rooms.removeMember': '移除',
+  'rooms.removeTitle': '把“{name}”移出房间？',
+  'rooms.removeBody': '移出后，对方就看不到房间的食谱、计划和清单了，除非再被邀请。对方加进去的食谱会留在房间里。',
   'rooms.membersTitle': '{room} — 成员',
   'rooms.noMembers': '还没有成员。',
   'rooms.defaultMemberName': '成员',

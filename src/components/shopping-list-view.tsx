@@ -2,6 +2,7 @@
 import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
 import { AppleIcon, BasketIcon } from '@/components/icons'
 import type { ShoppingListRow } from '@/lib/data/shopping'
@@ -374,7 +375,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
                 <Button type="button" variant="outline" size="xs" onClick={share} disabled={checkedCount === optimistic.length}>
                   <Share /> {t('shop.share')}
                 </Button>
-                <ClearAllButton count={optimistic.length} onConfirm={clearAll} />
+                <ClearAllButton count={optimistic.length} inRoom={!!rid} onConfirm={clearAll} />
               </div>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
@@ -415,37 +416,28 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
   )
 }
 
-// Empties the whole list, so it asks first (the same two-step as deleting a
-// recipe): unticked items go too, and on a room's list, everyone's.
-function ClearAllButton({ count, onConfirm }: { count: number; onConfirm: () => void }) {
+// "Clear all". It asks first, in a dialog of its own: unticked items go too,
+// and on a room's list, everyone's.
+function ClearAllButton({ count, inRoom, onConfirm }: { count: number; inRoom: boolean; onConfirm: () => void }) {
   const t = useT()
-  const [confirming, setConfirming] = useState(false)
-
-  if (!confirming) {
-    return (
-      <Button type="button" variant="outline" size="xs" onClick={() => setConfirming(true)}>
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <Button type="button" variant="outline" size="xs" onClick={() => setAsking(true)}>
         <Trash2 /> {t('shop.clearAll')}
       </Button>
-    )
-  }
-  return (
-    <div className="flex gap-2">
-      <Button
-        type="button"
-        variant="destructive"
-        size="xs"
-        onClick={() => {
-          setConfirming(false)
-          onConfirm()
-        }}
-      >
-        {t('shop.confirmClearAll', { n: count })}
-      </Button>
-      {/* Focus lands on the safe choice, so a second Enter backs out. */}
-      <Button type="button" variant="ghost" size="xs" autoFocus onClick={() => setConfirming(false)}>
-        {t('common.cancel')}
-      </Button>
-    </div>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('shop.clearTitle')}
+        body={<>
+          {t('shop.clearBody', { n: count })}
+          {inRoom && <> {t('shop.clearRoom')}</>}
+        </>}
+        confirm={<><Trash2 className="size-4" /> {t('shop.clearConfirm')}</>}
+        onConfirm={onConfirm}
+      />
+    </>
   )
 }
 

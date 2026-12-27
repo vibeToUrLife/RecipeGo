@@ -16,7 +16,9 @@ import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
 
-vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
+vi.mock('@/components/i18n-provider', () => ({
+  useT: () => (k: string, values?: { n?: number }) => (k === 'shop.clearBody' ? `${values?.n} to go` : k),
+}))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
@@ -160,7 +162,7 @@ describe('ShoppingListView clear all', () => {
     row({ id: 'it2', name: 'bin bags', is_food: false, category: 'Other', checked: true }),
   ]
   const clearAll = () => screen.getByRole('button', { name: 'shop.clearAll' })
-  const confirm = () => screen.getByRole('button', { name: 'shop.confirmClearAll' })
+  const confirm = () => screen.getByRole('button', { name: 'shop.clearConfirm' })
 
   it('asks first, then empties the whole list, ticked or not', async () => {
     let release!: () => void
@@ -170,6 +172,9 @@ describe('ShoppingListView clear all', () => {
     const { rerender } = render(<ShoppingListView items={twoRows} />)
 
     await userEvent.click(clearAll())
+    const dialog = screen.getByRole('dialog', { name: 'shop.clearTitle' })
+    expect(dialog).toHaveTextContent('2 to go')
+    expect(dialog).not.toHaveTextContent('shop.clearRoom')
     expect(clearShoppingListAction).not.toHaveBeenCalled()
 
     await userEvent.click(confirm())
@@ -187,6 +192,7 @@ describe('ShoppingListView clear all', () => {
   it("clears the room's list on a room page", async () => {
     render(<ShoppingListView items={[row({ room_id: 'room-1' })]} roomId="room-1" />)
     await userEvent.click(clearAll())
+    expect(screen.getByRole('dialog')).toHaveTextContent('shop.clearRoom') // it goes for everyone in it
     await userEvent.click(confirm())
     expect(clearShoppingListAction).toHaveBeenCalledWith('room-1')
   })
