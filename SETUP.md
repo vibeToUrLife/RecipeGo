@@ -168,12 +168,12 @@ You'll see `✓ Ready` and a local address. Open **http://localhost:3000** in yo
 1. Open **http://localhost:3000** → you'll land on the login page.
 2. Enter an **email** and a **password** (at least 6 characters) → click **Sign up**.
 3. By default Supabase requires **email confirmation**:
-   - You'll see *"Check your email to confirm your account, then log in."*
+   - You'll see *"We've sent a link to you@example.com. Open it to confirm your account."*
    - Open your inbox, click the **Confirm your signup** link from Supabase.
    - 📭 No email? Check spam, **or** manually confirm: Supabase → **Authentication → Users** → click your user → **Confirm**.
 4. Back at **http://localhost:3000**, **Log in** with the same email + password. You're in! 🎉
 
-> **Want to skip email confirmation** (handy while testing)? Supabase → **Authentication → Sign In / Providers → Email** → turn **Confirm email** off. Turn it back on before sharing the app publicly.
+> **Want to skip email confirmation** (handy while testing)? Supabase → **Authentication → Sign In / Providers → Email** → turn **Confirm email** off. Turn it back on before sharing the app publicly: a room's invites go by email address, so without it anyone could sign up with someone else's and accept theirs.
 
 **Try the features:** Add a recipe (＋ Add) or import one from a URL → open it and use the **＋ / –** servings stepper to scale ingredients → **🛒 Add ingredients to shopping list** → add a second recipe and watch duplicates merge by aisle → check items off as you shop.
 
@@ -303,7 +303,7 @@ Alternatively, drop and recreate the entire schema by re-running `supabase/setup
 | **Accept an invite** | The invitee opens `/rooms` and clicks **Accept** next to the pending invite. They are added as a member immediately. |
 | **Add recipes** | Any member can create, edit, and delete recipes inside the room. Switch context using the room picker at the top of the recipes page. |
 | **Shared shopping list** | Each room has its own shopping list. Add ingredients from any room recipe and all members see the same list. |
-| **Personal recipes stay private** | Recipes without a `room_id` are only visible to their creator — Rooms do not affect personal data. |
+| **Personal recipes stay private** | Recipes without a `room_id` are only visible to their creator — Rooms do not affect personal data. The one exception is a recipe you share: whoever is signed in and has its link can read it and save a copy. |
 | **Leave or remove members** | Members can leave a room themselves; only the owner can remove other members or delete the room. |
 
 > **Outsider isolation** is enforced by Row-Level Security at the database level. A user who is not a room member cannot read or write that room's recipes, ingredients, steps, shopping list items, members list, or invites — regardless of how they call the API.
@@ -374,7 +374,7 @@ src/
     recipes/               # Recipe list, detail, new, edit
     shopping-list/         # Shopping list page + actions
     api/import-recipe/     # URL import endpoint (SSRF-guarded)
-    auth/callback/         # OAuth/email-confirm code exchange
+    auth/                  # Coming back from Google or a confirmation email; signing out
     icon.svg               # Browser-tab favicon
   components/              # UI components (recipe form, cards, nav, shadcn/ui)
   lib/                     # Pure logic: units, scaling, merge, aisles, recipe parsing

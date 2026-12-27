@@ -1,13 +1,11 @@
 # RecipeGo — Technical / Security Audit
 
-> **Status, 31 Oct 2026 — every finding re-checked against the code.** Most have since been
-> fixed: the SSRF hole (C1), the response-size cap (H1), the rate limit (H2), the upload limits
-> (H3) and their tests (M1), the red lint (M4), CI (L1), the licence (L2), the boilerplate files
-> (L4), the dead admin client (L6) and the `.gitignore` gap (L8); M2 is answered in the code.
-> **Still open: M3, L3, L7 and L9.** Each finding below keeps its original analysis, now headed
-> by its current status. The table has a Status column, §1 adds a fresh toolchain run, §3's line
-> references follow the code as it is now, and §4–§6 are brought up to date. File:line citations
-> elsewhere are from the original audit, so may have drifted.
+> **Status, 27 Dec 2026.** Of the findings below, all but two are fixed or settled: M3 (Google
+> Fonts at build time) and L3 (README screenshots) are still open. Each keeps its original
+> analysis, headed by its current status; the table has a Status column. A second audit, of the
+> whole app this time, is summed up in [§7](#7-second-audit-27-dec-2026). §1 has a toolchain run
+> from 31 Oct, and §3's line references are from then too. File:line citations elsewhere are
+> from the original audit, and several of the files they name have been rewritten since.
 
 **Reviewer's framing:** read as if a technical interviewer is about to grill you on this repo.
 Every claim below is from reading the actual source and running the toolchain — not from the
@@ -23,7 +21,7 @@ README or `CLAUDE.md`. File:line citations are exact.
 
 ## TL;DR severity table
 
-| # | Severity | Finding | Where (Aug 2026) | Status (31 Oct 2026) |
+| # | Severity | Finding | Where (Aug 2026) | Status (27 Dec 2026) |
 |---|----------|---------|------------------|----------------------|
 | C1 | 🔴 Critical | SSRF: resolved IP never checked; redirects not re-validated | `url-guard.ts`, `fetch-html.ts:5`, `route.ts:72` | ✅ Fixed: resolved-IP check pinned to the socket; redirects followed by hand, each hop re-checked (`fetch-html.ts`) |
 | H1 | 🟠 High | No response-size cap on fetched HTML → OOM DoS | `fetch-html.ts:16` | ✅ Fixed: 3 MiB streamed cap; a larger `Content-Length` refused up front (`fetch-html.ts`) |
@@ -39,7 +37,7 @@ README or `CLAUDE.md`. File:line citations are exact.
 | L4 | 🟢 Low | Default `create-next-app` boilerplate SVGs left in `public/` | `public/` | ✅ Fixed: gone; `public/` holds only the home-screen icons |
 | L5 | 🟢 Low | `get_shareable_recipe` — broad `SECURITY DEFINER` read (any auth user, any recipe by UUID) | `share_recipe.sql:7` | ⏸ By design: unchanged |
 | L6 | 🟢 Low | Dead code: `createAdminClient` defined but never called | `admin.ts:4` | ✅ Fixed: `admin.ts` removed |
-| L7 | 🟢 Low | All import failure modes collapse to one generic response | `route.ts:98` | ⚠️ Open |
+| L7 | 🟢 Low | All import failure modes collapse to one generic response | `route.ts:98` | ✅ Fixed: the form says whether the site refused, has no such page, can't be reached, or sent a file |
 | L8 | 🟢 Low | `.gitignore` misses non-`.local` env files | `.gitignore` | ✅ Fixed: `.env*` ignored, `!.env.example` kept |
 | L9 | 🟢 Low | pgTAP RLS/realtime DB tests never run (no CI, needs Docker) | `supabase/tests/*` | ✅ Fixed: CI's `database` job runs `supabase test db` on a fresh database |
 
@@ -112,9 +110,10 @@ code defect. The *residual* finding is the build-time network dependency itself 
 > **Status (Oct 2026): ✅ Fixed.** `fetch-html.ts` now fetches through an undici `Agent` whose
 > `lookup` checks every address the host resolves to and pins the socket to it, so there's no
 > window between check and connect. It follows redirects itself (`redirect: 'manual'`, at most
-> 3), re-running the static guard on each `Location`, and each new hop goes through the same
-> checked `lookup`. Tested in `fetch-html-dns.test.ts` and `fetch-html.test.ts`. The analysis
-> below is the original.
+> 5), re-running the static guard on each `Location`, and each new hop goes through the same
+> checked `lookup`. Tested in `fetch-html-dns.test.ts` and `fetch-html.test.ts`. *(Dec 2026:
+> the guard now refuses every address set aside for something other than the public internet,
+> not only the private ranges; see §7.)* The analysis below is the original.
 
 **Current state**
 - The guard is **string-only**. `lib/recipe/url-guard.ts` checks the URL's *literal* hostname
@@ -352,13 +351,15 @@ locally). Get `lint` to exit 0.
 - **L6 — Dead code:** `createAdminClient` (`utils/supabase/admin.ts:4`) is never called anywhere
   in `src/` (only referenced in `docs/`). Harmless — and it means the service-role key path is
   entirely unused — but delete it or wire it up. **Effort: XS.** **Now: ✅ fixed** — `admin.ts`
-  is gone, and nothing in `src/` uses the service-role key.
+  is gone. (Since November the key has one use, in `lib/push/send.ts`: reading the phones to
+  notify, which RLS keeps from everyone but their owner.)
 - **L7 — Undifferentiated import failures.** `route.ts:98-100` collapses every failure
   (404, timeout, non-HTML, JS-rendered SPA, paywall) into the same `needsManualEntry` 200; the
   client (`import-bar.tsx:22`) shows one generic toast. Functionally *correct* (it never breaks —
   it degrades to manual entry), but users can't tell "not a recipe page" from "site blocked us."
-  Return a reason code for better UX. **Effort: S.** **Now: ⚠️ open** — `route.ts` still answers
-  every failure with the same `needsManualEntry` response.
+  Return a reason code for better UX. **Effort: S.** **Now: ✅ fixed** — a page that can't be
+  had answers `needsManualEntry` with a `problem` (`refused`, `missing`, `unreachable`,
+  `notAPage`), and the form says so in words.
 - **L8 — `.gitignore` gap.** Ignores `.env` and `.env*.local` but not `.env.production` /
   `.env.development` (non-`.local`). Tighten to `.env*` (keeping `!.env.example`). **Effort: XS.**
   **Now: ✅ fixed** — exactly that.
@@ -414,10 +415,12 @@ plan (mounted by `app/plan/layout.tsx`; your meals have no `room_id`, so it filt
 4. **Subscribe to changes** (`:29-33`, `:99-105`): for each room-scoped table, listen to `event: '*'` with
    `filter: room_id=eq.<roomId>`; plus the `rooms` row itself keyed by `id=eq.<roomId>` (a rename
    or delete of the room).
-5. **React to a change** (`:75-78`): every event just calls a **debounced (300 ms)**
-   `router.refresh()`. It does **not** patch state client-side — it re-runs the server components
-   so the page re-renders from fresh DB reads. This is the key design choice: **"notify, then
-   refetch,"** not "apply deltas."
+5. **React to a change** (`:75-78`): every event just asks for a **debounced (300 ms)** refresh
+   of the page: a server action that calls `refresh()` (`app/actions.ts`). It does **not** patch
+   state client-side — it re-runs the server components so the page re-renders from fresh DB
+   reads. This is the key design choice: **"notify, then refetch,"** not "apply deltas." *(Until
+   December this was `router.refresh()`, which loads the whole page anew when its request fails:
+   with no signal, that left the offline page in place of the plan.)*
 6. **Subscribe callback / reconnect** (`:107-111`): on `SUBSCRIBED`, a `connectedOnce` flag
    distinguishes the **first** connect (SSR data is already fresh → do nothing) from a
    **re-subscribe after a network drop** (→ `scheduleRefresh()` to catch up on anything missed
@@ -439,8 +442,8 @@ understand my trust boundary."
 
 ### 3e. Does state re-sync on reconnect, or go stale?
 **Re-syncs** — by design (3c step 6). While disconnected you miss events, but the moment the
-channel re-subscribes, `connectedOnce` forces a `router.refresh()` that re-pulls current server
-state, so you converge. The one edge to keep honest about was M2 (token expiry vs. `setAuth`),
+channel re-subscribes, `connectedOnce` forces a refresh that re-pulls current server state, so
+you converge. The one edge to keep honest about was M2 (token expiry vs. `setAuth`),
 now answered in the code: the SDK re-auths the socket on refresh.
 
 ### 3f. Tradeoffs to have ready
@@ -453,19 +456,21 @@ now answered in the code: the SDK re-auths the socket on refresh.
 ---
 
 ## 4. Anticipated grilling — quick answers to rehearse
-*Answers as the code stands on 31 Oct 2026.*
+*Answers as the code stands on 27 Dec 2026.*
 - **"Is your URL import SSRF-safe?"** → "Yes, in layers: scheme and literal-IP checks first; then
   every address the host resolves to is checked inside the socket's `lookup`, and the connection
   is pinned to it, so `127.0.0.1.nip.io` or DNS rebinding is refused at connect time. Redirects
-  are followed by hand, at most 3, each hop re-checked. And it's tested." (C1, M1)
+  are followed by hand, at most 5, each hop re-checked. And it's tested." (C1, M1)
 - **"What stops a giant response from killing your server?"** → a streamed 3 MiB cap, with a
-  larger declared `Content-Length` refused before reading (H1); plus 10 imports a minute per user
-  (H2) — per warm instance, so a shared store is the next step if that ever matters.
+  larger declared `Content-Length` refused before reading (H1); the page is read tag by tag,
+  never built into a tree, so a small page of deeply nested tags costs no more than a plain one
+  (§7); plus 10 imports a minute per user (H2) — per warm instance, so a shared store is the
+  next step if that ever matters.
 - **"Can someone upload a non-image?"** → no: the bucket only takes JPEG, PNG and WebP up to
   5 MiB, enforced by Storage itself, and the extension comes from the MIME type (H3).
-- **"Where does the service-role key live?"** → nowhere in the app: the one unused admin client is
-  gone (L6), so nothing uses it. The browser client only ever gets the anon key
-  (`utils/supabase/client.ts`).
+- **"Where does the service-role key live?"** → on the server, in one file: `lib/push/send.ts`
+  saves each phone's push subscription and reads those of the members to notify. The browser
+  client only ever gets the anon key (`utils/supabase/client.ts`).
 - **"Walk me through your realtime."** → §3.
 - **"What happens when the JWT expires on an open tab?"** → supabase-js re-auths the realtime
   socket on `TOKEN_REFRESHED`; the component sets the token once, for the first subscribe (M2).
@@ -476,7 +481,7 @@ now answered in the code: the SDK re-auths the socket on refresh.
 - **Auth boundary** via the Next 16 `proxy.ts` convention (`src/proxy.ts`) — you correctly used
   the renamed middleware API instead of legacy `middleware.ts`; it gates all non-public routes
   incl. the import API (`utils/supabase/middleware.ts:26-35`, with the `getUser()`-immediately rule honored).
-- **Service-role key containment** — no `NEXT_PUBLIC_`, and since L6 nothing in the app uses it.
+- **Service-role key containment** — no `NEXT_PUBLIC_`, and only the notifications use it.
 - **RLS everywhere**, recursion-safe via `SECURITY DEFINER` helpers with `search_path = ''`; the
   realtime security model rests on it and holds.
 - **Realtime lifecycle** — correct `removeChannel` cleanup, thoughtful reconnect catch-up.
@@ -485,18 +490,19 @@ now answered in the code: the SDK re-auths the socket on refresh.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts:78` uses the proxy-set
   host, not the client `Host`).
-- **322 passing tests** (128 at the audit) over the logic, the components and the import route;
+- **1,252 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 125 checks on a real database (who may do what, saves, realtime);
   clean separation of `lib/` helpers.
-- **Graceful import degradation** — failures fall back to manual entry rather than erroring (L7 is
-  a UX refinement, not a bug).
+- **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
+  than erroring.
 
 ---
 
 ## 6. Recommended work order
 Ordered by (risk reduction ÷ effort), interview-impact weighted.
 
-**Progress, 31 Oct 2026:** 1–5 and 7 are done. What's left: 6 (fonts), the screenshots in 8
-(L3), and L7 and L9 in 9.
+**Progress, 27 Dec 2026:** 1–5, 7 and 9 are done. What's left: 6 (fonts), and the screenshots
+in 8 (L3).
 
 1. ✅ **C1 — Fix the SSRF** (resolve-and-pin IP + manual redirect re-validation). *M.* The one
    finding that's genuinely dangerous **and** the one you'll be asked about. Do it first.
@@ -511,12 +517,37 @@ Ordered by (risk reduction ÷ effort), interview-impact weighted.
 7. ✅ **M2 — Verify realtime token refresh.** *S.* Cheap certainty on a likely interview question.
 8. ⚠️ **Polish sweep — L2/L3/L4/L8** (LICENSE, README screenshots, delete boilerplate SVGs, tighten
    `.gitignore`). *XS–S.* First-impression multipliers. *(All done but the screenshots, L3.)*
-9. ⚠️ **L5/L6/L7/L9** *(L6 and L9 done, L5 kept by design; L7 left.)* (document the share capability, drop dead admin client, per-reason import
-   feedback, wire DB tests into CI). *XS–S.* Finishing touches.
+9. ✅ **L5/L6/L7/L9** *(L5 kept by design.)* (document the share capability, drop dead admin
+   client, per-reason import feedback, wire DB tests into CI). *XS–S.* Finishing touches.
 
 ---
-*Audit performed read-only. No source files were modified; nothing was committed. This report
-(`AUDIT.md`) is the only file written.*
 
-*Status re-checked on 31 Oct 2026 against the code then on `master`; only this file changed for
-the update.*
+## 7. Second audit, 27 Dec 2026
+
+The whole app this time, not only what an interviewer would ask about. Each problem was made to
+happen on a local copy first (the production build, a real Supabase database, a phone-sized
+browser); what couldn't be made to happen isn't listed. Everything here is fixed, and has a test
+unless it only shows on a real screen.
+
+| Area | What was wrong | What it does now |
+|---|---|---|
+| **Access rules** | An owner could put anyone in their room, or hand it to them, unasked, and so send them notifications; every signed-in user could read every name and list every photo's address; an invite could be moved to another room; a visitor without an account could call the database's functions | Joining takes a yes; names show to people you share a room with; photos can't be listed; visitors get nothing (`20261227120000_access_fixes.sql`) |
+| **Saving** | A recipe was saved one request at a time: a connection lost half-way left it without ingredients, and of two people saving at once, one lost their changes. The same went for adding to the shopping list and finishing a shop | One database function each, all or nothing; whoever saves second is told (`20261227130000_atomic_saves.sql`) |
+| **Import** | A 22 KB page of nested tags could take the server down; some reserved addresses passed the guard; many real pages came out wrong (their markup, amounts, times, encodings) | Read tag by tag, with a cap on every part; only public addresses; rebuilt around how sites really write recipes (`html.ts`, `json-ld.ts`, `normalize.ts`, `parse-ingredient.ts`, `url-guard.ts`) |
+| **What's typed** | Lost when a save, an invite or an item was refused or found no signal, when an import came in over it, or when a new version went out | Stays in its box, a recipe's even over a reload; an import asks first |
+| **Signing in** | Didn't come back to the page asked for; an outage of the sign-in service signed people out; signing out did so on every device | Comes back; an outage asks to try again; signs out this browser |
+| **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word | The page stays; the kept list too; every button says when it failed |
+| **Dates** | "Today" and "this week" went by the server's clock: last week's plan until 8 on a Monday morning in Malaysia | By the clock where the person is |
+| **On a phone** | Pop-ups taller than the screen lost their buttons; long names widened pages; the Back button did nothing on a page opened by itself; "Spin again" couldn't be tapped at some angles | All reachable |
+| **Smaller** | The aisle went by any part of a name (eggplant was eggs) and never by a Chinese one; changes at the same moment notified twice; a recipe's link showed "not found" to whoever it was sent to; deleting a recipe didn't ask | Fixed |
+
+Left as they are, knowingly:
+- The photo bucket is public (H3): a photo shows to whoever has its address, which can't be
+  guessed or listed any more. A photo stays in storage after its recipe is deleted, as a copy of
+  that recipe may still show it.
+- Realtime sends the id of a deleted row, and nothing else of it, to signed-in users outside the
+  room: a limit of Supabase's `postgres_changes`.
+- White on the app's green is 3.5:1 in the light theme, under the 4.5:1 advised for small text.
+
+---
+*The first audit was read-only: it wrote this report and changed nothing else.*
