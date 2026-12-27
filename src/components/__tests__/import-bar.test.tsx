@@ -28,18 +28,33 @@ describe('ImportBar', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('fills the form and reports success on a real import', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+  it('hands over a real import', async () => {
+    const recipe = {
       name: 'Pancakes', image: null, servings: 4,
       ingredients: ['2 eggs'], instructions: ['Whisk'], sourceUrl: 'https://example.com/pancakes',
-    })))
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(recipe)))
     const onImported = vi.fn()
 
     render(<ImportBar onImported={onImported} />)
     typeUrlAndImport()
 
-    await waitFor(() => expect(onImported).toHaveBeenCalledOnce())
-    expect(toast.success).toHaveBeenCalledWith('form.importedOk')
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(recipe))
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('asks once, however often Enter is pressed meanwhile', async () => {
+    let answer!: (r: Response) => void
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve }))
+    vi.stubGlobal('fetch', fetch)
+    render(<ImportBar onImported={vi.fn()} />)
+    typeUrlAndImport()
+    const box = screen.getByPlaceholderText('https://example.com/best-pancakes')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    answer(jsonResponse({}, { status: 500 }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(fetch).toHaveBeenCalledOnce()
   })
 
   // fetch() resolves for 4xx/5xx, so an unchecked response used to be cast to a
@@ -93,7 +108,7 @@ describe('ImportBar', () => {
     expect(onImported).not.toHaveBeenCalled()
   })
 
-  it('still hands over a page it could not parse, so the form opens for manual entry', async () => {
+  it('still hands over a page it could not parse, for its link and title', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       needsManualEntry: true, name: '', image: null, servings: null,
       ingredients: [], instructions: [], sourceUrl: 'https://example.com/pancakes',
@@ -104,7 +119,6 @@ describe('ImportBar', () => {
     typeUrlAndImport()
 
     await waitFor(() => expect(onImported).toHaveBeenCalledOnce())
-    expect(toast.info).toHaveBeenCalledWith('form.importManual')
     expect(toast.error).not.toHaveBeenCalled()
   })
 })

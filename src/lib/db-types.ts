@@ -54,7 +54,9 @@ export interface RecipeFormData {
   cook_minutes: number | null
   difficulty: 'easy' | 'medium' | 'hard' | null
   source_url: string | null
-  image_path: string | null
+  // Left out when it hasn't been touched, so a photo someone else gave the
+  // recipe meanwhile stays.
+  image_path?: string | null
   room_id: string | null
   ingredients: Array<{ name: string; quantity: number | null; unit: Unit; category: Aisle; position: number }>
   steps: Array<{ step_number: number; text: string; image_path: string | null }>

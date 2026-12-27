@@ -28,6 +28,8 @@ const EXT_MIME: Record<string, string> = {
 const MAX_BYTES = 5 * 1024 * 1024 // keep equal to the bucket's file_size_limit
 
 function mimeOf(file: File): string | undefined {
+  // Not a real type, but some apps on Android give a JPEG it all the same.
+  if (file.type === 'image/jpg') return 'image/jpeg'
   if (file.type) return MIME_EXT[file.type] ? file.type : undefined
   return EXT_MIME[file.name.split('.').pop()?.toLowerCase() ?? '']
 }
@@ -40,14 +42,21 @@ const SMALL_BYTES = 1.5 * 1024 * 1024
 // A phone photo is often several MB and 4000px or more across: past the
 // bucket's limit, and slow to load for no gain. A big one is redrawn at most
 // MAX_SIDE across as a JPEG, usually a few hundred KB, turned the way the
-// camera held it. A small one, or one the browser can't decode, goes up as it
-// is, under the type we settled on: Storage matches the uploaded part's own type
-// against allowed_mime_types, and slice() only relabels the bytes.
-async function shrink(file: File, mime: string): Promise<Blob> {
+// camera held it. A small one goes up as it is, under the type we settled on:
+// Storage matches the uploaded part's own type against allowed_mime_types, and
+// slice() only relabels the bytes. Null for a file that isn't a picture, or only
+// part of one: it would take the place of a good photo and show as nothing.
+async function shrink(file: File, mime: string): Promise<Blob | null> {
   const original = file.type === mime ? file : file.slice(0, file.size, mime)
   if (typeof createImageBitmap !== 'function') return original
+  let bitmap: ImageBitmap
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    // An old browser can fail on the option, and show the picture all the same.
+    return (await shows(original)) ? original : null
+  }
+  try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
     if (scale === 1 && file.size <= SMALL_BYTES) { bitmap.close(); return original }
     const canvas = document.createElement('canvas')
@@ -64,6 +73,20 @@ async function shrink(file: File, mime: string): Promise<Blob> {
     return jpeg && jpeg.size < file.size ? jpeg : original
   } catch {
     return original
+  }
+}
+
+async function shows(photo: Blob): Promise<boolean> {
+  const url = URL.createObjectURL(photo)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return true
+  } catch {
+    return false
+  } finally {
+    URL.revokeObjectURL(url)
   }
 }
 
@@ -96,17 +119,20 @@ function reasonKey(error: { status?: number; statusCode?: string; message?: stri
 
 // onUploaded: save the new photo somewhere straight away (RecipeForm does, on a
 // recipe that exists) and say whether that worked. Without it the photo only
-// goes into the form, to be saved with it.
+// goes into the form, to be saved with it. onBusy: a photo is on its way up, or
+// no longer is, so the form can wait for it.
 export function ImageUpload({
   name = 'image_path',
   defaultPath,
   compact = false,
   onUploaded,
+  onBusy,
 }: {
   name?: string
   defaultPath?: string | null
   compact?: boolean
   onUploaded?: (path: string) => Promise<boolean>
+  onBusy?: (busy: boolean) => void
 }) {
   const t = useT()
   const [path, setPath] = useState<string>(defaultPath ?? '')
@@ -124,8 +150,10 @@ export function ImageUpload({
     const mime = mimeOf(file)
     if (!mime) { toast.error(t('img.unsupportedType')); return }
     setBusy(true)
+    onBusy?.(true)
     try {
       const photo = await shrink(file, mime)
+      if (!photo) { toast.error(t('img.unreadable')); return }
       if (photo.size > MAX_BYTES) { toast.error(t('img.tooLarge')); return }
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -148,6 +176,7 @@ export function ImageUpload({
       toast.error(t('img.uploadFailed'))
     } finally {
       setBusy(false)
+      onBusy?.(false)
     }
   }
 
@@ -167,7 +196,7 @@ export function ImageUpload({
       <input
         ref={inputRef}
         type="file"
-        accept={Object.keys(MIME_EXT).join(',')}
+        accept={[...Object.keys(MIME_EXT), 'image/jpg'].join(',')}
         className="hidden"
         onChange={onPick}
       />

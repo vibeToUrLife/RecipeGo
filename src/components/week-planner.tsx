@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AddMealDialog } from '@/components/add-meal-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
@@ -323,33 +323,17 @@ function ClearWeekButton({ count, inRoom, disabled, onConfirm }: {
       <Button type="button" variant="outline" disabled={disabled || count === 0} onClick={() => setAsking(true)}>
         <Trash2 className="size-4" /> {t('plan.clearAll')}
       </Button>
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>{t('plan.clearTitle')}</DialogTitle>
-            <DialogDescription>
-              {t('plan.clearBody', { n: count })}
-              {inRoom && <> {t('plan.clearRoom')}</>}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            {/* Focus lands on the safe choice, so Enter backs out. */}
-            <Button type="button" variant="outline" autoFocus onClick={() => setAsking(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => {
-                setAsking(false)
-                onConfirm()
-              }}
-            >
-              <Trash2 className="size-4" /> {t('plan.clearConfirm')}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('plan.clearTitle')}
+        body={<>
+          {t('plan.clearBody', { n: count })}
+          {inRoom && <> {t('plan.clearRoom')}</>}
+        </>}
+        confirm={<><Trash2 className="size-4" /> {t('plan.clearConfirm')}</>}
+        onConfirm={onConfirm}
+      />
     </>
   )
 }

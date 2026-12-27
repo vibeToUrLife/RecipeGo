@@ -16,13 +16,15 @@ function isImportedRecipe(v: unknown): v is ImportedRecipe {
   return Array.isArray(r.ingredients) && Array.isArray(r.instructions)
 }
 
+// What came back is the form's to use, and to say what came of it; what went
+// wrong on the way is said here.
 export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => void }) {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const t = useT()
 
   async function run() {
-    if (!url) return
+    if (!url.trim() || busy) return
     setBusy(true)
     try {
       const res = await fetch('/api/import-recipe', {
@@ -52,8 +54,6 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
         return
       }
 
-      if (data.needsManualEntry) toast.info(t('form.importManual'))
-      else toast.success(t('form.importedOk'))
       onImported(data)
     } catch {
       toast.error(t('form.importFailed'))

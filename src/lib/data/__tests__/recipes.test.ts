@@ -1,50 +1,35 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { argsOf, asked, fakeDb, type Query } from './fake-db'
 
 // recipes.ts imports 'server-only' (a build-time guard against client bundling);
 // it throws outside a server environment, so neutralise it here.
 vi.mock('server-only', () => ({}))
 
-// The chains these build: setRecipeImage's from('recipes').update(…).eq(…).select(…),
-// and listLibraryRecipes' from('recipes').select(…).order(…).eq/is(…).
-const holder = vi.hoisted(() => ({
-  user: { id: '11111111-2222-4333-8444-555555555555' } as { id: string } | null,
-  updated: [{ id: 'r1' }] as { id: string }[] | null,
-  error: null as unknown,
-  update: vi.fn(),
-  listed: [] as unknown[],
-  select: vi.fn(),
-}))
-vi.mock('@/utils/supabase/server', () => ({
-  createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: holder.user } }) },
-    from: () => ({
-      update: (payload: unknown) => {
-        holder.update(payload)
-        return { eq: () => ({ select: async () => ({ data: holder.updated, error: holder.error }) }) }
-      },
-      select: (columns: string) => {
-        holder.select(columns)
-        const done = async () => ({ data: holder.listed, error: null })
-        return { order: () => ({ eq: done, is: done }) }
-      },
-    }),
-  }),
-}))
-import { setRecipeImage, listLibraryRecipes } from '@/lib/data/recipes'
+const db = vi.hoisted(() => ({ client: null as unknown }))
+vi.mock('@/utils/supabase/server', () => ({ createClient: async () => db.client }))
+import { createRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import type { RecipeFormData } from '@/lib/db-types'
 
-const mine = `${'11111111-2222-4333-8444-555555555555'}/0f8a4c2e-1b3d-4e5f-8a9b-0c1d2e3f4a5b.jpg`
+const ME = '11111111-2222-4333-8444-555555555555'
+const mine = `${ME}/0f8a4c2e-1b3d-4e5f-8a9b-0c1d2e3f4a5b.jpg`
 
-beforeEach(() => {
-  holder.user = { id: '11111111-2222-4333-8444-555555555555' }
-  holder.updated = [{ id: 'r1' }]
-  holder.error = null
-  holder.update.mockClear()
-})
+let queries: Query[]
+function answering(answer: (q: Query) => { data?: unknown; error?: unknown }, user: { id: string } | null = { id: ME }) {
+  const fake = fakeDb(answer, user)
+  db.client = fake.client
+  queries = fake.queries
+}
+beforeEach(() => answering(() => ({ data: [] })))
 
 describe('setRecipeImage', () => {
-  it('saves a photo uploaded to your own folder', async () => {
+  const saved = () => queries.map((q) => argsOf(q, 'update')?.[0]).filter(Boolean)
+  beforeEach(() => answering(() => ({ data: [{ id: 'r1' }] })))
+
+  it('saves a photo uploaded to your own folder, and nothing else about the recipe', async () => {
     expect(await setRecipeImage('r1', mine)).toBe(true)
-    expect(holder.update).toHaveBeenCalledWith(expect.objectContaining({ image_path: mine }))
+    // Its updated_at least of all: the form that's open would take that for
+    // someone else having changed the recipe.
+    expect(saved()).toEqual([{ image_path: mine }])
   })
 
   it.each([
@@ -53,32 +38,105 @@ describe('setRecipeImage', () => {
     ['a file type uploads never have', '11111111-2222-4333-8444-555555555555/0f8a4c2e-1b3d-4e5f-8a9b-0c1d2e3f4a5b.svg'],
   ])('refuses a photo from %s, without touching the recipe', async (_, path) => {
     expect(await setRecipeImage('r1', path)).toBe(false)
-    expect(holder.update).not.toHaveBeenCalled()
+    expect(saved()).toEqual([])
   })
 
   it('reports nothing saved when the recipe isn’t yours to change (no row updated)', async () => {
-    holder.updated = []
+    answering(() => ({ data: [] }))
     expect(await setRecipeImage('r1', mine)).toBe(false)
   })
 
   it('refuses when signed out', async () => {
-    holder.user = null
+    answering(() => ({ data: [{ id: 'r1' }] }), null)
     expect(await setRecipeImage('r1', mine)).toBe(false)
-    expect(holder.update).not.toHaveBeenCalled()
+    expect(saved()).toEqual([])
+  })
+})
+
+describe('saving a recipe', () => {
+  const input: RecipeFormData = {
+    title: 'Soup', description: null, servings: 2, prep_minutes: null, cook_minutes: 20, difficulty: null, source_url: null, room_id: 'room-1',
+    ingredients: [{ name: 'leek', quantity: 2, unit: null, category: 'Produce', position: 0 }],
+    steps: [{ step_number: 1, text: 'Boil', image_path: null }],
+  }
+  const { ingredients, steps, ...recipe } = input
+
+  // One call to one function, so a connection that drops can't leave a recipe
+  // that has lost its ingredients.
+  it('sends it whole, in one request', async () => {
+    answering(() => ({ data: { status: 'saved', id: 'r1' } }))
+    expect(await updateRecipe('r1', input, 'then')).toEqual({ status: 'saved', id: 'r1' })
+    expect(queries).toHaveLength(1)
+    expect(queries[0].on).toBe('save_recipe')
+    expect(argsOf(queries[0], 'rpc')).toEqual([
+      { p_id: 'r1', p_recipe: recipe, p_ingredients: ingredients, p_steps: steps, p_seen: 'then' },
+    ])
+  })
+
+  it('says so when someone else saved it since, with how it is now', async () => {
+    answering(() => ({ data: { status: 'changed', id: 'r1', updated_at: 'now' } }))
+    expect(await updateRecipe('r1', input, 'then')).toEqual({ status: 'changed', updatedAt: 'now' })
+  })
+
+  it('says so when it’s no longer there', async () => {
+    answering(() => ({ data: { status: 'gone' } }))
+    expect(await updateRecipe('r1', input, 'then')).toEqual({ status: 'gone' })
+  })
+
+  it('makes a new one, answering with its id', async () => {
+    answering(() => ({ data: { status: 'saved', id: 'r9' } }))
+    expect(await createRecipe({ ...input, image_path: mine })).toBe('r9')
+    expect(argsOf(queries[0], 'rpc')).toMatchObject([{ p_id: null, p_recipe: { title: 'Soup', image_path: mine }, p_seen: null }])
+  })
+
+  it('passes an error on', async () => {
+    const taken = { code: '23505' }
+    answering(() => ({ error: taken }))
+    await expect(createRecipe(input)).rejects.toBe(taken)
   })
 })
 
 describe('listLibraryRecipes', () => {
   it('fetches each recipe with its ingredients in one request, as their names', async () => {
-    holder.listed = [
-      { id: 'r1', title: 'Roast Chicken', ingredients: [{ name: 'chicken' }, { name: 'lemon' }] },
-      { id: 'r2', title: 'Toast', ingredients: null },
-    ]
+    answering(() => ({
+      data: [
+        { id: 'r1', title: 'Roast Chicken', ingredients: [{ name: 'chicken' }, { name: 'lemon' }] },
+        { id: 'r2', title: 'Toast', ingredients: null },
+      ],
+    }))
     const recipes = await listLibraryRecipes('room-1')
-    expect(holder.select).toHaveBeenCalledWith('*, ingredients(name)')
+    expect(queries).toHaveLength(1)
+    expect(asked(queries[0], 'select', '*, ingredients(name)')).toBe(true)
+    expect(asked(queries[0], 'eq', 'room_id', 'room-1')).toBe(true)
     expect(recipes).toEqual([
       { id: 'r1', title: 'Roast Chicken', ingredient_names: ['chicken', 'lemon'] },
       { id: 'r2', title: 'Toast', ingredient_names: [] },
     ])
   })
+})
+
+describe('listRecipesWithIngredients', () => {
+  // Asked for apart, by the recipes' ids, the ingredients of 215 recipes made
+  // an address too long to send, and of any number past 1000 the rest were
+  // left out.
+  it('fetches the ingredients along with the recipes, not by their ids', async () => {
+    answering(() => ({ data: [{ id: 'r1', title: 'Toast', room_id: null, ingredients: [{ name: 'bread' }] }] }))
+    expect(await listRecipesWithIngredients()).toEqual([{ id: 'r1', title: 'Toast', room_id: null, ingredients: ['bread'] }])
+    expect(queries.map((q) => q.on)).toEqual(['recipes'])
+    expect(asked(queries[0], 'is', 'room_id', null)).toBe(true)
+  })
+})
+
+describe('a collection of more than 1000 recipes', () => {
+  // The database hands over 1000 rows at most.
+  it.each([['listRecipes', listRecipes], ['listLibraryRecipes', listLibraryRecipes], ['listRecipesWithIngredients', listRecipesWithIngredients]] as const)(
+    'is fetched to the end by %s', async (_, list) => {
+      const all = Array.from({ length: 2300 }, (_, i) => ({ id: `r${i}` }))
+      answering((q) => {
+        const [from, to] = argsOf(q, 'range') as [number, number]
+        return { data: all.slice(from, Math.min(to + 1, from + 1000)) }
+      })
+      expect((await list()).map((r) => r.id)).toEqual(all.map((r) => r.id))
+      expect(queries).toHaveLength(3)
+    })
 })

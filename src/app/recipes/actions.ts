@@ -1,21 +1,35 @@
 'use server'
-import { redirect } from 'next/navigation'
+import { redirect, RedirectType } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setRecipeImage } from '@/lib/data/recipes'
 import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
+import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { RecipeFormData } from '@/lib/db-types'
 import type { Unit } from '@/lib/types'
 
+// A box with a number in it, as one the database takes; null when it's empty.
+// The form won't send anything else, so past that it's an error of its own.
+class BadNumber extends Error {}
+function number(value: FormDataEntryValue | undefined | null, { min = 0, max, whole = true }: { min?: number; max: number; whole?: boolean }): number | null {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) throw new BadNumber()
+  return n
+}
+
+const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
+
 function parseForm(formData: FormData): RecipeFormData {
+  const text = (name: string) => ((formData.get(name) as string | null) ?? '').trim()
   const names = formData.getAll('ing_name') as string[]
-  const qtys = formData.getAll('ing_qty') as string[]
+  const qtys = formData.getAll('ing_qty')
   const units = formData.getAll('ing_unit') as string[]
   const ingredients = names
     .map((name, i) => ({
       name: name.trim(),
-      quantity: qtys[i] ? Number(qtys[i]) : null,
+      quantity: number(qtys[i], { max: MAX_QUANTITY, whole: false }),
       unit: VALID_UNITS.includes(units[i] as NonNullable<Unit>) ? (units[i] as Unit) : null,
       category: categorizeIngredient(name),
       position: i,
@@ -23,55 +37,70 @@ function parseForm(formData: FormData): RecipeFormData {
     .filter((ing) => ing.name.length > 0)
 
   // step_text and step_image are emitted once per row, so they stay index-aligned.
+  // A step can be a photo and no words.
   const stepTexts = formData.getAll('step_text') as string[]
   const stepImages = formData.getAll('step_image') as string[]
   const steps = stepTexts
     .map((t, i) => ({ text: t.trim(), image_path: stepImages[i] || null }))
-    .filter((s) => s.text.length > 0)
+    .filter((s) => s.text.length > 0 || s.image_path)
     .map((s, i) => ({ step_number: i + 1, text: s.text, image_path: s.image_path }))
 
-  const num = (v: FormDataEntryValue | null) => (v ? Number(v) : null)
+  // On a recipe that exists, a photo nobody touched here is left as it is.
+  const photo = text('image_path')
+  const untouched = formData.get('id') && photo === text('image_path_was')
   return {
-    title: (formData.get('title') as string).trim(),
-    description: (formData.get('description') as string)?.trim() || null,
-    servings: Number(formData.get('servings')) || 1,
-    prep_minutes: num(formData.get('prep_minutes')),
-    cook_minutes: num(formData.get('cook_minutes')),
-    difficulty: (formData.get('difficulty') as RecipeFormData['difficulty']) || null,
-    source_url: (formData.get('source_url') as string)?.trim() || null,
-    image_path: (formData.get('image_path') as string) || null,
-    room_id: (formData.get('room_id') as string) || null,
+    title: text('title'),
+    description: text('description') || null,
+    servings: number(formData.get('servings'), { min: 1, max: MAX_SERVINGS }) ?? 1,
+    prep_minutes: number(formData.get('prep_minutes'), { max: MAX_MINUTES }),
+    cook_minutes: number(formData.get('cook_minutes'), { max: MAX_MINUTES }),
+    difficulty: DIFFICULTIES.find((d) => d === text('difficulty')) ?? null,
+    source_url: text('source_url') || null,
+    ...(untouched ? {} : { image_path: photo || null }),
+    room_id: text('room_id') || null,
     ingredients,
     steps,
   }
 }
 
-export type SaveRecipeState = { error?: string } | null
+// What the form is told when a recipe isn't saved: why, and what to send for the
+// next press of Save to go through all the same. `seen`: someone else's changes
+// have been told of, and are to be saved over. `gone`: the recipe is no longer
+// there, so it's to be saved as a new one.
+export type SaveRecipeState = { error?: string; seen?: string; gone?: boolean } | null
 
-export async function saveRecipe(_prev: SaveRecipeState, formData: FormData): Promise<SaveRecipeState> {
-  const id = formData.get('id') as string | null
-  const data = parseForm(formData)
+export async function saveRecipe(before: SaveRecipeState, formData: FormData): Promise<SaveRecipeState> {
+  const t = await getT()
+  const id = (formData.get('id') as string | null) || null
 
-  // DB write inside try/catch so a unique-name violation becomes a friendly
-  // message. redirect()/revalidatePath() run AFTER, never inside the catch
+  // The save inside try/catch, so what can go wrong becomes a message on the
+  // form. redirect()/revalidatePath() run AFTER, never inside the catch
   // (redirect throws NEXT_REDIRECT, which the catch must not swallow).
-  let targetId = id
+  let targetId: string
   try {
+    const data = parseForm(formData)
+    if (!data.title) return { ...before, error: t('form.titleNeeded') }
     if (id) {
-      await updateRecipe(id, data)
+      const saved = await updateRecipe(id, data, (formData.get('seen') as string | null) || null)
+      if (saved.status === 'changed') return { error: t('form.changedMeanwhile'), seen: saved.updatedAt }
+      if (saved.status === 'gone') return { error: t('form.recipeGone'), gone: true }
+      targetId = saved.id
     } else {
       targetId = await createRecipe(data)
     }
   } catch (e: unknown) {
-    if ((e as { code?: string })?.code === '23505') {
-      const t = await getT()
-      return { error: t('form.duplicateName') }
-    }
-    throw e
+    if (e instanceof BadNumber) return { ...before, error: t('form.badNumber') }
+    const code = (e as { code?: string })?.code
+    if (code === '23505') return { ...before, error: t('form.duplicateName') }
+    // Not a member of the room it's for (any more).
+    if (code === '42501') return { ...before, error: t('form.notInRoom') }
+    console.error(e)
+    return { ...before, error: t('form.saveFailed') }
   }
 
   revalidatePath(id ? `/recipes/${id}` : '/')
-  redirect(`/recipes/${targetId}`)
+  // In place of the form, so Back goes to where it was opened from.
+  redirect(`/recipes/${targetId}`, RedirectType.replace)
 }
 
 // A photo uploaded on a recipe's edit page is saved to it there and then, so

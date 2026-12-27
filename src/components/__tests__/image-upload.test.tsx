@@ -112,6 +112,26 @@ describe('ImageUpload', () => {
     expect(options).toMatchObject({ contentType: 'image/jpeg' })
   })
 
+  it('takes a JPEG that says it’s “image/jpg”, as some Android apps do', async () => {
+    render(<ImageUpload />)
+    pick(file('dinner.jpg', 'image/jpg'))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('img.uploaded'))
+    expect((upload.mock.calls[0][2] as Blob).type).toBe('image/jpeg')
+  })
+
+  it('tells the form while a photo is on its way, and when it no longer is', async () => {
+    let answer!: (r: { error: null }) => void
+    upload.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const onBusy = vi.fn()
+    render(<ImageUpload onBusy={onBusy} />)
+    pick(file('dinner.jpg', 'image/jpeg'))
+    await waitFor(() => expect(upload).toHaveBeenCalled())
+    expect(onBusy.mock.calls).toEqual([[true]])
+    answer({ error: null })
+    await waitFor(() => expect(onBusy.mock.calls).toEqual([[true], [false]]))
+  })
+
   it('still refuses a nameless, typeless file', async () => {
     render(<ImageUpload />)
     pick(file('scan', ''))
@@ -211,14 +231,36 @@ describe('ImageUpload', () => {
       expect(upload.mock.calls[0][2]).toBe(photo)
     })
 
-    it('sends the original if the photo won’t decode', async () => {
+    // createImageBitmap can fail on a good photo (an old browser that doesn't
+    // know its options), so the browser is asked to simply show it as well.
+    function shows(answer: boolean) {
       vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('bad image') }))
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: vi.fn() }))
+      vi.stubGlobal('Image', class {
+        src = ''
+        decode() { return answer ? Promise.resolve() : Promise.reject(new Error('not a picture')) }
+      })
+    }
+
+    it('sends the original if it can’t be redrawn but does show', async () => {
+      shows(true)
       render(<ImageUpload />)
       const photo = file('dinner.jpg', 'image/jpeg', 100_000)
       pick(photo)
 
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('img.uploaded'))
       expect(upload.mock.calls[0][2]).toBe(photo)
+    })
+
+    // It used to go up all the same, and take the place of a good photo.
+    it('refuses a file that isn’t a picture, keeping the photo there was', async () => {
+      shows(false)
+      render(<ImageUpload defaultPath="user-1/old.jpg" />)
+      pick(file('dinner.jpg', 'image/jpeg', 0))
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('img.unreadable'))
+      expect(upload).not.toHaveBeenCalled()
+      expect(hidden().value).toBe('user-1/old.jpg')
     })
   })
 

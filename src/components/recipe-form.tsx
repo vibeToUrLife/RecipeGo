@@ -1,43 +1,180 @@
 'use client'
-import { useState, useRef, useActionState, type KeyboardEvent } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { unstable_rethrow } from 'next/navigation'
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
-import { saveRecipe, saveRecipeImageAction } from '@/app/recipes/actions'
+import { toast } from 'sonner'
+import { saveRecipe, saveRecipeImageAction, type SaveRecipeState } from '@/app/recipes/actions'
 import type { RecipeWithChildren, Room } from '@/lib/db-types'
 import type { ImportedRecipe } from '@/lib/recipe/types'
+import {
+  blankValues, forgetUnsaved, importedValues, keepUnsaved, recipeValues, typedValues, unsaved, wouldLose,
+  type RecipeFormValues,
+} from '@/lib/recipe/form-values'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ImageUpload } from '@/components/image-upload'
-import { parseIngredientLine } from '@/lib/recipe/parse-ingredient'
+import { ImportBar } from '@/components/import-bar'
 import { UNIT_GROUPS } from '@/lib/unit-options'
+import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
+import { isComposing } from '@/lib/ime'
 import { useT } from '@/components/i18n-provider'
+
+type FormState = (NonNullable<SaveRecipeState> & { times: number }) | null
+
+// The form for a new recipe, with the box to import one over it, or for
+// changing one. Filling it anew (from an import, or with what was typed before
+// the page had to be loaded again) starts its fields over with other values.
+export function RecipeForm({ recipe, rooms, defaultRoomId }: { recipe?: RecipeWithChildren; rooms: Room[]; defaultRoomId?: string | null }) {
+  const t = useT()
+  const id = recipe?.id ?? null
+  const form = useRef<HTMLFormElement>(null)
+  const fresh = () => (recipe ? recipeValues(recipe) : blankValues(defaultRoomId))
+  const [filled, setFilled] = useState(() => ({ times: 0, values: fresh(), restored: false }))
+  // An import that would take the place of something typed, till that's agreed to.
+  const [arrived, setArrived] = useState<ImportedRecipe | null>(null)
+  // What came of the last save, and which filling of the form that was: an
+  // error about a recipe since replaced by an import has nothing more to say.
+  const [state, formAction, isPending] = useActionState(save, null)
+  const error = state?.times === filled.times ? state.error : undefined
+  // Photos on their way up. Saved now, the recipe would be without them.
+  const [uploading, setUploading] = useState(0)
+  const onBusy = (busy: boolean) => setUploading((n) => n + (busy ? 1 : -1))
+
+  const fill = (values: RecipeFormValues) => setFilled((now) => ({ times: now.times + 1, values, restored: false }))
+
+  // The tab's storage can only be read once the page is up.
+  useEffect(() => {
+    const kept = unsaved(id)
+    if (kept) startTransition(() => setFilled((now) => ({ times: now.times + 1, values: kept, restored: true })))
+  }, [id])
+
+  function fillFrom(imported: ImportedRecipe) {
+    fill(importedValues(imported, typedValues(new FormData(form.current!))))
+    if (imported.needsManualEntry) toast.info(t('form.importManual'))
+    else toast.success(t('form.importedOk'))
+  }
+
+  function onImported(imported: ImportedRecipe) {
+    const typed = typedValues(new FormData(form.current!))
+    const before = filled.restored ? blankValues(null) : filled.values
+    if (!imported.needsManualEntry && wouldLose(typed, before)) setArrived(imported)
+    else fillFrom(imported)
+  }
+
+  // An answer that it couldn't be saved leaves the form as it is. No answer at
+  // all may well end in the page being loaded again (a new version of the app,
+  // signing in again), so till there is one, the text is kept.
+  async function save(before: FormState, data: FormData): Promise<FormState> {
+    const { times } = filled
+    keepUnsaved(id, typedValues(data))
+    try {
+      const answer = await saveRecipe(before, data)
+      forgetUnsaved(id)
+      return { ...answer, times }
+    } catch (e) {
+      try {
+        // On to the recipe's page: it's saved.
+        unstable_rethrow(e)
+      } catch (redirect) {
+        forgetUnsaved(id)
+        throw redirect
+      }
+      console.error(e)
+      return { ...before, error: t('form.saveFailed'), times }
+    }
+  }
+
+  return (
+    <>
+      {!recipe && (
+        <>
+          <ImportBar onImported={onImported} />
+          <div className="mb-5 flex items-center gap-3 text-xs uppercase tracking-wider text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            {t('form.orManual')}
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </>
+      )}
+      {filled.restored && (
+        <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 basis-60">{t('form.restored')}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => { forgetUnsaved(id); fill(fresh()) }}>
+            {recipe ? t('form.discardChanges') : t('form.startOver')}
+          </Button>
+        </div>
+      )}
+      <form
+        ref={form}
+        action={formAction}
+        // React empties a form once its action is done, whatever came of it. Sent
+        // from here it leaves the form alone, so a save that's refused (a name
+        // that's taken, say) doesn't take everything typed with it.
+        onSubmit={(e) => {
+          e.preventDefault()
+          const data = new FormData(e.currentTarget)
+          startTransition(() => formAction(data))
+        }}
+        className="space-y-5"
+      >
+        {recipe && !state?.gone && <input type="hidden" name="id" value={recipe.id} />}
+        <input type="hidden" name="seen" value={state?.seen ?? filled.values.seen} />
+        {/* On a recipe that exists, a new photo is saved to it the moment it's
+            uploaded, so leaving without Save keeps it. A new recipe has nothing
+            to save it to yet, and step photos follow steps that may have moved
+            since the last save, so those go with the form. An import leaves the
+            photo alone, also one that's still uploading. */}
+        <input type="hidden" name="image_path_was" value={filled.values.photoWas} />
+        <ImageUpload
+          key={filled.restored ? 'restored' : 'fresh'}
+          name="image_path"
+          defaultPath={filled.values.photo}
+          onUploaded={recipe ? async (path) => (await saveRecipeImageAction(recipe.id, path)).ok : undefined}
+          onBusy={onBusy}
+        />
+        <RecipeFields key={filled.times} values={filled.values} rooms={rooms} asksServings={Boolean(recipe || filled.values.source)} onBusy={onBusy} />
+
+        {error && (
+          <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
+        )}
+        <Button type="submit" className="w-full" disabled={isPending || uploading > 0}>
+          {uploading > 0 ? t('form.photoUploading') : isPending ? t('form.saving') : recipe && !state?.gone ? t('form.saveChanges') : t('form.create')}
+        </Button>
+      </form>
+      <ConfirmDialog
+        open={arrived !== null}
+        onOpenChange={(open) => { if (!open) setArrived(null) }}
+        title={t('form.replaceTitle')}
+        body={t('form.replaceBody', { name: arrived?.name ?? '' })}
+        cancel={t('form.replaceKeep')}
+        confirm={t('form.replaceConfirm')}
+        onConfirm={() => fillFrom(arrived!)}
+      />
+    </>
+  )
+}
 
 type Row = { id: string; name: string; qty: string; unit: string }
 type StepRow = { id: string; text: string; image: string }
 
-export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?: RecipeWithChildren; imported?: ImportedRecipe | null; rooms: Room[]; defaultRoomId?: string | null }) {
-  const [ings, setIngs] = useState<Row[]>(
-    imported?.structuredIngredients?.length
-      ? imported.structuredIngredients.map((ing, i) => ({ id: `ing-${i}`, name: ing.name, qty: ing.quantity?.toString() ?? '', unit: ing.unit ?? '' }))
-      : imported && imported.ingredients.length
-        ? imported.ingredients.map((line, i) => { const p = parseIngredientLine(line); return { id: `ing-${i}`, name: p.name, qty: p.quantity?.toString() ?? '', unit: p.unit ?? '' } })
-        : (recipe?.ingredients.map((ing, i) => ({ id: `ing-${i}`, name: ing.name, qty: ing.quantity?.toString() ?? '', unit: ing.unit ?? '' })) ?? [{ id: 'ing-0', name: '', qty: '', unit: '' }])
-  )
-  const [steps, setSteps] = useState<StepRow[]>(
-    imported && imported.instructions.length
-      ? imported.instructions.map((text, i) => ({ id: `step-${i}`, text, image: '' }))
-      : (recipe?.steps.map((s, i) => ({ id: `step-${i}`, text: s.text, image: s.image_path ?? '' })) ?? [{ id: 'step-0', text: '', image: '' }])
-  )
-  const nextIngId = useRef(
-    imported?.structuredIngredients?.length ?? (imported && imported.ingredients.length ? imported.ingredients.length : (recipe?.ingredients.length ?? 1))
-  )
-  const nextStepId = useRef(
-    imported && imported.instructions.length ? imported.instructions.length : (recipe?.steps.length ?? 1)
-  )
+// Everything but the recipe's own photo. asksServings: the number of servings is
+// asked for on a recipe that exists, and with an import, whose amounts are for
+// so many.
+function RecipeFields({ values, rooms, asksServings, onBusy }: {
+  values: RecipeFormValues
+  rooms: Room[]
+  asksServings: boolean
+  onBusy: (busy: boolean) => void
+}) {
   const t = useT()
-  const [state, formAction, isPending] = useActionState(saveRecipe, null)
+  const [ings, setIngs] = useState<Row[]>(() => values.ingredients.map((ing, i) => ({ id: `ing-${i}`, ...ing })))
+  const [steps, setSteps] = useState<StepRow[]>(() => values.steps.map((s, i) => ({ id: `step-${i}`, text: s.text, image: s.photo })))
+  const nextIngId = useRef(values.ingredients.length)
+  const nextStepId = useRef(values.steps.length)
 
   // Drag-and-drop step reordering (wrote a step in the wrong place → drag it,
   // no delete-and-retype). Native HTML5 DnD; a row only becomes draggable while
@@ -66,7 +203,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
   }
 
   function ingredientKeyDown(e: KeyboardEvent<HTMLInputElement>, index: number, fromQty: boolean) {
-    if (e.key !== 'Enter') return
+    if (e.key !== 'Enter' || isComposing(e)) return
     e.preventDefault()
     if (fromQty) { focusIngName(ings[index].id); return }
     const next = ings[index + 1]
@@ -95,37 +232,27 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
   }
 
   return (
-    <form action={formAction} className="space-y-5">
-      {recipe && <input type="hidden" name="id" value={recipe.id} />}
-      <input type="hidden" name="source_url" value={imported?.sourceUrl ?? recipe?.source_url ?? ''} />
-      {/* On a recipe that exists, a new photo is saved to it the moment it's
-          uploaded, so leaving without Save keeps it. A new recipe has nothing
-          to save it to yet, and step photos follow steps that may have moved
-          since the last save, so those go with the form. */}
-      <ImageUpload
-        name="image_path"
-        defaultPath={recipe?.image_path}
-        onUploaded={recipe ? async (path) => (await saveRecipeImageAction(recipe.id, path)).ok : undefined}
-      />
+    <>
+      <input type="hidden" name="source_url" value={values.source} />
 
       <div className="space-y-2">
         <Label htmlFor="title">{t('form.title')}</Label>
-        <Input id="title" name="title" required defaultValue={imported?.name ?? recipe?.title} />
+        <Input id="title" name="title" required defaultValue={values.title} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="description">{t('form.description')}</Label>
-        <Textarea id="description" name="description" defaultValue={imported?.description ?? recipe?.description ?? ''} />
+        <Textarea id="description" name="description" defaultValue={values.description} />
       </div>
-      <div className={`grid gap-3 ${recipe ? 'grid-cols-3' : 'grid-cols-2'}`}>
-        {recipe && (
-          <div className="space-y-2"><Label htmlFor="servings">{t('form.servings')}</Label><Input id="servings" name="servings" type="number" min={1} step={1} defaultValue={recipe.servings} /></div>
+      <div className={`grid gap-3 ${asksServings ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {asksServings && (
+          <div className="space-y-2"><Label htmlFor="servings">{t('form.servings')}</Label><Input id="servings" name="servings" type="number" min={1} max={MAX_SERVINGS} step={1} placeholder="1" defaultValue={values.servings} /></div>
         )}
-        <div className="space-y-2"><Label htmlFor="prep_minutes">{t('form.prep')}</Label><Input id="prep_minutes" name="prep_minutes" type="number" min={0} defaultValue={imported?.prepMinutes ?? recipe?.prep_minutes ?? ''} /></div>
-        <div className="space-y-2"><Label htmlFor="cook_minutes">{t('form.cook')}</Label><Input id="cook_minutes" name="cook_minutes" type="number" min={0} defaultValue={imported?.cookMinutes ?? recipe?.cook_minutes ?? ''} /></div>
+        <div className="space-y-2"><Label htmlFor="prep_minutes">{t('form.prep')}</Label><Input id="prep_minutes" name="prep_minutes" type="number" min={0} max={MAX_MINUTES} defaultValue={values.prep} /></div>
+        <div className="space-y-2"><Label htmlFor="cook_minutes">{t('form.cook')}</Label><Input id="cook_minutes" name="cook_minutes" type="number" min={0} max={MAX_MINUTES} defaultValue={values.cook} /></div>
       </div>
       <div className="space-y-2">
         <Label htmlFor="room_id">{t('form.collection')}</Label>
-        <select id="room_id" name="room_id" defaultValue={recipe?.room_id ?? defaultRoomId ?? ''}
+        <select id="room_id" name="room_id" defaultValue={values.room}
           className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
           <option value="">{t('form.collectionPersonal')}</option>
           {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -134,7 +261,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
 
       <div className="space-y-2">
         <Label htmlFor="difficulty">{t('form.difficulty')}</Label>
-        <select id="difficulty" name="difficulty" defaultValue={recipe?.difficulty ?? ''}
+        <select id="difficulty" name="difficulty" defaultValue={values.difficulty}
           className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
           <option value="">{t('form.diffNone')}</option>
           <option value="easy">{t('form.diffEasy')}</option>
@@ -151,6 +278,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
               name="ing_qty"
               type="number"
               min={0}
+              max={MAX_QUANTITY}
               step="any"
               inputMode="decimal"
               placeholder={t('form.qty')}
@@ -181,7 +309,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
               }}
               className="flex-1"
             />
-            <Button type="button" variant="ghost" size="icon" onClick={() => setIngs(ings.filter((r) => r.id !== row.id))}>✕</Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={t('form.removeIngredient')} onClick={() => setIngs(ings.filter((r) => r.id !== row.id))}>✕</Button>
           </div>
         ))}
         <Button type="button" variant="outline" size="sm" onClick={() => setIngs([...ings, { id: `ing-${nextIngId.current++}`, name: '', qty: '', unit: '' }])}>{t('form.addIngredient')}</Button>
@@ -239,20 +367,13 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: { recipe?
             <span className="pt-2 text-sm text-muted-foreground">{i + 1}.</span>
             <div className="flex-1 space-y-2">
               <Textarea name="step_text" placeholder={t('form.describeStep')} defaultValue={row.text} />
-              <ImageUpload name="step_image" defaultPath={row.image} compact />
+              <ImageUpload name="step_image" defaultPath={row.image} compact onBusy={onBusy} />
             </div>
-            <Button type="button" variant="ghost" size="icon" onClick={() => setSteps(steps.filter((r) => r.id !== row.id))}>✕</Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={t('form.removeStep')} onClick={() => setSteps(steps.filter((r) => r.id !== row.id))}>✕</Button>
           </div>
         ))}
         <Button type="button" variant="outline" size="sm" onClick={() => setSteps([...steps, { id: `step-${nextStepId.current++}`, text: '', image: '' }])}>{t('form.addStep')}</Button>
       </fieldset>
-
-      {state?.error && (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p>
-      )}
-      <Button type="submit" className="w-full" disabled={isPending}>
-        {isPending ? t('form.saving') : recipe ? t('form.saveChanges') : t('form.create')}
-      </Button>
-    </form>
+    </>
   )
 }
