@@ -119,6 +119,7 @@ describe('PlannedMeal editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'detail.more' }))
     save()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'plan.remove' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'plan.remove' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
