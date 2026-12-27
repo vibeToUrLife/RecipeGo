@@ -5,7 +5,7 @@
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(30);
+select plan(32);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password,
@@ -92,6 +92,10 @@ select is(
    where m.event <> 'changed' or not m.private or m.payload - 'id' <> '{}'),
   0::bigint, 'none of it says what has changed, or goes over a channel open to all'
 );
+
+-- The rows themselves used to go out: for the ones deleted, to every account.
+select is_empty( $$ select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' $$, 'no rows go out' );
+select is_empty( $$ select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relreplident <> 'd' $$, 'nor are their old values kept for it' );
 
 -- ============ who may listen ============
 -- As Realtime asks when someone joins a channel: what the policy lets them see

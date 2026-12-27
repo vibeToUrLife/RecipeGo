@@ -411,6 +411,8 @@ out and confirmed on a local Supabase; no setting closes it.
 - **The policy "hear of changes"** on `realtime.messages`: a room's channel is for its members, a
   plan's for whose plan it is. There's no policy for sending, so no one but the database can.
 - If telling the pages fails, the change is saved all the same.
+- The rows aren't published any more: `20261227160000_stop_publishing_rows.sql` took the tables out
+  of `supabase_realtime`, after the site had moved over, which is why it's a migration of its own.
 - `supabase/tests/live_pages.test.sql` checks all of this, in CI too.
 
 ### 3c. The client flow (`components/room-realtime.tsx`, invisible `null`-rendering subscribers)
@@ -501,7 +503,7 @@ nothing from then on, until December: now it joins again, with a new token.
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
 - **1,475 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 211 checks on a real database (who may do what, saves, limits,
+  and the service worker, and 201 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -541,6 +543,7 @@ unless it only shows on a real screen.
 | Area | What was wrong | What it does now |
 |---|---|---|
 | **Access rules** | An owner could put anyone in their room, or hand it to them, unasked, and so send them notifications; every signed-in user could read every name and list every photo's address; an invite could be moved to another room; a visitor without an account could call the database's functions | Joining takes a yes; names show to people you share a room with; photos can't be listed; visitors get nothing (`20261227120000_access_fixes.sql`) |
+| **Live sync** | Every account that asked was told of each deletion anywhere, and could find out by guessing what had been deleted; a page left in a background tab for over an hour stopped following along | Only a room's members hear that something in it has changed, and nobody hears what (§3); the page joins again |
 | **Limits** | With a request made by hand, a member could put an endless amount or a text of megabytes in a room, and nobody in it could open the page any more; every member could read the addresses of people invited; imports were counted by each server for itself | The database refuses them, whatever they come from; only the owner sees an invite; it counts the imports too (`20261227155000_small_limits.sql`) |
 | **Saving** | A recipe was saved one request at a time: a connection lost half-way left it without ingredients, and of two people saving at once, one lost their changes. The same went for adding to the shopping list and finishing a shop | One database function each, all or nothing; whoever saves second is told (`20261227130000_atomic_saves.sql`) |
 | **Import** | A 22 KB page of nested tags could take the server down; some reserved addresses passed the guard; many real pages came out wrong (their markup, amounts, times, encodings) | Read tag by tag, with a cap on every part; only public addresses; rebuilt around how sites really write recipes (`html.ts`, `json-ld.ts`, `normalize.ts`, `parse-ingredient.ts`, `url-guard.ts`) |
