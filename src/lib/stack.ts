@@ -17,23 +17,23 @@ export interface StackAddition {
 
 // Index of the existing row a newly-added item should stack onto, or -1 when it
 // has no home and should become its own row. Rows stack when they share a
-// (normalised) name and either the same unit, or convertible units where both
-// sides carry a numeric quantity (counts like "piece" never convert).
+// (normalised) name and either the same unit, which comes first, or convertible
+// units where both sides carry a numeric quantity (counts like "piece" never
+// convert).
 export function findStackTarget(rows: StackTarget[], added: StackAddition): number {
   const key = norm(added.name)
-  return rows.findIndex((r) => {
-    if (norm(r.name) !== key) return false
-    if (r.unit === added.unit) return true
-    if (added.quantity === null || r.totalQuantity === null) return false
-    return canConvert(r.unit, added.unit)
-  })
+  const same = rows.findIndex((r) => norm(r.name) === key && r.unit === added.unit)
+  if (same !== -1 || added.quantity === null) return same
+  return rows.findIndex((r) => norm(r.name) === key && r.totalQuantity !== null && canConvert(r.unit, added.unit))
 }
 
 // The total after stacking `added` onto `target`. Quantities sum when both are
-// numeric (converting into the target's unit as needed); a null on either side
-// means "unspecified" and leaves the target's total untouched.
+// numeric (converting into the target's unit as needed); a null means
+// "unspecified", so the other side's is all that's known. add_to_shopping_list
+// in the database adds up the same way.
 export function stackedTotal(target: StackTarget, added: StackAddition): number | null {
-  if (added.quantity === null || target.totalQuantity === null) return target.totalQuantity
+  if (added.quantity === null) return target.totalQuantity
+  if (target.totalQuantity === null) return added.quantity
   const add = target.unit === added.unit
     ? added.quantity
     : convert(added.quantity, added.unit, target.unit)

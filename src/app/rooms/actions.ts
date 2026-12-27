@@ -1,66 +1,88 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
+import { redirect, RedirectType } from 'next/navigation'
 import * as rooms from '@/lib/data/rooms'
 import { isValidEmail } from '@/lib/email'
+import { getT } from '@/lib/i18n-server'
+import type { Answer } from '@/lib/attempt'
 
-export async function createRoomAction(formData: FormData) {
-  const name = (formData.get('name') as string)?.trim()
-  if (!name) redirect('/rooms?error=' + encodeURIComponent('Room name is required'))
+const MAX_ROOM_NAME = 100
+
+// What's wrong with a name for a room, if anything.
+async function wrongName(name: string): Promise<string | null> {
+  const t = await getT()
+  if (!name) return t('rooms.nameNeeded')
+  return name.length > MAX_ROOM_NAME ? t('rooms.nameTooLong', { n: MAX_ROOM_NAME }) : null
+}
+
+export async function createRoomAction(typed: string): Promise<Answer> {
+  const name = typed.trim()
+  const error = await wrongName(name)
+  if (error) return { error }
   const id = await rooms.createRoom(name)
-  revalidatePath('/rooms')
+  revalidatePath('/', 'layout')
   redirect(`/rooms/${id}`)
 }
 
-export async function inviteAction(
-  roomId: string,
-  formData: FormData,
-): Promise<{ ok?: true; error?: string }> {
-  const email = (formData.get('email') as string) ?? ''
-  if (!isValidEmail(email)) return { error: 'Enter a valid email address.' }
-  try {
-    await rooms.inviteToRoom(roomId, email)
-  } catch {
-    return { error: 'Could not send the invite. Please try again.' }
-  }
-  revalidatePath(`/rooms/${roomId}/members`)
-  return { ok: true }
+export async function renameRoomAction(roomId: string, typed: string): Promise<Answer> {
+  const name = typed.trim()
+  const error = await wrongName(name)
+  if (error) return { error }
+  await rooms.renameRoom(roomId, name)
+  revalidatePath('/', 'layout')
+  return {}
 }
 
-export async function cancelInviteAction(roomId: string, inviteId: string) {
+export async function inviteAction(roomId: string, email: string): Promise<Answer> {
+  const t = await getT()
+  if (!isValidEmail(email)) return { error: t('invite.badEmail') }
+  if (await rooms.inviteToRoom(roomId, email) === 'member') return { error: t('invite.alreadyMember') }
+  revalidatePath(`/rooms/${roomId}/members`)
+  return {}
+}
+
+export async function cancelInviteAction(roomId: string, inviteId: string): Promise<Answer> {
   await rooms.cancelInvite(inviteId)
   revalidatePath(`/rooms/${roomId}/members`)
+  return {}
 }
 
-export async function acceptInviteAction(id: string) {
-  await rooms.acceptInvite(id)
-  revalidatePath('/rooms')
+export async function acceptInviteAction(id: string): Promise<Answer> {
+  try {
+    await rooms.acceptInvite(id)
+  } catch (e) {
+    // The one thing the database refuses in words of its own: an invite that
+    // has been withdrawn, or answered already.
+    if ((e as { code?: string }).code !== 'P0001') throw e
+    revalidatePath('/', 'layout')
+    return { error: (await getT())('invite.gone') }
+  }
+  revalidatePath('/', 'layout')
+  return {}
 }
 
-export async function declineInviteAction(id: string) {
+export async function declineInviteAction(id: string): Promise<Answer> {
   await rooms.declineInvite(id)
   revalidatePath('/rooms')
+  return {}
 }
 
-export async function removeMemberAction(roomId: string, userId: string) {
+export async function removeMemberAction(roomId: string, userId: string): Promise<Answer> {
   await rooms.removeMember(roomId, userId)
   revalidatePath(`/rooms/${roomId}/members`)
+  return {}
 }
 
-export async function leaveRoomAction(roomId: string) {
+// Both go to the list of rooms in place of the room's page, which Back would
+// find gone.
+export async function leaveRoomAction(roomId: string): Promise<Answer> {
   await rooms.leaveRoom(roomId)
-  revalidatePath('/rooms')
-  redirect('/rooms')
+  revalidatePath('/', 'layout')
+  redirect('/rooms', RedirectType.replace)
 }
 
-export async function renameRoomAction(roomId: string, formData: FormData) {
-  const name = (formData.get('name') as string)?.trim()
-  if (name) await rooms.renameRoom(roomId, name)
-  revalidatePath(`/rooms/${roomId}/members`)
-}
-
-export async function deleteRoomAction(roomId: string) {
+export async function deleteRoomAction(roomId: string): Promise<Answer> {
   await rooms.deleteRoom(roomId)
-  revalidatePath('/rooms')
-  redirect('/rooms')
+  revalidatePath('/', 'layout')
+  redirect('/rooms', RedirectType.replace)
 }

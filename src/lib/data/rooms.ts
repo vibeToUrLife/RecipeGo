@@ -30,6 +30,7 @@ export async function renameRoom(id: string, name: string): Promise<void> {
   if (error) throw error
 }
 
+// With everything in it: its recipes, plan, list and invites.
 export async function deleteRoom(id: string): Promise<void> {
   const s = await createClient()
   const { error } = await s.from('rooms').delete().eq('id', id)
@@ -67,13 +68,13 @@ export async function leaveRoom(roomId: string): Promise<void> {
   if (error) throw error
 }
 
-export async function inviteToRoom(roomId: string, email: string): Promise<void> {
+// Invites someone to a room by e-mail address, or invites them again: after
+// they declined, or left. 'member': they're in it already.
+export async function inviteToRoom(roomId: string, email: string): Promise<'invited' | 'member'> {
   const s = await createClient()
-  const { error } = await s.from('room_invites').upsert(
-    { room_id: roomId, email: normalizeEmail(email), status: 'pending' },
-    { onConflict: 'room_id,email' },
-  )
+  const { data, error } = await s.rpc('invite_to_room', { p_room: roomId, p_email: normalizeEmail(email) })
   if (error) throw error
+  return data as 'invited' | 'member'
 }
 
 export async function listRoomInvites(roomId: string): Promise<RoomInvite[]> {

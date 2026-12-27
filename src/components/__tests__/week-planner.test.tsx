@@ -2,13 +2,14 @@ import { render, screen, within, fireEvent, act, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
-import { clearWeekAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
+import { addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, updatePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
 import { toast } from 'sonner'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 // WeekPlanner pulls in a router, toast, a server action, and three child
 // components — none relevant to the week-nav label, so stub them out.
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+const push = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string) => k,
   useLocale: () => 'en',
@@ -18,7 +19,7 @@ vi.mock('@/app/plan/actions', () => ({
   addWeekToShoppingListAction: vi.fn(),
   clearWeekAction: vi.fn(),
   copyLastWeekAction: vi.fn(),
-  movePlanEntryAction: vi.fn(),
+  updatePlanEntryAction: vi.fn(),
   removePlanEntriesAction: vi.fn(),
   setPlanEntryEatenAction: vi.fn(),
 }))
@@ -130,8 +131,8 @@ const mealsIn = (el: HTMLElement) =>
 
 describe('WeekPlanner drag and drop', () => {
   beforeEach(() => {
-    vi.mocked(movePlanEntryAction).mockReset()
-    vi.mocked(movePlanEntryAction).mockResolvedValue({ ok: true })
+    vi.mocked(updatePlanEntryAction).mockReset()
+    vi.mocked(updatePlanEntryAction).mockResolvedValue({})
     vi.mocked(toast.error).mockClear()
   })
 
@@ -152,15 +153,15 @@ describe('WeekPlanner drag and drop', () => {
 
   it('moves a meal let go of on another slot there at once, and saves it', async () => {
     let release!: () => void
-    vi.mocked(movePlanEntryAction).mockImplementation(
-      () => new Promise((res) => { release = () => res({ ok: true }) }),
+    vi.mocked(updatePlanEntryAction).mockImplementation(
+      () => new Promise((res) => { release = () => res({}) }),
     )
     const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     act(() => carried.e1.onDragOver!('2026-07-01 lunch'))
     act(() => carried.e1.onDrop!('2026-07-01 lunch'))
     act(() => carried.e1.onDragOver!(null))
 
-    expect(movePlanEntryAction).toHaveBeenCalledWith('e1', '2026-07-01', 'lunch')
+    expect(updatePlanEntryAction).toHaveBeenCalledWith('e1', { planDate: '2026-07-01', slot: 'lunch' })
     expect(slot('Wed 1 Jul', 'plan.lunch')).not.toHaveClass('ring-2')
     // There before the server answers, after the soup that was added first…
     expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup', 'Roast Chicken'])
@@ -173,7 +174,7 @@ describe('WeekPlanner drag and drop', () => {
   })
 
   it('puts the meal back and says why when the move fails', async () => {
-    vi.mocked(movePlanEntryAction).mockResolvedValue({ error: 'Could not update your plan. Please try again.' })
+    vi.mocked(updatePlanEntryAction).mockResolvedValue({ error: 'Could not update your plan. Please try again.' })
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     act(() => carried.e1.onDrop!('2026-07-01 lunch'))
 
@@ -182,13 +183,20 @@ describe('WeekPlanner drag and drop', () => {
     expect(mealsIn(slot('Wed 1 Jul', 'plan.lunch'))).toEqual(['Soup'])
   })
 
+  it('puts the meal back and says so when there’s no signal to move it with', async () => {
+    vi.mocked(updatePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    act(() => carried.e1.onDrop!('2026-07-01 lunch'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
+    await waitFor(() => expect(mealsIn(slot('Mon 29 Jun', 'plan.dinner'))).toEqual(['Roast Chicken']))
+  })
 
   it('leaves a meal let go of on its own slot, or somewhere it can’t make out, alone', () => {
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     act(() => carried.e1.onDrop!('2026-06-29 dinner'))
     act(() => carried.e1.onDrop!('2026-07-01 brunch'))
     act(() => carried.e1.onDrop!('nonsense'))
-    expect(movePlanEntryAction).not.toHaveBeenCalled()
+    expect(updatePlanEntryAction).not.toHaveBeenCalled()
   })
 })
 
@@ -200,14 +208,14 @@ describe('WeekPlanner eaten meals', () => {
   const holdSave = () => {
     let release!: () => void
     vi.mocked(setPlanEntryEatenAction).mockImplementation(
-      () => new Promise((res) => { release = () => res({ ok: true }) }),
+      () => new Promise((res) => { release = () => res({}) }),
     )
     return () => release()
   }
 
   beforeEach(() => {
     vi.mocked(setPlanEntryEatenAction).mockReset()
-    vi.mocked(setPlanEntryEatenAction).mockResolvedValue({ ok: true })
+    vi.mocked(setPlanEntryEatenAction).mockResolvedValue({})
     vi.mocked(toast.error).mockClear()
   })
 
@@ -456,11 +464,8 @@ describe('WeekPlanner delete all', () => {
     expect(button.parentElement).toHaveClass('print:hidden')
   })
 
-  it.each([
-    ['the server says it couldn’t', () => vi.mocked(clearWeekAction).mockResolvedValue({ error: 'Could not delete the week’s meals. Please try again.' })],
-    ['there’s no reaching the server', () => vi.mocked(clearWeekAction).mockRejectedValue(new TypeError('Failed to fetch'))],
-  ])('puts the meals back and says so, in the app’s own words, when %s', async (_why, fail) => {
-    fail()
+  it('puts the meals back and says so when it failed, or there’s no reaching the server', async () => {
+    vi.mocked(clearWeekAction).mockRejectedValue(new TypeError('Failed to fetch'))
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     ask()
     fireEvent.click(yes())
@@ -498,7 +503,7 @@ describe('WeekPlanner copy last week', () => {
 
   it('copies last week into the week in view, with an Undo that takes back what came', async () => {
     vi.mocked(copyLastWeekAction).mockResolvedValue({ found: 3, ids: ['n1', 'n2'] })
-    vi.mocked(removePlanEntriesAction).mockResolvedValue({ ok: true })
+    vi.mocked(removePlanEntriesAction).mockResolvedValue({})
     render(<WeekPlanner {...week} roomId="room-1" />)
     copy()
 
@@ -519,5 +524,49 @@ describe('WeekPlanner copy last week', () => {
     copy()
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith(message))
     expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
+describe('WeekPlanner adding the week to the shopping list', () => {
+  const add = () => fireEvent.click(screen.getByRole('button', { name: 'plan.addWeekToList' }))
+  beforeEach(() => {
+    vi.mocked(addWeekToShoppingListAction).mockReset()
+    for (const say of [toast.success, toast.error, toast.info]) vi.mocked(say).mockClear()
+    push.mockClear()
+  })
+
+  it('says how many meals went, and goes to the list', async () => {
+    vi.mocked(addWeekToShoppingListAction).mockResolvedValue({ meals: 2, missing: 0 })
+    render(<WeekPlanner {...week} roomId="room-1" entries={[chicken, soup]} />)
+    add()
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/rooms/room-1/shopping-list'))
+    expect(addWeekToShoppingListAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
+    expect(toast.success).toHaveBeenCalledWith('plan.addedMeals', { description: undefined })
+  })
+
+  // A room's recipe that someone has since moved to their own used to fail the
+  // whole week for everyone else.
+  it('says that some couldn’t go, their recipes gone from the room', async () => {
+    vi.mocked(addWeekToShoppingListAction).mockResolvedValue({ meals: 1, missing: 1 })
+    render(<WeekPlanner {...week} roomId="room-1" entries={[chicken, soup]} />)
+    add()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('plan.addedMeals', { description: 'plan.mealsLeftOut' }))
+  })
+
+  it('stays where it is when none could', async () => {
+    vi.mocked(addWeekToShoppingListAction).mockResolvedValue({ meals: 0, missing: 2 })
+    render(<WeekPlanner {...week} roomId="room-1" entries={[chicken, soup]} />)
+    add()
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('plan.mealsLeftOut'))
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('says so with no signal, rather than breaking the page', async () => {
+    vi.mocked(addWeekToShoppingListAction).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    add()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.addWeekFailed'))
+    expect(push).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'plan.addWeekToList' })).toBeEnabled()
   })
 })

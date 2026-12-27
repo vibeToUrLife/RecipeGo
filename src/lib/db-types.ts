@@ -117,5 +117,6 @@ export interface MealPlanEntry {
 
 // An entry joined with the bit the grid needs to render.
 export interface MealPlanEntryView extends MealPlanEntry {
-  recipe_title: string
+  // Null: this person can't see the recipe any more (it was moved out of the room).
+  recipe_title: string | null
 }

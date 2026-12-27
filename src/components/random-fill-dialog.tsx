@@ -1,10 +1,11 @@
 'use client'
 import { useId, useState, useTransition, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Dices } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Stepper } from '@/components/stepper'
+import { attempt } from '@/lib/attempt'
 import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
 import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_PER_MEAL, type FillPick } from '@/lib/plan/random-fill'
@@ -82,7 +83,6 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
 }) {
   const t = useT()
   const locale = useLocale()
-  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [perMeal, setPerMeal] = useState(1)
   const [slots, setSlots] = useState<MealSlot[]>([...MEAL_SLOTS])
@@ -148,29 +148,24 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
 
   function fill() {
     start(async () => {
-      try {
-        const res = await randomFillAction(weekStartISO, roomId, { perMeal, slots, days, avoid })
-        if (res.error) { toast.error(t('plan.randomFailed')); return }
-        const ids = res.ids ?? []
-        if (ids.length === 0) {
-          toast.info(t(res.recipes === 0 ? 'plan.randomNoRecipes' : 'plan.randomNothing'))
-          return
-        }
-        setOpen(false)
-        toast.success(t('plan.randomAdded', { n: ids.length }), {
-          action: {
-            label: t('common.undo'),
-            onClick: () => start(async () => {
-              const undo = await removePlanEntriesAction(ids)
-              if (undo.error) toast.error(undo.error)
-              router.refresh()
-            }),
-          },
-        })
-        router.refresh()
-      } catch {
-        toast.error(t('plan.randomFailed'))
+      const res = await attempt(
+        () => randomFillAction(weekStartISO, roomId, { perMeal, slots, days, avoid }), t('plan.randomFailed'),
+      )
+      if (!res) return
+      const ids = res.ids ?? []
+      if (ids.length === 0) {
+        toast.info(t(res.recipes === 0 ? 'plan.randomNoRecipes' : 'plan.randomNothing'))
+        return
       }
+      setOpen(false)
+      toast.success(t('plan.randomAdded', { n: ids.length }), {
+        action: {
+          label: t('common.undo'),
+          onClick: () => start(async () => {
+            await attempt(() => removePlanEntriesAction(ids), t('common.errorRetry'))
+          }),
+        },
+      })
     })
   }
 
@@ -191,9 +186,7 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
                 <div className="flex items-center gap-3">
                   <span id={`${id}-per-meal`} className="text-muted-foreground">{t('plan.randomPerMeal')}</span>
                   <div role="group" aria-labelledby={`${id}-per-meal`} className="flex items-center gap-3">
-                    <Button size="icon" variant="outline" className="h-8 w-8" aria-label={t('plan.randomFewer')} disabled={perMeal <= 1} onClick={() => choosePerMeal(Math.max(1, perMeal - 1))}>–</Button>
-                    <span className="w-6 text-center text-base font-semibold" aria-live="polite">{perMeal}</span>
-                    <Button size="icon" variant="outline" className="h-8 w-8" aria-label={t('plan.randomMore')} disabled={perMeal >= most} onClick={() => choosePerMeal(Math.min(most, perMeal + 1))}>＋</Button>
+                    <Stepper value={perMeal} onChange={choosePerMeal} max={most} fewer={t('plan.randomFewer')} more={t('plan.randomMore')} />
                   </div>
                 </div>
                 {/* Why it stops short of MAX_PER_MEAL, when it does. */}

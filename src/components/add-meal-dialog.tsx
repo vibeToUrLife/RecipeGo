@@ -1,14 +1,14 @@
 'use client'
 import { useState, useTransition } from 'react'
 import Image from 'next/image'
-import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { ServingsStepper } from '@/components/servings-stepper'
 import { addPlanEntryAction } from '@/app/plan/actions'
+import { attempt } from '@/lib/attempt'
 import { NOTE_MAX } from '@/lib/plan/note'
 import { publicImageUrl } from '@/lib/image-url'
 import type { Recipe } from '@/lib/db-types'
@@ -35,7 +35,6 @@ export function AddMealDialog({
   roomId: string | null
 }) {
   const t = useT()
-  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<Recipe | null>(null)
@@ -45,6 +44,15 @@ export function AddMealDialog({
 
   const filtered = recipes.filter((r) => r.title.toLowerCase().includes(q.toLowerCase()))
   function reset() { setQ(''); setSelected(null); setServings(1); setNote('') }
+
+  function add(recipe: Recipe) {
+    start(async () => {
+      const meal = { recipeId: recipe.id, planDate, slot, servings, roomId, note: note.trim() || null }
+      if (!(await attempt(() => addPlanEntryAction(meal), t('common.errorRetry')))) return
+      setOpen(false)
+      reset()
+    })
+  }
 
   return (
     <>
@@ -86,12 +94,7 @@ export function AddMealDialog({
           ) : (
             <div className="flex flex-col gap-4">
               <p className="font-medium">{selected.title}</p>
-              <div className="flex items-center gap-3 text-sm">
-                <span className="text-muted-foreground">{t('plan.forPeople')}</span>
-                <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => setServings((v) => Math.max(1, v - 1))}>–</Button>
-                <span className="w-6 text-center font-semibold">{servings}</span>
-                <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => setServings((v) => v + 1)}>＋</Button>
-              </div>
+              <ServingsStepper value={servings} onChange={setServings} label={t('plan.forPeople')} />
               {/* Optional — most meals don't need one, so it stays out of the way
                   rather than blocking the add. */}
               <label className="flex flex-col gap-1 text-sm">
@@ -107,14 +110,7 @@ export function AddMealDialog({
               </label>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setSelected(null)}>{t('common.back')}</Button>
-                <Button
-                  disabled={pending}
-                  onClick={() => start(async () => {
-                    const res = await addPlanEntryAction({ recipeId: selected.id, planDate, slot, servings, roomId, note: note.trim() || null })
-                    if (res.error) { toast.error(res.error); return }
-                    setOpen(false); reset(); router.refresh()
-                  })}
-                >
+                <Button disabled={pending} onClick={() => add(selected)}>
                   {t('common.add')}
                 </Button>
               </div>

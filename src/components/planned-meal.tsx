@@ -1,6 +1,5 @@
 'use client'
 import { useRef, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Check, GripVertical, Pencil } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,12 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { RecipeViewDialog } from '@/components/recipe-view-dialog'
-import {
-  updatePlanServingsAction,
-  updatePlanNoteAction,
-  movePlanEntryAction,
-  removePlanEntryAction,
-} from '@/app/plan/actions'
+import { ServingsStepper } from '@/components/servings-stepper'
+import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
+import { attempt } from '@/lib/attempt'
 import { NOTE_MAX } from '@/lib/plan/note'
 import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
 import { useCarry } from '@/lib/use-carry'
@@ -33,9 +29,11 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
   onDrop?: (cell: string) => void
 }) {
   const t = useT()
-  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [viewOpen, setViewOpen] = useState(false)
+  // As it was when the edit dialog was opened: someone else may change it while
+  // it's open, and only what's changed here is to be saved.
+  const [was, setWas] = useState(entry)
   const [servings, setServings] = useState(entry.servings)
   const [date, setDate] = useState(entry.plan_date)
   const [slot, setSlot] = useState<MealSlot>(entry.meal_slot)
@@ -63,11 +61,16 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
   // strength, so it's plain the tick is on and can come off again.
   const eaten = !!entry.eaten_at
 
+  // Its recipe may have been moved out of the room since it was planned: it
+  // says so, and all there is to do is to take it off.
+  const title = entry.recipe_title ?? t('plan.recipeMissing')
+
   const slotLabel: Record<MealSlot, string> = {
     breakfast: t('plan.breakfast'), lunch: t('plan.lunch'), dinner: t('plan.dinner'),
   }
 
   function openDialog() {
+    setWas(entry)
     setServings(entry.servings)
     setDate(entry.plan_date)
     setSlot(entry.meal_slot)
@@ -75,10 +78,32 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
     setOpen(true)
   }
 
-  const moved = date !== entry.plan_date || slot !== entry.meal_slot
-  // Compare against the same shape the action stores, so re-saving an unchanged
-  // note (or whitespace either side of it) doesn't hit the server.
-  const noteChanged = (note.trim() || null) !== (entry.note ?? null)
+  // Only what was changed is saved, all of it at once. The note is compared the
+  // way it's stored, so whitespace either side of it is no change.
+  function save() {
+    const moved = date !== was.plan_date || slot !== was.meal_slot
+    const newNote = note.trim() || null
+    const change = {
+      ...(moved && { planDate: date, slot }),
+      ...(servings !== was.servings && { servings }),
+      ...(newNote !== was.note && { note: newNote }),
+    }
+    if (Object.keys(change).length === 0) {
+      setOpen(false)
+      return
+    }
+    start(async () => {
+      if (!(await attempt(() => updatePlanEntryAction(entry.id, change), t('common.errorRetry')))) return
+      if (moved) toast.success(t('plan.moved'))
+      setOpen(false)
+    })
+  }
+
+  function remove() {
+    start(async () => {
+      if (await attempt(() => removePlanEntryAction(entry.id), t('common.errorRetry'))) setOpen(false)
+    })
+  }
 
   return (
     <>
@@ -107,11 +132,12 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
         <button
           type="button"
           onClick={() => setViewOpen(true)}
-          className={cn('flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1 text-left hover:bg-muted', eaten && 'opacity-30')}
-          aria-label={t('plan.viewRecipe')}
+          disabled={entry.recipe_title === null}
+          className={cn('flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1 text-left enabled:hover:bg-muted', eaten && 'opacity-30')}
+          title={t('plan.viewRecipe')}
         >
           <span className="flex w-full items-center justify-between gap-1">
-            <span className="truncate">{entry.recipe_title}</span>
+            <span className={cn('truncate', entry.recipe_title === null && 'text-muted-foreground italic')}>{title}</span>
             <span className="shrink-0 text-muted-foreground">× {entry.servings}</span>
           </span>
           {/* Shown on the grid itself — a note you have to open a dialog to read
@@ -144,20 +170,15 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
       {viewOpen && (
         <RecipeViewDialog
           recipeId={entry.recipe_id}
-          title={entry.recipe_title}
+          title={title}
           plannedServings={entry.servings}
           onClose={() => setViewOpen(false)}
         />
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{entry.recipe_title}</DialogTitle></DialogHeader>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-muted-foreground">{t('plan.forPeople')}</span>
-            <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => setServings((v) => Math.max(1, v - 1))}>–</Button>
-            <span className="w-6 text-center font-semibold">{servings}</span>
-            <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => setServings((v) => v + 1)}>＋</Button>
-          </div>
+          <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+          <ServingsStepper value={servings} onChange={setServings} label={t('plan.forPeople')} />
 
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">{t('plan.note')}</span>
@@ -202,37 +223,11 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
           </div>
 
           <div className="flex justify-between gap-2">
-            <Button
-              variant="ghost"
-              className="text-destructive"
-              disabled={pending}
-              onClick={() => start(async () => {
-                const res = await removePlanEntryAction(entry.id)
-                if (res.error) { toast.error(res.error); return }
-                setOpen(false); router.refresh()
-              })}
-            >
+            <Button variant="ghost" className="text-destructive" disabled={pending} onClick={remove}>
               {t('plan.remove')}
             </Button>
-            <Button
-              disabled={pending}
-              onClick={() => start(async () => {
-                if (moved) {
-                  const mv = await movePlanEntryAction(entry.id, date, slot)
-                  if (mv.error) { toast.error(mv.error); return }
-                }
-                if (servings !== entry.servings) {
-                  const res = await updatePlanServingsAction(entry.id, servings)
-                  if (res.error) { toast.error(res.error); return }
-                }
-                if (noteChanged) {
-                  const res = await updatePlanNoteAction(entry.id, note.trim() || null)
-                  if (res.error) { toast.error(res.error); return }
-                }
-                if (moved) toast.success(t('plan.moved'))
-                setOpen(false); router.refresh()
-              })}
-            >
+            {/* A date field can be cleared, which is no day to move it to. */}
+            <Button disabled={pending || !date} onClick={save}>
               {t('common.save')}
             </Button>
           </div>

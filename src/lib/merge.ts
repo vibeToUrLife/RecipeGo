@@ -45,8 +45,10 @@ export function mergeIngredients(items: SourceItem[]): ShoppingItem[] {
     bucket.recipeIds.add(item.recipeId)
     if (!bucket.category && item.category) bucket.category = item.category
 
-    if (item.quantity === null || bucket.total === null) {
-      // can't sum; keep total as-is (null stays null)
+    // An amount next to one that isn't said is all that's known of it.
+    if (item.quantity === null) continue
+    if (bucket.total === null) {
+      bucket.total = item.quantity // in the same unit: only amounts are converted
       continue
     }
     const add = bucket.unit === item.unit

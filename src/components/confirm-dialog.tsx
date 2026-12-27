@@ -1,8 +1,9 @@
 'use client'
-import type { ReactNode } from 'react'
+import { useState, useTransition, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useT } from '@/components/i18n-provider'
+import { attempt, type Answer } from '@/lib/attempt'
 
 // Asks before something that can't be undone, in a pop-up of its own rather
 // than by turning the button into another one under the same finger.
@@ -41,5 +42,37 @@ export function ConfirmDialog({ open, onOpenChange, title, body, confirm, cancel
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// A button for something that can't be undone: it asks first (as above), then
+// runs the action, saying so (`failed`, or in the action's own words) if that
+// doesn't work out.
+export function ConfirmButton({ title, body, confirm, action, failed, busy, children, ...button }: {
+  title: string
+  body: ReactNode
+  confirm: ReactNode
+  action: () => Promise<Answer>
+  failed: string
+  // The button's words while the action runs.
+  busy: string
+  children: ReactNode
+} & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'className'>) {
+  const [asking, setAsking] = useState(false)
+  const [pending, start] = useTransition()
+  return (
+    <>
+      <Button type="button" {...button} disabled={pending} onClick={() => setAsking(true)}>
+        {pending ? busy : children}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={title}
+        body={body}
+        confirm={confirm}
+        onConfirm={() => start(async () => { await attempt(action, failed) })}
+      />
+    </>
   )
 }

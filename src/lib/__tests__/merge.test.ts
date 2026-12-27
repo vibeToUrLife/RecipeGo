@@ -48,6 +48,12 @@ describe('mergeIngredients', () => {
     expect(out[0].mergedCount).toBe(2)
   })
 
+  it.each([[[null, 6]], [[6, null]]])('takes the one quantity that’s given, whichever comes first (%j)', (quantities) => {
+    const out = mergeIngredients(quantities.map((quantity, i) => ({ name: 'eggs', quantity, unit: null, recipeId: `r${i}` })))
+    expect(out).toHaveLength(1)
+    expect(out[0].totalQuantity).toBe(6)
+  })
+
   it('splits a null-unit item from a quantified-unit item of the same name', () => {
     const out = mergeIngredients([
       { name: 'salt', quantity: null, unit: null, recipeId: 'r1' },

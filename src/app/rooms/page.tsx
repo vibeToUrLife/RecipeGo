@@ -2,20 +2,13 @@ import Link from 'next/link'
 import { AppNav } from '@/components/app-nav'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { InviteActions } from '@/components/invite-actions'
+import { RoomNameForm } from '@/components/room-name-form'
 import { NotificationSettings } from '@/components/notification-settings'
 import { listMyRooms, listMyPendingInvites } from '@/lib/data/rooms'
-import { createRoomAction } from './actions'
 import { getT } from '@/lib/i18n-server'
 
-export default async function RoomsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string; message?: string }>
-}) {
-  const sp = await searchParams
+export default async function RoomsPage() {
   const [rooms, invites, t] = await Promise.all([listMyRooms(), listMyPendingInvites(), getT()])
 
   return (
@@ -24,26 +17,13 @@ export default async function RoomsPage({
       <main className="mx-auto max-w-2xl px-4 py-6">
         <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.title')}</h1>
 
-        {sp.error && (
-          <p className="mb-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{sp.error}</p>
-        )}
-        {sp.message && (
-          <p className="mb-4 rounded-md bg-secondary/15 px-3 py-2 text-sm text-secondary-foreground">{sp.message}</p>
-        )}
-
         {/* Create a room */}
         <Card className="mb-8">
           <CardHeader>
             <CardTitle className="font-serif text-lg text-primary">{t('rooms.create')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <form action={createRoomAction} className="flex gap-2">
-              <div className="flex-1 space-y-1">
-                <Label htmlFor="room-name" className="sr-only">{t('rooms.roomName')}</Label>
-                <Input id="room-name" name="name" placeholder={t('rooms.namePlaceholder')} required />
-              </div>
-              <Button type="submit">{t('rooms.createBtn')}</Button>
-            </form>
+            <RoomNameForm />
           </CardContent>
         </Card>
 
@@ -58,8 +38,8 @@ export default async function RoomsPage({
             <div className="space-y-2">
               {rooms.map((r) => (
                 <Card key={r.id}>
-                  <CardContent className="flex items-center justify-between py-3">
-                    <span className="font-medium">{r.name}</span>
+                  <CardContent className="flex items-center justify-between gap-2 py-3">
+                    <span className="min-w-0 font-medium">{r.name}</span>
                     <Button asChild size="sm" variant="secondary">
                       <Link href={`/rooms/${r.id}`}>{t('rooms.open')}</Link>
                     </Button>
@@ -79,8 +59,8 @@ export default async function RoomsPage({
             <div className="space-y-2">
               {invites.map((i) => (
                 <Card key={i.id}>
-                  <CardContent className="flex items-center justify-between py-3">
-                    <span className="font-medium">{i.room_name}</span>
+                  <CardContent className="flex items-center justify-between gap-2 py-3">
+                    <span className="min-w-0 font-medium">{i.room_name}</span>
                     <InviteActions inviteId={i.id} />
                   </CardContent>
                 </Card>

@@ -1,6 +1,6 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
-import { addRecipeToList } from '@/lib/data/shopping'
+import { addToList, additionsFor, type MealToShopFor } from '@/lib/data/shopping'
 import { listRecipes } from '@/lib/data/recipes'
 import { weekDays, fromISODate, toISODate, addWeeks, type MealSlot } from '@/lib/plan/week'
 import { planRandomFill, type FillOptions } from '@/lib/plan/random-fill'
@@ -24,7 +24,7 @@ export async function getWeekPlan(
   type Row = Omit<MealPlanEntryView, 'recipe_title'> & { recipes: { title: string } | null }
   return ((data ?? []) as Row[]).map(({ recipes, ...rest }) => ({
     ...rest,
-    recipe_title: recipes?.title ?? '',
+    recipe_title: recipes?.title ?? null,
   }))
 }
 
@@ -48,42 +48,30 @@ export async function addPlanEntry(input: {
   if (error) throw error
 }
 
-export async function updatePlanServings(id: string, servings: number): Promise<void> {
-  const supabase = await createClient()
-  const { error } = await supabase.from('meal_plan_entries').update({ servings }).eq('id', id)
-  if (error) throw error
-}
-
-// Set (or clear, with null) the note on a planned meal.
-export async function updatePlanNote(id: string, note: string | null): Promise<void> {
-  const supabase = await createClient()
-  const { error } = await supabase.from('meal_plan_entries').update({ note }).eq('id', id)
-  if (error) throw error
-}
-
-// Move an entry to a different day and/or meal slot.
-export async function movePlanEntry(
+// Changes a planned meal: where it is, for how many, its note, all at once, and
+// only what's given. False if it isn't on the plan any more: someone else may
+// have taken it off meanwhile.
+export async function updatePlanEntry(
   id: string,
-  planDate: string,
-  slot: MealSlot,
-): Promise<void> {
-  const supabase = await createClient()
-  const { error } = await supabase
-    .from('meal_plan_entries')
-    .update({ plan_date: planDate, meal_slot: slot })
-    .eq('id', id)
-  if (error) throw error
+  change: { planDate?: string; slot?: MealSlot; servings?: number; note?: string | null },
+): Promise<boolean> {
+  return changeEntry(id, {
+    plan_date: change.planDate, meal_slot: change.slot, servings: change.servings, note: change.note,
+  })
 }
 
 // Tick a planned meal as eaten (stamped with when), or untick it. It stays on
-// the plan either way.
-export async function setPlanEntryEaten(id: string, eaten: boolean): Promise<void> {
+// the plan either way. False if it isn't there any more.
+export async function setPlanEntryEaten(id: string, eaten: boolean): Promise<boolean> {
+  return changeEntry(id, { eaten_at: eaten ? new Date().toISOString() : null })
+}
+
+// What's undefined isn't sent, and stays as it is.
+async function changeEntry(id: string, change: Record<string, unknown>): Promise<boolean> {
   const supabase = await createClient()
-  const { error } = await supabase
-    .from('meal_plan_entries')
-    .update({ eaten_at: eaten ? new Date().toISOString() : null })
-    .eq('id', id)
+  const { data, error } = await supabase.from('meal_plan_entries').update(change).eq('id', id).select('id')
   if (error) throw error
+  return (data ?? []).length > 0
 }
 
 // Which room a planned meal is in, and what and when it is, for telling the
@@ -119,10 +107,13 @@ export async function removePlanEntry(id: string): Promise<void> {
 }
 
 export async function removePlanEntries(ids: string[]): Promise<void> {
-  if (ids.length === 0) return
   const supabase = await createClient()
-  const { error } = await supabase.from('meal_plan_entries').delete().in('id', ids)
-  if (error) throw error
+  // A hundred at a time: the ids go in the request's address, which only holds
+  // so much.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error } = await supabase.from('meal_plan_entries').delete().in('id', ids.slice(i, i + 100))
+    if (error) throw error
+  }
 }
 
 // Takes every meal off the week: your own plan's, or the room's (everyone's).
@@ -139,17 +130,19 @@ export async function clearWeek(weekStartISO: string, roomId: string | null = nu
 // The week before onto the same days and meals of this one, as new meals with
 // the same servings and notes, none of them eaten yet. One this week already
 // has (the same recipe on the same day and meal) is left out, so copying twice
-// adds nothing. `found` is how many meals the week before had; `ids` are the
-// new ones, for an Undo.
+// adds nothing; so is one whose recipe this person can't see any more, which
+// can't be planned. `found` is how many meals the week before had to copy;
+// `ids` are the new ones, for an Undo.
 export async function copyPreviousWeek(
   weekStartISO: string,
   roomId: string | null = null,
 ): Promise<{ found: number; ids: string[] }> {
   const weekStart = fromISODate(weekStartISO)
-  const [before, current] = await Promise.all([
+  const [lastWeek, current] = await Promise.all([
     getWeekPlan(toISODate(addWeeks(weekStart, -1)), roomId),
     getWeekPlan(weekStartISO, roomId),
   ])
+  const before = lastWeek.filter((e) => e.recipe_title !== null)
   const key = (date: string, slot: string, recipeId: string) => `${date} ${slot} ${recipeId}`
   const have = new Set(current.map((e) => key(e.plan_date, e.meal_slot, e.recipe_id)))
   const rows = before
@@ -197,19 +190,27 @@ export async function fillWeekAtRandom(
   return { ids: (data ?? []).map((r: { id: string }) => r.id), recipes: recipes.length }
 }
 
-// Push every planned meal in the week that hasn't been eaten yet into the
-// shopping list. addRecipeToList derives the scope (personal vs room) from each
-// recipe's own room_id and re-merges the unchecked food rows, so we call it
-// sequentially per entry.
+// Puts what every meal of the week takes on the plan's shopping list, all in one
+// go: a week that can't be added leaves the list as it was. Not for a meal
+// ticked as eaten, which has nothing left to buy; nor for one whose recipe this
+// person can't see any more (it was moved to someone's own recipes), which is
+// counted in `missing`.
 export async function addWeekToShoppingList(
   weekStartISO: string,
   roomId: string | null = null,
-): Promise<{ meals: number }> {
-  // A meal ticked as eaten has nothing left to buy. Rows from a database without
-  // the eaten_at column yet have no stamp, so they all count.
-  const entries = (await getWeekPlan(weekStartISO, roomId)).filter((e) => !e.eaten_at)
-  for (const e of entries) {
-    await addRecipeToList(e.recipe_id, e.servings)
-  }
-  return { meals: entries.length }
+): Promise<{ meals: number; missing: number }> {
+  const supabase = await createClient()
+  const days = weekDays(fromISODate(weekStartISO)).map(toISODate)
+  const q = supabase
+    .from('meal_plan_entries')
+    .select('servings, recipes(id, servings, ingredients(name, quantity, unit))')
+    .gte('plan_date', days[0])
+    .lte('plan_date', days[days.length - 1])
+    .is('eaten_at', null)
+  const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null))
+  if (error) throw error
+  const planned = (data ?? []) as unknown as { servings: number; recipes: MealToShopFor['recipe'] | null }[]
+  const meals = planned.flatMap(({ servings, recipes: recipe }) => (recipe ? [{ recipe, servings }] : []))
+  await addToList(roomId, additionsFor(meals))
+  return { meals: meals.length, missing: planned.length - meals.length }
 }

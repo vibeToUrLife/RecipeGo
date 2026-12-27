@@ -2,6 +2,7 @@
 import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { cancelInviteAction } from '@/app/rooms/actions'
+import { attempt } from '@/lib/attempt'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 
@@ -16,12 +17,7 @@ export function InviteCancelButton({ roomId, inviteId }: { roomId: string; invit
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          try {
-            await cancelInviteAction(roomId, inviteId)
-            toast.success(t('invite.cancelled'))
-          } catch {
-            toast.error(t('invite.cancelFailed'))
-          }
+          if (await attempt(() => cancelInviteAction(roomId, inviteId), t('invite.cancelFailed'))) toast.success(t('invite.cancelled'))
         })
       }
     >

@@ -9,6 +9,9 @@ import type { Unit } from '@/lib/types'
 import { findStackTarget, stackedTotal } from '@/lib/stack'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
 import { UNIT_GROUPS } from '@/lib/unit-options'
+import { attempt } from '@/lib/attempt'
+import { isComposing } from '@/lib/ime'
+import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
 import { forgetTick, keepForOffline, rememberTick, sendUnsentTicks, unsentTicks, useOnline, useUnsentTicks } from '@/lib/offline-list'
 import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction, refreshListAction } from '@/app/shopping-list/actions'
@@ -89,7 +92,6 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
   // online, it catches up with what others changed meanwhile. Through a server
   // action, which, unlike a router refresh, gives up quietly if the signal
   // fails again instead of reloading the page.
-  const wasOnline = useRef(true)
   const catchUp = useEffectEvent(() => {
     start(async () => {
       try {
@@ -99,14 +101,20 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       }
     })
   })
+  // How old the list is, by this phone's clock, is asked once, as it opens. The
+  // clock may be wrong: a minute fast, it makes even the answer that has just
+  // come look old, and asking again after each would never end.
+  const opened = useEffectEvent(() => {
+    const age = renderedAt === undefined ? 0 : Math.abs(Date.now() - renderedAt)
+    if (navigator.onLine && age > STALE_MS) catchUp()
+  })
+  useEffect(() => opened(), [])
+  const wasOnline = useRef(true)
   useEffect(() => {
     const backOnline = online && !wasOnline.current
     wasOnline.current = online
-    // The first run comes straight after hydration, before the phone's
-    // real online state is read, so that's checked here too.
-    const kept = renderedAt !== undefined && Date.now() - renderedAt > STALE_MS
-    if (navigator.onLine && (backOnline || kept)) catchUp()
-  }, [online, renderedAt])
+    if (backOnline) catchUp()
+  }, [online])
 
   // Add-item form state
   const [name, setName] = useState('')
@@ -129,7 +137,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       return
     }
     const q = qty.trim() === '' ? null : Number(qty)
-    if (q !== null && (!Number.isFinite(q) || q < 0 || q > 100000)) {
+    if (q !== null && (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) {
       toast.error(t('shop.badQty'))
       return
     }
@@ -152,15 +160,14 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       room_id: rid,
     }
     start(async () => {
-      try {
-        setOptimistic((prev) => stackInto(prev, optimisticRow)) // shows instantly, stacking duplicates
-        const res = await addShoppingItemAction(rid, { name: v, isFood, quantity: q, unit: u })
-        if (res?.error) toast.error(res.error)
-      } catch {
-        toast.error(t('shop.addFailed'))
-      } finally {
-        addingRef.current = false
-        setAdding(false)
+      setOptimistic((prev) => stackInto(prev, optimisticRow)) // shows instantly, stacking duplicates
+      const added = await attempt(() => addShoppingItemAction(rid, { name: v, isFood, quantity: q, unit: u }), t('shop.addFailed'))
+      addingRef.current = false
+      setAdding(false)
+      // Put back what was typed, unless the next item is being typed already.
+      if (!added) {
+        setName((now) => now || v)
+        setQty((now) => now || qty)
       }
     })
   }
@@ -172,8 +179,9 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       setOptimistic((prev) => prev.map((i) => (i.id === row.id ? { ...i, checked } : i)))
       if (navigator.onLine) {
         try {
-          await toggleItemAction(row.id, checked)
+          const { error } = await toggleItemAction(row.id, checked)
           forgetTick(row.id) // one waiting from before is out of date now
+          if (error) toast.error(error)
           return
         } catch {
           // No signal after all.
@@ -192,12 +200,8 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
         // waiting on this phone go first.
         await sendUnsentTicks(toggleItemAction)
         if (items.some((i) => i.id in unsentTicks())) throw new Error('Ticks not sent yet')
-        const res = await completeShoppingAction(rid)
-        toast.success(
-          res.saved > 0
-            ? t('shop.doneSavedFood', { n: res.saved })
-            : t('shop.doneCleared', { n: res.cleared }),
-        )
+        const { saved = 0, cleared = 0 } = await completeShoppingAction(rid)
+        toast.success(saved > 0 ? t('shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
       } catch {
         toast.error(t('shop.completeFailed'))
       }
@@ -207,34 +211,21 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
   function clearAll() {
     start(async () => {
       setOptimistic([])
-      try {
-        await clearShoppingListAction(rid)
-      } catch {
-        toast.error(t('shop.clearFailed'))
-      }
+      await attempt(() => clearShoppingListAction(rid), t('shop.clearFailed'))
     })
   }
 
   function removeRow(id: string) {
     start(async () => {
       setOptimistic((prev) => prev.filter((i) => i.id !== id))
-      try {
-        await removeItemAction(id)
-      } catch {
-        toast.error(t('shop.removeFailed'))
-      }
+      await attempt(() => removeItemAction(id), t('shop.removeFailed'))
     })
   }
 
   function setQuantity(id: string, quantity: number | null) {
     start(async () => {
       setOptimistic((prev) => prev.map((i) => (i.id === id ? { ...i, total_quantity: quantity } : i)))
-      try {
-        const res = await updateItemQuantityAction(id, quantity)
-        if (res?.error) toast.error(res.error)
-      } catch {
-        toast.error(t('shop.qtyUpdateFailed'))
-      }
+      await attempt(() => updateItemQuantityAction(id, quantity), t('shop.qtyUpdateFailed'))
     })
   }
 
@@ -245,12 +236,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       setOptimistic((prev) => prev.map((i) => (i.id === id
         ? { ...i, name, category: i.is_food ? categorizeIngredient(name) : i.category }
         : i)))
-      try {
-        const res = await updateItemNameAction(id, name)
-        if (res?.error) toast.error(res.error)
-      } catch {
-        toast.error(t('shop.nameUpdateFailed'))
-      }
+      await attempt(() => updateItemNameAction(id, name), t('shop.nameUpdateFailed'))
     })
   }
 
@@ -279,7 +265,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
   function renderRow(row: ShoppingListRow) {
     return (
       <li key={row.id} className="flex items-center gap-3 border-b py-2 text-sm">
-        <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} />
+        <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
         <NameEditor row={row} onCommit={renameRow} />
         {row.source_recipe_ids.length > 1 && (
           <span className="rounded-full bg-secondary/20 px-2 py-0.5 text-[10px] text-secondary-foreground">
@@ -287,7 +273,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
           </span>
         )}
         <QtyEditor row={row} unitLabel={row.unit ? t('unit.' + row.unit) : ''} onCommit={setQuantity} />
-        <button onClick={() => removeRow(row.id)} className="text-muted-foreground hover:text-destructive">✕</button>
+        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="text-muted-foreground hover:text-destructive">✕</button>
       </li>
     )
   }
@@ -315,7 +301,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !isComposing(e)) {
                 e.preventDefault()
                 submitAdd()
               }
@@ -332,7 +318,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
             value={qty}
             onChange={(e) => setQty(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !isComposing(e)) {
                 e.preventDefault()
                 submitAdd()
               }
@@ -535,10 +521,10 @@ function NameEditor({
       onChange={(e) => setVal(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !isComposing(e)) {
           e.preventDefault()
           e.currentTarget.blur()
-        } else if (e.key === 'Escape') {
+        } else if (e.key === 'Escape' && !isComposing(e)) {
           escaped.current = true
           e.currentTarget.blur()
         }
@@ -575,7 +561,7 @@ function QtyEditor({
   function commit() {
     const raw = val.trim()
     const q = raw === '' ? null : Number(raw)
-    if (q !== null && (!Number.isFinite(q) || q < 0 || q > 100000)) {
+    if (q !== null && (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) {
       setVal(fmtQty(row.total_quantity)) // reject invalid input, restore stored value
       toast.error(t('shop.badQty'))
       return
@@ -592,12 +578,12 @@ function QtyEditor({
   // the typed number. − stops at 1 (✕ removes an item); an unspecified quantity
   // can only go up, to 1.
   const typed = val.trim() === '' ? null : Number(val)
-  const shown = typed === null || (Number.isFinite(typed) && typed >= 0 && typed <= 100000)
+  const shown = typed === null || (Number.isFinite(typed) && typed >= 0 && typed <= MAX_QUANTITY)
     ? typed
     : row.total_quantity
 
   function step(delta: 1 | -1) {
-    const next = Math.round(Math.min(100000, Math.max(1, (shown ?? 0) + delta)) * 100) / 100
+    const next = Math.round(Math.min(MAX_QUANTITY, Math.max(1, (shown ?? 0) + delta)) * 100) / 100
     setVal(fmtQty(next))
     onCommit(row.id, next)
   }
@@ -623,10 +609,10 @@ function QtyEditor({
         onChange={(e) => setVal(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !isComposing(e)) {
             e.preventDefault()
             e.currentTarget.blur()
-          } else if (e.key === 'Escape') {
+          } else if (e.key === 'Escape' && !isComposing(e)) {
             setVal(fmtQty(row.total_quantity))
             e.currentTarget.blur()
           }
@@ -639,7 +625,7 @@ function QtyEditor({
         variant="outline"
         size="icon-sm"
         onClick={() => step(1)}
-        disabled={shown !== null && shown >= 100000}
+        disabled={shown !== null && shown >= MAX_QUANTITY}
         aria-label={t('shop.incQtyAria')}
       >
         <Plus />

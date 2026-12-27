@@ -1,37 +1,37 @@
 'use client'
-import { useRef, useTransition } from 'react'
+import { useState, useTransition, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { inviteAction } from '@/app/rooms/actions'
+import { attempt } from '@/lib/attempt'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useT } from '@/components/i18n-provider'
 
+// What was typed stays in the box if it can't be sent.
 export function InviteForm({ roomId }: { roomId: string }) {
-  const [pending, startTransition] = useTransition()
-  const formRef = useRef<HTMLFormElement>(null)
+  const [email, setEmail] = useState('')
+  const [pending, start] = useTransition()
   const t = useT()
 
-  function onSubmit(formData: FormData) {
-    startTransition(async () => {
-      const res = await inviteAction(roomId, formData)
-      if (res?.error) {
-        toast.error(res.error)
-      } else {
-        toast.success(t('invite.sent'))
-        formRef.current?.reset()
-      }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    start(async () => {
+      if (!(await attempt(() => inviteAction(roomId, email), t('invite.failed')))) return
+      toast.success(t('invite.sent'))
+      setEmail('')
     })
   }
 
   return (
-    <form ref={formRef} action={onSubmit} className="flex gap-2">
+    <form onSubmit={submit} className="flex gap-2">
       <div className="flex-1 space-y-1">
         <Label htmlFor="invite-email" className="sr-only">{t('invite.emailLabel')}</Label>
         <Input
           id="invite-email"
-          name="email"
           type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           placeholder={t('invite.emailPlaceholder')}
           required
           disabled={pending}

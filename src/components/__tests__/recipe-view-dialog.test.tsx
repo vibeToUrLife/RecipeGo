@@ -7,7 +7,7 @@ import { addToListAction } from '@/app/shopping-list/actions'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 const push = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({ getPlannedRecipeAction: vi.fn() }))
@@ -37,7 +37,7 @@ const onClose = vi.fn()
 
 beforeEach(() => {
   vi.mocked(getPlannedRecipeAction).mockResolvedValue(recipe())
-  vi.mocked(addToListAction).mockResolvedValue(undefined)
+  vi.mocked(addToListAction).mockResolvedValue({})
   push.mockClear()
   onClose.mockClear()
   vi.mocked(addToListAction).mockClear()

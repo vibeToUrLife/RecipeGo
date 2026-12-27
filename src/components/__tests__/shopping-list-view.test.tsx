@@ -10,6 +10,7 @@ import {
   toggleItemAction,
   updateItemNameAction,
   updateItemQuantityAction,
+  addShoppingItemAction,
 } from '@/app/shopping-list/actions'
 import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
@@ -19,6 +20,7 @@ vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/app/shopping-list/actions', () => ({
   toggleItemAction: vi.fn(),
   removeItemAction: vi.fn(),
@@ -45,11 +47,11 @@ const row = (over: Partial<ShoppingListRow> = {}): ShoppingListRow => ({
 
 beforeEach(() => {
   vi.mocked(updateItemNameAction).mockReset()
-  vi.mocked(updateItemNameAction).mockResolvedValue({ ok: true })
+  vi.mocked(updateItemNameAction).mockResolvedValue({})
   vi.mocked(updateItemQuantityAction).mockReset()
-  vi.mocked(updateItemQuantityAction).mockResolvedValue({ ok: true })
+  vi.mocked(updateItemQuantityAction).mockResolvedValue({})
   vi.mocked(clearShoppingListAction).mockReset()
-  vi.mocked(clearShoppingListAction).mockResolvedValue(undefined)
+  vi.mocked(clearShoppingListAction).mockResolvedValue({})
   vi.mocked(toast.error).mockClear()
 })
 
@@ -69,7 +71,7 @@ async function renameTo(from: string, to: string, key = '{Enter}') {
 function pendingRename() {
   let release!: () => void
   vi.mocked(updateItemNameAction).mockImplementation(
-    () => new Promise((res) => { release = () => res({ ok: true }) }),
+    () => new Promise((res) => { release = () => res({}) }),
   )
   return async () => { await act(async () => { release() }) }
 }
@@ -163,7 +165,7 @@ describe('ShoppingListView clear all', () => {
   it('asks first, then empties the whole list, ticked or not', async () => {
     let release!: () => void
     vi.mocked(clearShoppingListAction).mockImplementation(
-      () => new Promise((res) => { release = () => res(undefined) }),
+      () => new Promise((res) => { release = () => res({}) }),
     )
     const { rerender } = render(<ShoppingListView items={twoRows} />)
 
@@ -226,7 +228,7 @@ describe('ShoppingListView quantity − / +', () => {
   it('+ adds one, shows it at once and saves it', async () => {
     let release!: () => void
     vi.mocked(updateItemQuantityAction).mockImplementation(
-      () => new Promise((res) => { release = () => res({ ok: true }) }),
+      () => new Promise((res) => { release = () => res({}) }),
     )
     render(<ShoppingListView items={[row({ total_quantity: 2 })]} />)
 
@@ -355,7 +357,7 @@ describe('ShoppingListView with no signal', () => {
     Object.defineProperty(navigator, 'onLine', { get: () => online, configurable: true })
     for (const id of Object.keys(unsentTicks())) forgetTick(id)
     vi.mocked(toggleItemAction).mockReset()
-    vi.mocked(toggleItemAction).mockResolvedValue(undefined)
+    vi.mocked(toggleItemAction).mockResolvedValue({})
     vi.mocked(completeShoppingAction).mockReset()
     vi.mocked(completeShoppingAction).mockResolvedValue({ saved: 0, cleared: 1 })
     vi.mocked(removeItemAction).mockReset()
@@ -413,7 +415,7 @@ describe('ShoppingListView with no signal', () => {
     await waitFor(() => expect(unsentTicks()).toEqual({ it1: true }))
     const tries = vi.mocked(toggleItemAction).mock.calls.length
 
-    vi.mocked(toggleItemAction).mockResolvedValue(undefined)
+    vi.mocked(toggleItemAction).mockResolvedValue({})
     await act(async () => { vi.advanceTimersByTime(20_000) })
 
     await waitFor(() => expect(unsentTicks()).toEqual({}))
@@ -436,7 +438,7 @@ describe('ShoppingListView with no signal', () => {
     await waitFor(() => expect(toggleItemAction).toHaveBeenCalled()) // the waiting one fails again
     expect(box()).toBeChecked()
 
-    vi.mocked(toggleItemAction).mockResolvedValue(undefined)
+    vi.mocked(toggleItemAction).mockResolvedValue({})
     fireEvent.click(box()) // untick
 
     await waitFor(() => expect(toggleItemAction).toHaveBeenLastCalledWith('it1', false))
@@ -450,7 +452,7 @@ describe('ShoppingListView with no signal', () => {
     await waitFor(() => expect(toggleItemAction).toHaveBeenCalled())
     const tries = vi.mocked(toggleItemAction).mock.calls.length
 
-    vi.mocked(toggleItemAction).mockResolvedValue(undefined)
+    vi.mocked(toggleItemAction).mockResolvedValue({})
     fireEvent.click(screen.getByRole('button', { name: 'shop.done' }))
 
     await waitFor(() => expect(completeShoppingAction).toHaveBeenCalledWith(null))
@@ -475,10 +477,55 @@ describe('ShoppingListView with no signal', () => {
     vi.mocked(removeItemAction).mockRejectedValue(noSignal())
     render(<ShoppingListView items={[row()]} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '✕' }))
+    fireEvent.click(screen.getByRole('button', { name: 'shop.removeItem' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shop.removeFailed'))
     await waitFor(() => expect(nameButton('carrot')).toBeInTheDocument())
+  })
+
+  it('says so when an item was taken off the list by someone else meanwhile', async () => {
+    vi.mocked(toggleItemAction).mockResolvedValue({ error: 'It’s gone' })
+    render(<ShoppingListView items={[row()]} />)
+    fireEvent.click(box())
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('It’s gone'))
+    // There's nothing left to tick, now or later.
+    expect(unsentTicks()).toEqual({})
+  })
+
+  describe('adding an item', () => {
+    const name = () => screen.getByLabelText('shop.itemName')
+    const quantity = () => screen.getByLabelText('shop.quantityAria')
+
+    it('puts back what was typed when it can’t be sent', async () => {
+      vi.mocked(addShoppingItemAction).mockRejectedValue(noSignal())
+      render(<ShoppingListView items={[row()]} />)
+      await userEvent.type(quantity(), '3')
+      await userEvent.type(name(), 'eggs{Enter}')
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shop.addFailed'))
+      expect(name()).toHaveValue('eggs')
+      expect(quantity()).toHaveValue(3)
+    })
+
+    it('but not over the next one, if that’s being typed already', async () => {
+      let fail!: () => void
+      vi.mocked(addShoppingItemAction).mockImplementation(() => new Promise((_, rej) => { fail = () => rej(noSignal()) }))
+      render(<ShoppingListView items={[row()]} />)
+      await userEvent.type(name(), 'eggs{Enter}')
+      await userEvent.type(name(), 'mil')
+      await act(async () => fail())
+      expect(name()).toHaveValue('mil')
+    })
+
+    // Enter picks the word being spelled in Chinese; it isn't the end of the name.
+    it('isn’t sent by the Enter that finishes a Chinese word', () => {
+      vi.mocked(addShoppingItemAction).mockClear()
+      render(<ShoppingListView items={[row()]} />)
+      fireEvent.change(name(), { target: { value: 'ji dan' } })
+      fireEvent.keyDown(name(), { key: 'Enter', isComposing: true })
+      fireEvent.keyDown(name(), { key: 'Enter', keyCode: 229 }) // Safari
+      expect(addShoppingItemAction).not.toHaveBeenCalled()
+      expect(name()).toHaveValue('ji dan')
+    })
   })
 
   it('asks the service worker to keep a copy once the list has settled', async () => {
@@ -514,6 +561,18 @@ describe('ShoppingListView with no signal', () => {
     it('fetches the list afresh when the one opened is a copy kept earlier', async () => {
       render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(5)} />)
       await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+    })
+
+    // A clock a minute or more fast made every answer look old, and each was
+    // asked for again as soon as it came, for as long as the list was open.
+    it.each([['fast', -10], ['slow', 10]])('asks once, not for ever, on a phone whose clock is %s', async (_which, minutes) => {
+      const { rerender } = render(<ShoppingListView items={[row()]} renderedAt={minutesAgo(-minutes)} />)
+      await waitFor(() => expect(refreshListAction).toHaveBeenCalledTimes(1))
+      for (let i = 1; i <= 3; i++) {
+        rerender(<ShoppingListView items={[row()]} renderedAt={minutesAgo(-minutes) + i * 1000} />)
+        await act(async () => {})
+      }
+      expect(refreshListAction).toHaveBeenCalledTimes(1)
     })
 
     it('waits for a signal to do so', async () => {

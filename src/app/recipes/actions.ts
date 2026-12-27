@@ -6,6 +6,7 @@ import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
 import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
+import type { Answer } from '@/lib/attempt'
 import type { RecipeFormData } from '@/lib/db-types'
 import type { Unit } from '@/lib/types'
 
@@ -111,7 +112,7 @@ export async function saveRecipeImageAction(recipeId: string, imagePath: string)
   return { ok }
 }
 
-export async function removeRecipe(id: string) {
+export async function removeRecipe(id: string): Promise<Answer> {
   // Look up the recipe's room BEFORE deleting, so we refresh the correct list
   // and return the user to where they were (the room, not personal recipes).
   const recipe = await getRecipe(id)

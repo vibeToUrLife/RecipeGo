@@ -27,6 +27,14 @@ describe('findStackTarget', () => {
     expect(stackedTotal(rows[i], { name: 'Olive Oil', unit: 'ml', quantity: 30 })).toBeCloseTo(4.03, 1)
   })
 
+  it('prefers the row in the same unit to one it would have to convert for', () => {
+    const both: StackTarget[] = [
+      { name: 'milk', unit: 'cup', totalQuantity: 1 },
+      { name: 'milk', unit: 'ml', totalQuantity: 200 },
+    ]
+    expect(findStackTarget(both, { name: 'milk', unit: 'ml', quantity: 50 })).toBe(1)
+  })
+
   it('does not stack count units onto a different count unit', () => {
     const i = findStackTarget(rows, { name: '鸡腿', unit: 'slice', quantity: 2 })
     expect(i).toBe(-1)
@@ -53,6 +61,12 @@ describe('findStackTarget', () => {
 describe('stackedTotal', () => {
   it('keeps the existing total when the new quantity is unspecified', () => {
     expect(stackedTotal({ name: '鸡腿', unit: 'piece', totalQuantity: 3 }, { name: '鸡腿', unit: 'piece', quantity: null })).toBe(3)
+  })
+
+  // "Eggs" on the list and six more: six is all that's known, and more use than
+  // nothing. It used to stay blank, and the six were lost.
+  it('takes the new quantity when the existing one is unspecified', () => {
+    expect(stackedTotal({ name: 'eggs', unit: null, totalQuantity: null }, { name: 'eggs', unit: null, quantity: 6 })).toBe(6)
   })
 
   it('keeps a null existing total (unspecified stays unspecified)', () => {

@@ -1,18 +1,17 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const action = vi.hoisted(() => ({ fn: vi.fn(async (_n: number) => ({ ok: true as const })) }))
-const refresh = vi.fn()
+const action = vi.hoisted(() => ({ fn: vi.fn(async (_n: number) => ({})) }))
 vi.mock('@/app/plan/actions', () => ({ setWeekStartAction: (n: number) => action.fn(n) }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+import { toast } from 'sonner'
 import { WeekStartSelector } from '@/components/week-start-selector'
 
 beforeEach(() => {
   action.fn.mockClear()
-  action.fn.mockResolvedValue({ ok: true })
-  refresh.mockClear()
+  action.fn.mockResolvedValue({})
 })
 
 describe('WeekStartSelector', () => {
@@ -22,10 +21,17 @@ describe('WeekStartSelector', () => {
     expect(select.value).toBe('1')
     expect(select.querySelectorAll('option').length).toBe(7)
   })
-  it('saves the chosen day and refreshes', async () => {
+  it('saves the chosen day', async () => {
     render(<WeekStartSelector value={1} />)
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '0' } })
     await waitFor(() => expect(action.fn).toHaveBeenCalledWith(0))
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+  })
+  it('says so when it can’t be saved, rather than breaking the page', async () => {
+    action.fn.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<WeekStartSelector value={1} />)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '0' } })
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
+    expect(screen.getByRole('combobox')).toHaveValue('1')
   })
 })

@@ -2,6 +2,7 @@
 import { useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { addToListAction } from '@/app/shopping-list/actions'
+import { attempt } from '@/lib/attempt'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
@@ -28,14 +29,10 @@ export function AddToListButton({
       className="w-full"
       disabled={pending}
       onClick={() => start(async () => {
-        try {
-          await addToListAction(recipeId, servings)
-          toast.success(t('detail.addedToList'))
-          onAdded?.()
-          router.push(recipeRoomId ? `/rooms/${recipeRoomId}/shopping-list` : '/shopping-list')
-        } catch {
-          toast.error(t('detail.addToListFailed'))
-        }
+        if (!(await attempt(() => addToListAction(recipeId, servings), t('detail.addToListFailed')))) return
+        toast.success(t('detail.addedToList'))
+        onAdded?.()
+        router.push(recipeRoomId ? `/rooms/${recipeRoomId}/shopping-list` : '/shopping-list')
       })}
     >
       <CartIcon />

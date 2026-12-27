@@ -4,11 +4,10 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn(), pushConfigured: vi.fn(() => false) }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
+vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string, v?: object) => (v ? `${k} ${JSON.stringify(v)}` : k) }))
 vi.mock('@/lib/data/meal-plan', () => ({
   addPlanEntry: vi.fn(),
-  updatePlanServings: vi.fn(),
-  updatePlanNote: vi.fn(),
-  movePlanEntry: vi.fn(),
+  updatePlanEntry: vi.fn(),
   setPlanEntryEaten: vi.fn(),
   removePlanEntry: vi.fn(),
   removePlanEntries: vi.fn(),
@@ -21,8 +20,8 @@ vi.mock('@/lib/data/meal-plan', () => ({
 }))
 
 import { revalidatePath } from 'next/cache'
-import { clearWeek, fillWeekAtRandom } from '@/lib/data/meal-plan'
-import { clearWeekAction, randomFillAction } from '@/app/plan/actions'
+import { addPlanEntry, addWeekToShoppingList, clearWeek, fillWeekAtRandom, updatePlanEntry } from '@/lib/data/meal-plan'
+import { addPlanEntryAction, addWeekToShoppingListAction, clearWeekAction, randomFillAction, updatePlanEntryAction } from '@/app/plan/actions'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 
 // The week of Monday 29 June 2026.
@@ -33,7 +32,6 @@ const all = { perMeal: 2, slots: ['breakfast', 'lunch', 'dinner'], days }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: ['n1', 'n2'], recipes: 5 })
-  vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('randomFillAction', () => {
@@ -94,7 +92,6 @@ describe('randomFillAction', () => {
     ['no meal there is', { ...all, slots: ['brunch'] }],
     ['no day', { ...all, days: [] }],
     ['only days of other weeks', { ...all, days: ['2026-06-28', '2026-07-06'] }],
-    ['choices that aren’t lists', { perMeal: 2, slots: 'dinner' as unknown as string[], days: null as unknown as string[] }],
   ])('refuses %s, filling nothing', async (_what, options) => {
     const res = await randomFillAction(WEEK, null, options)
     expect(res.error).toEqual(expect.any(String))
@@ -102,9 +99,8 @@ describe('randomFillAction', () => {
     expect(fillWeekAtRandom).not.toHaveBeenCalled()
   })
 
-  it('refuses a week that isn’t a date, or no choices at all', async () => {
-    expect((await randomFillAction('next week', null, all)).error).toBe('Invalid week.')
-    expect((await randomFillAction(WEEK, null, undefined as unknown as typeof all)).error).toEqual(expect.any(String))
+  it('refuses a week that isn’t a date', async () => {
+    expect((await randomFillAction('next week', null, all)).error).toBe('common.errorRetry')
     expect(fillWeekAtRandom).not.toHaveBeenCalled()
   })
 
@@ -113,10 +109,6 @@ describe('randomFillAction', () => {
     expect(fillWeekAtRandom).toHaveBeenCalledTimes(1)
   })
 
-  it('says so, rather than breaking the page, when it can’t be saved', async () => {
-    vi.mocked(fillWeekAtRandom).mockRejectedValue(new Error('the database had a moment'))
-    expect(await randomFillAction(WEEK, 'room-1', all)).toEqual({ error: 'Could not fill the plan. Please try again.' })
-  })
 })
 
 describe('clearWeekAction', () => {
@@ -131,13 +123,65 @@ describe('clearWeekAction', () => {
   })
 
   it('refuses a week that isn’t a date, deleting nothing', async () => {
-    expect(await clearWeekAction('this week', null)).toEqual({ error: 'Invalid week.' })
-    expect(await clearWeekAction(undefined as unknown as string, null)).toEqual({ error: 'Invalid week.' })
+    expect(await clearWeekAction('this week', null)).toEqual({ error: 'common.errorRetry' })
+    expect(await clearWeekAction(undefined as unknown as string, null)).toEqual({ error: 'common.errorRetry' })
     expect(clearWeek).not.toHaveBeenCalled()
   })
+})
 
-  it('says so, rather than breaking the page, when they can’t be deleted', async () => {
-    vi.mocked(clearWeek).mockRejectedValue(new Error('the database had a moment'))
-    expect((await clearWeekAction(WEEK, 'room-1')).error).toEqual(expect.any(String))
+describe('addPlanEntryAction', () => {
+  const meal = { recipeId: 'r1', planDate: '2026-06-29', slot: 'dinner', servings: 2, roomId: 'room-1', note: ' extra ' }
+
+  it('plans a meal, its note without the spaces round it', async () => {
+    expect(await addPlanEntryAction(meal)).toEqual({})
+    expect(addPlanEntry).toHaveBeenCalledWith({ ...meal, note: 'extra' })
+  })
+
+  // Deleted, or moved out of the room, while the plan was open.
+  it.each(['23503', '42501'])('says the recipe is gone when the database won’t have it (%s)', async (code) => {
+    vi.mocked(addPlanEntry).mockRejectedValue(Object.assign(new Error('refused'), { code }))
+    expect(await addPlanEntryAction(meal)).toEqual({ error: 'plan.recipeGone' })
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
+
+  it.each([
+    ['a day that isn’t one', { ...meal, planDate: '' }],
+    ['a meal there isn’t', { ...meal, slot: 'brunch' }],
+    ['nobody', { ...meal, servings: 0 }],
+    ['half a person', { ...meal, servings: 1.5 }],
+    ['more people than a recipe is for', { ...meal, servings: 1001 }],
+    ['a note that’s too long', { ...meal, note: 'x'.repeat(501) }],
+  ])('refuses %s', async (_what, asked) => {
+    expect((await addPlanEntryAction(asked)).error).toEqual(expect.any(String))
+    expect(addPlanEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('updatePlanEntryAction', () => {
+  it('changes only what’s given', async () => {
+    vi.mocked(updatePlanEntry).mockResolvedValue(true)
+    expect(await updatePlanEntryAction('m1', { note: '  ' })).toEqual({})
+    expect(updatePlanEntry).toHaveBeenLastCalledWith('m1', { planDate: undefined, slot: undefined, servings: undefined, note: null })
+    await updatePlanEntryAction('m1', { servings: 3 })
+    expect(updatePlanEntry).toHaveBeenLastCalledWith('m1', { planDate: undefined, slot: undefined, servings: 3, note: undefined })
+  })
+
+  it('says so when the meal isn’t on the plan any more, and shows the plan as it is', async () => {
+    vi.mocked(updatePlanEntry).mockResolvedValue(false)
+    expect(await updatePlanEntryAction('m1', { servings: 3 })).toEqual({ error: 'plan.mealGone' })
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
+
+  // The date box can be cleared.
+  it('refuses a move to no day', async () => {
+    expect((await updatePlanEntryAction('m1', { planDate: '', slot: 'lunch' })).error).toEqual(expect.any(String))
+    expect(updatePlanEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('addWeekToShoppingListAction', () => {
+  it('passes on how many meals went, and how many couldn’t', async () => {
+    vi.mocked(addWeekToShoppingList).mockResolvedValue({ meals: 3, missing: 1 })
+    expect(await addWeekToShoppingListAction(WEEK, 'room-1')).toEqual({ meals: 3, missing: 1 })
   })
 })

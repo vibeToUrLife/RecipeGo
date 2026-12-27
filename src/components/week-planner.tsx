@@ -17,8 +17,9 @@ import {
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
 import { pinnedHeight } from '@/lib/pinned-height'
 import {
-  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, movePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction,
+  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, removePlanEntriesAction, setPlanEntryEatenAction, updatePlanEntryAction,
 } from '@/app/plan/actions'
+import { attempt } from '@/lib/attempt'
 import { WeekStartSelector } from '@/components/week-start-selector'
 import type { Recipe, MealPlanEntryView } from '@/lib/db-types'
 import { useT, useLocale } from '@/components/i18n-provider'
@@ -126,12 +127,7 @@ export function WeekPlanner({
     if (!entry || (entry.plan_date === planDate && entry.meal_slot === slot)) return
     startMove(async () => {
       setOptimistic((prev) => prev.map((x) => (x.id === id ? { ...x, plan_date: planDate, meal_slot: slot } : x)))
-      try {
-        const res = await movePlanEntryAction(id, planDate, slot)
-        if (res.error) toast.error(res.error)
-      } catch {
-        toast.error(t('common.errorRetry'))
-      }
+      await attempt(() => updatePlanEntryAction(id, { planDate, slot }), t('common.errorRetry'))
     })
   }
 
@@ -139,26 +135,19 @@ export function WeekPlanner({
   // offers to take back exactly what came.
   function copyLastWeek() {
     startCopy(async () => {
-      try {
-        const res = await copyLastWeekAction(weekStartISO, roomId)
-        if (res.error) { toast.error(res.error); return }
-        if (!res.found) { toast.info(t('plan.nothingLastWeek')); return }
-        const ids = res.ids ?? []
-        if (ids.length === 0) { toast.info(t('plan.lastWeekAlreadyHere')); return }
-        toast.success(t('plan.copiedLastWeek', { n: ids.length }), {
-          action: {
-            label: t('common.undo'),
-            onClick: () => startCopy(async () => {
-              const undo = await removePlanEntriesAction(ids)
-              if (undo.error) toast.error(undo.error)
-              router.refresh()
-            }),
-          },
-        })
-        router.refresh()
-      } catch {
-        toast.error(t('common.errorRetry'))
-      }
+      const res = await attempt(() => copyLastWeekAction(weekStartISO, roomId), t('common.errorRetry'))
+      if (!res) return
+      if (!res.found) { toast.info(t('plan.nothingLastWeek')); return }
+      const ids = res.ids ?? []
+      if (ids.length === 0) { toast.info(t('plan.lastWeekAlreadyHere')); return }
+      toast.success(t('plan.copiedLastWeek', { n: ids.length }), {
+        action: {
+          label: t('common.undo'),
+          onClick: () => startCopy(async () => {
+            await attempt(() => removePlanEntriesAction(ids), t('common.errorRetry'))
+          }),
+        },
+      })
     })
   }
 
@@ -167,14 +156,8 @@ export function WeekPlanner({
   function clearWeek() {
     startClear(async () => {
       setOptimistic([])
-      try {
-        const res = await clearWeekAction(weekStartISO, roomId)
-        if (res.error) { toast.error(t('plan.clearFailed')); return }
-        toast.success(t('plan.clearedAll', { n: res.removed ?? 0 }))
-        router.refresh()
-      } catch {
-        toast.error(t('plan.clearFailed'))
-      }
+      const res = await attempt(() => clearWeekAction(weekStartISO, roomId), t('plan.clearFailed'))
+      if (res) toast.success(t('plan.clearedAll', { n: res.removed ?? 0 }))
     })
   }
 
@@ -186,12 +169,20 @@ export function WeekPlanner({
       setOptimistic((prev) => prev.map((x) => (x.id === entry.id
         ? { ...x, eaten_at: eaten ? new Date().toISOString() : null }
         : x)))
-      try {
-        const res = await setPlanEntryEatenAction(entry.id, eaten)
-        if (res.error) toast.error(res.error)
-      } catch {
-        toast.error(t('common.errorRetry'))
-      }
+      await attempt(() => setPlanEntryEatenAction(entry.id, eaten), t('common.errorRetry'))
+    })
+  }
+
+  // What the week's meals take, onto the shopping list, and on to it. A meal
+  // whose recipe isn't there any more can't be shopped for, which is said.
+  function addWeekToList() {
+    start(async () => {
+      const res = await attempt(() => addWeekToShoppingListAction(weekStartISO, roomId), t('plan.addWeekFailed'))
+      if (!res) return
+      const left = res.missing ? t('plan.mealsLeftOut', { n: res.missing }) : undefined
+      if (!res.meals) { toast.info(left ?? t('plan.nothingToAdd')); return }
+      toast.success(t('plan.addedMeals', { n: res.meals }), { description: left })
+      router.push(roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list')
     })
   }
 
@@ -230,12 +221,7 @@ export function WeekPlanner({
               none planned) there is nothing to add. */}
           <Button
             disabled={pending || optimistic.every((e) => e.eaten_at)}
-            onClick={() => start(async () => {
-              const res = await addWeekToShoppingListAction(weekStartISO, roomId)
-              if (res.error) { toast.error(res.error); return }
-              toast.success(t('plan.addedMeals', { n: res.meals ?? 0 }))
-              router.push(roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list')
-            })}
+            onClick={addWeekToList}
           >
             {t('plan.addWeekToList')}
           </Button>

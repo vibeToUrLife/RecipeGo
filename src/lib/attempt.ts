@@ -1,0 +1,24 @@
+'use client'
+import { unstable_rethrow } from 'next/navigation'
+import { toast } from 'sonner'
+
+// What a server action answers. An error is for the person to read as it is, in
+// their language; anything unexpected is thrown instead, which puts the cause
+// in the server's log.
+export type Answer<T = object> = Partial<T> & { error?: string }
+
+// Runs a server action, and says what went wrong if it didn't work out: in the
+// action's own words, or `failed` when it threw, or gave no answer at all (no
+// signal, say). Left to itself, that would put the error page in place of the
+// page. Null when it didn't work out.
+export async function attempt<T extends { error?: string }>(run: () => Promise<T>, failed: string): Promise<T | null> {
+  try {
+    const answer = await run()
+    if (!answer.error) return answer
+    toast.error(answer.error)
+  } catch (e) {
+    unstable_rethrow(e) // on its way to another page
+    toast.error(failed)
+  }
+  return null
+}

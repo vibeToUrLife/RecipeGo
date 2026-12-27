@@ -4,8 +4,7 @@ import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
 import { toast } from 'sonner'
 
-const refresh = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k, useLocale: () => 'en' }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({ randomFillAction: vi.fn(), removePlanEntriesAction: vi.fn() }))
@@ -42,7 +41,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   vi.mocked(randomFillAction).mockResolvedValue({ ids: ['n1', 'n2', 'n3'], recipes: 20 })
-  vi.mocked(removePlanEntriesAction).mockResolvedValue({ ok: true })
+  vi.mocked(removePlanEntriesAction).mockResolvedValue({})
 })
 afterEach(() => vi.useRealTimers())
 
@@ -131,13 +130,11 @@ describe('RandomFillDialog', () => {
     open()
     await fill()
     expect(screen.queryByText('plan.randomTitle')).toBeNull()
-    expect(refresh).toHaveBeenCalledTimes(1)
     const [message, options] = vi.mocked(toast.success).mock.calls[0]
     expect(message).toBe('plan.randomAdded')
 
     act(() => (options as unknown as { action: { onClick: () => void } }).action.onClick())
     await waitFor(() => expect(removePlanEntriesAction).toHaveBeenCalledWith(['n1', 'n2', 'n3']))
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
   })
 
   it('stays open and says so when every meal chosen had enough already', async () => {
@@ -147,14 +144,10 @@ describe('RandomFillDialog', () => {
     expect(toast.info).toHaveBeenCalledWith('plan.randomNothing')
     expect(toast.success).not.toHaveBeenCalled()
     expect(screen.getByText('plan.randomTitle')).toBeInTheDocument()
-    expect(refresh).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['the server says it couldn’t', () => vi.mocked(randomFillAction).mockResolvedValue({ error: 'Could not fill the plan. Please try again.' })],
-    ['there’s no reaching the server', () => vi.mocked(randomFillAction).mockRejectedValue(new TypeError('Failed to fetch'))],
-  ])('says it failed, in the app’s own words, when %s', async (_why, fail) => {
-    fail()
+  it('says it failed when it did, or there’s no reaching the server, and stays open', async () => {
+    vi.mocked(randomFillAction).mockRejectedValue(new TypeError('Failed to fetch'))
     open()
     await fill()
     expect(toast.error).toHaveBeenCalledWith('plan.randomFailed')

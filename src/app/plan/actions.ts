@@ -3,9 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import {
   addPlanEntry,
-  updatePlanServings,
-  updatePlanNote,
-  movePlanEntry,
+  updatePlanEntry,
   setPlanEntryEaten,
   removePlanEntry,
   removePlanEntries,
@@ -21,30 +19,25 @@ import { getRecipe } from '@/lib/data/recipes'
 import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
+import { MAX_SERVINGS } from '@/lib/recipe/limits'
+import { getT } from '@/lib/i18n-server'
+import type { Answer } from '@/lib/attempt'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const isSlot = (v: unknown): v is MealSlot => MEAL_SLOTS.includes(v as MealSlot)
 
-// A rejected write used to escape these actions and land in the root error
-// boundary, so one meal that failed to save replaced the whole planner with the
-// "Something went wrong" screen. Every other write in the app reports failure as
-// a toast and leaves the page standing; these now do the same. The cause still
-// reaches the server log, where it belongs.
-async function write(run: () => Promise<void>): Promise<{ ok?: true; error?: string }> {
-  try {
-    await run()
-  } catch (e) {
-    console.error(e)
-    return { error: 'Could not update your plan. Please try again.' }
+// What's wrong with where, for how many or with what note a meal is to be, if
+// anything; the planner's own controls only let the last two through.
+async function wrong(meal: { planDate?: string; slot?: string; servings?: number; note?: string | null }): Promise<string | null> {
+  const t = await getT()
+  if (meal.planDate !== undefined && !ISO_DATE.test(meal.planDate)) return t('common.errorRetry')
+  if (meal.slot !== undefined && !isSlot(meal.slot)) return t('common.errorRetry')
+  if (meal.servings !== undefined && !(Number.isInteger(meal.servings) && meal.servings >= 1 && meal.servings <= MAX_SERVINGS)) {
+    return t('plan.badServings', { n: MAX_SERVINGS })
   }
-  revalidatePath('/', 'layout')
-  return { ok: true }
-}
-
-function cleanServings(n: unknown): number | null {
-  if (typeof n !== 'number' || !Number.isFinite(n)) return null
-  const v = Math.round(n)
-  return v >= 1 && v <= 1000 ? v : null
+  if (cleanNote(meal.note) === undefined) return t('plan.noteTooLong', { n: NOTE_MAX })
+  return null
 }
 
 export async function addPlanEntryAction(input: {
@@ -54,111 +47,83 @@ export async function addPlanEntryAction(input: {
   servings: number
   roomId: string | null
   note?: string | null
-}): Promise<{ ok?: true; error?: string }> {
-  if (!input?.recipeId) return { error: 'Missing recipe.' }
-  if (!ISO_DATE.test(input?.planDate ?? '')) return { error: 'Invalid date.' }
-  if (!MEAL_SLOTS.includes(input?.slot as MealSlot)) return { error: 'Invalid meal.' }
-  const servings = cleanServings(input?.servings)
-  if (servings === null) return { error: 'Enter a valid number of people (1–1000).' }
-  const note = cleanNote(input?.note)
-  if (note === undefined) return { error: `Note too long (max ${NOTE_MAX} characters).` }
-  const res = await write(() =>
-    addPlanEntry({
-      recipeId: input.recipeId,
-      planDate: input.planDate,
-      slot: input.slot as MealSlot,
-      servings,
-      roomId: input.roomId ?? null,
-      note,
-    }),
-  )
-  if (res.ok && input.roomId) {
-    const { roomId, recipeId, planDate: date } = input
-    const slot = input.slot as MealSlot
-    notifyRoom(async () => ({ roomId, change: { kind: 'planAdded', recipe: await getRecipeTitle(recipeId), date, slot } }))
+}): Promise<Answer> {
+  const { recipeId, planDate, slot, servings, roomId } = input
+  const error = await wrong({ planDate, slot, servings, note: input.note })
+  if (error) return { error }
+  try {
+    await addPlanEntry({ recipeId, planDate, slot: slot as MealSlot, servings, roomId: roomId ?? null, note: cleanNote(input.note) ?? null })
+  } catch (e) {
+    // The recipe was deleted, or moved out of the room, since the page was opened.
+    if (!['23503', '42501'].includes((e as { code?: string }).code ?? '')) throw e
+    revalidatePath('/', 'layout')
+    return { error: (await getT())('plan.recipeGone') }
   }
-  return res
+  revalidatePath('/', 'layout')
+  if (roomId) {
+    notifyRoom(async () => ({ roomId, change: { kind: 'planAdded', recipe: await getRecipeTitle(recipeId), date: planDate, slot: slot as MealSlot } }))
+  }
+  return {}
 }
 
-export async function updatePlanNoteAction(
+// Changes a planned meal: only what's given.
+export async function updatePlanEntryAction(
   id: string,
-  note: string | null,
-): Promise<{ ok?: true; error?: string }> {
-  const clean = cleanNote(note)
-  if (clean === undefined) return { error: `Note too long (max ${NOTE_MAX} characters).` }
-  return write(() => updatePlanNote(id, clean))
-}
-
-export async function updatePlanServingsAction(
-  id: string,
-  servings: number,
-): Promise<{ ok?: true; error?: string }> {
-  const v = cleanServings(servings)
-  if (v === null) return { error: 'Enter a valid number of people (1–1000).' }
-  return write(() => updatePlanServings(id, v))
-}
-
-export async function movePlanEntryAction(
-  id: string,
-  planDate: string,
-  slot: string,
-): Promise<{ ok?: true; error?: string }> {
-  if (!ISO_DATE.test(planDate ?? '')) return { error: 'Invalid date.' }
-  if (!MEAL_SLOTS.includes(slot as MealSlot)) return { error: 'Invalid meal.' }
-  const res = await write(() => movePlanEntry(id, planDate, slot as MealSlot))
-  if (res.ok) {
+  change: { planDate?: string; slot?: string; servings?: number; note?: string | null },
+): Promise<Answer> {
+  const { planDate, slot, servings, note } = change
+  const error = await wrong(change)
+  if (error) return { error }
+  const there = await updatePlanEntry(id, {
+    planDate, slot: slot as MealSlot | undefined, servings, note: note === undefined ? undefined : cleanNote(note),
+  })
+  revalidatePath('/', 'layout')
+  if (!there) return { error: (await getT())('plan.mealGone') }
+  if (planDate && slot) {
     notifyRoom(async () => {
       const meal = await getPlanEntryForNotice(id)
       return meal && { roomId: meal.roomId, change: { kind: 'planMoved', recipe: meal.recipe, date: planDate, slot: slot as MealSlot } }
     })
   }
-  return res
+  return {}
 }
 
 // Tick a meal as eaten (true) or untick it (false). It stays on the plan.
-export async function setPlanEntryEatenAction(
-  id: string,
-  eaten: boolean,
-): Promise<{ ok?: true; error?: string }> {
-  if (typeof eaten !== 'boolean') return { error: 'Invalid request.' }
-  return write(() => setPlanEntryEaten(id, eaten))
+export async function setPlanEntryEatenAction(id: string, eaten: boolean): Promise<Answer> {
+  const there = await setPlanEntryEaten(id, eaten === true)
+  revalidatePath('/', 'layout')
+  return there ? {} : { error: (await getT())('plan.mealGone') }
 }
 
-export async function removePlanEntryAction(
-  id: string,
-): Promise<{ ok?: true; error?: string }> {
+export async function removePlanEntryAction(id: string): Promise<Answer> {
   // Gone once it's removed, so what it was is looked up first, when there's
   // anyone to tell.
   const meal = pushConfigured() ? await getPlanEntryForNotice(id).catch(() => null) : null
-  const res = await write(() => removePlanEntry(id))
-  if (res.ok && meal) {
+  await removePlanEntry(id)
+  revalidatePath('/', 'layout')
+  if (meal) {
     const { roomId, recipe, date, slot } = meal
     notifyRoom({ roomId, change: { kind: 'planRemoved', recipe, date, slot } })
   }
-  return res
+  return {}
 }
 
 // Last week's meals onto this one (see copyPreviousWeek), and the Undo for it.
 export async function copyLastWeekAction(
   weekStartISO: string,
   roomId: string | null = null,
-): Promise<{ found?: number; ids?: string[]; error?: string }> {
-  if (!ISO_DATE.test(weekStartISO ?? '')) return { error: 'Invalid week.' }
-  try {
-    const result = await copyPreviousWeek(weekStartISO, roomId)
-    revalidatePath('/', 'layout')
-    if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planCopied', n: result.ids.length, week: weekStartISO } })
-    return result
-  } catch (e) {
-    console.error(e)
-    return { error: 'Could not copy last week. Please try again.' }
-  }
+): Promise<Answer<{ found: number; ids: string[] }>> {
+  if (!ISO_DATE.test(weekStartISO)) return { error: (await getT())('common.errorRetry') }
+  const result = await copyPreviousWeek(weekStartISO, roomId)
+  revalidatePath('/', 'layout')
+  if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planCopied', n: result.ids.length, week: weekStartISO } })
+  return result
 }
 
-export async function removePlanEntriesAction(
-  ids: string[],
-): Promise<{ ok?: true; error?: string }> {
-  return write(() => removePlanEntries(ids))
+export async function removePlanEntriesAction(ids: string[]): Promise<Answer> {
+  await removePlanEntries(ids)
+  revalidatePath('/', 'layout')
+  return {}
 }
 
 // Fill the week at random: each of the chosen meals, on each of the chosen days
@@ -175,31 +140,23 @@ export async function randomFillAction(
     days: string[]
     avoid?: { planDate: string; slot: string; recipeId: string }[]
   },
-): Promise<{ ids?: string[]; recipes?: number; error?: string }> {
-  if (!ISO_DATE.test(weekStartISO ?? '')) return { error: 'Invalid week.' }
-  const perMeal = options?.perMeal
-  if (!Number.isInteger(perMeal) || perMeal < 1 || perMeal > MAX_PER_MEAL) {
-    return { error: `Choose 1 to ${MAX_PER_MEAL} dishes a meal.` }
-  }
-  const asked = { slots: Array.isArray(options.slots) ? options.slots : [], days: Array.isArray(options.days) ? options.days : [] }
-  const slots = MEAL_SLOTS.filter((slot) => asked.slots.includes(slot))
-  if (slots.length === 0) return { error: 'Choose at least one meal.' }
+): Promise<Answer<{ ids: string[]; recipes: number }>> {
+  const { perMeal } = options
+  const slots = MEAL_SLOTS.filter((slot) => options.slots.includes(slot))
   // Only this week's days, in its order.
-  const days = weekDays(fromISODate(weekStartISO)).map(toISODate).filter((day) => asked.days.includes(day))
-  if (days.length === 0) return { error: 'Choose at least one day.' }
+  const days = ISO_DATE.test(weekStartISO) ? weekDays(fromISODate(weekStartISO)).map(toISODate).filter((day) => options.days.includes(day)) : []
+  // None of which the dialog lets through.
+  if (!Number.isInteger(perMeal) || perMeal < 1 || perMeal > MAX_PER_MEAL || !slots.length || !days.length) {
+    return { error: (await getT())('common.errorRetry') }
+  }
   const avoid = (Array.isArray(options.avoid) ? options.avoid : [])
-    .filter((a) => ISO_DATE.test(a?.planDate ?? '') && MEAL_SLOTS.includes(a.slot as MealSlot) && typeof a.recipeId === 'string' && a.recipeId.length <= 64)
+    .filter((a) => ISO_DATE.test(a?.planDate ?? '') && isSlot(a.slot) && typeof a.recipeId === 'string' && a.recipeId.length <= 64)
     .slice(-MAX_AVOID)
     .map((a) => ({ planDate: a.planDate, slot: a.slot as MealSlot, recipeId: a.recipeId }))
-  try {
-    const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, { perMeal, slots, days, avoid })
-    revalidatePath('/', 'layout')
-    if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planFilled', n: result.ids.length, week: weekStartISO } })
-    return result
-  } catch (e) {
-    console.error(e)
-    return { error: 'Could not fill the plan. Please try again.' }
-  }
+  const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, { perMeal, slots, days, avoid })
+  revalidatePath('/', 'layout')
+  if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planFilled', n: result.ids.length, week: weekStartISO } })
+  return result
 }
 
 // "Delete all": every meal off the week in view (see clearWeek). On a room's
@@ -207,35 +164,25 @@ export async function randomFillAction(
 export async function clearWeekAction(
   weekStartISO: string,
   roomId: string | null = null,
-): Promise<{ removed?: number; error?: string }> {
-  if (!ISO_DATE.test(weekStartISO ?? '')) return { error: 'Invalid week.' }
-  try {
-    const result = await clearWeek(weekStartISO, roomId ?? null)
-    revalidatePath('/', 'layout')
-    if (result.removed) notifyRoom({ roomId, change: { kind: 'planCleared', n: result.removed, week: weekStartISO } })
-    return result
-  } catch (e) {
-    console.error(e)
-    return { error: 'Could not delete the week’s meals. Please try again.' }
-  }
+): Promise<Answer<{ removed: number }>> {
+  if (!ISO_DATE.test(weekStartISO)) return { error: (await getT())('common.errorRetry') }
+  const result = await clearWeek(weekStartISO, roomId ?? null)
+  revalidatePath('/', 'layout')
+  if (result.removed) notifyRoom({ roomId, change: { kind: 'planCleared', n: result.removed, week: weekStartISO } })
+  return result
 }
 
+// `missing` is how many meals were left out because their recipe isn't there
+// for this person any more (see addWeekToShoppingList).
 export async function addWeekToShoppingListAction(
   weekStartISO: string,
   roomId: string | null = null,
-): Promise<{ meals?: number; error?: string }> {
-  try {
-    const result = await addWeekToShoppingList(weekStartISO, roomId)
-    revalidatePath('/', 'layout')
-    if (result.meals > 0) notifyRoom({ roomId, change: { kind: 'listWeek' } })
-    return result
-  } catch (e) {
-    console.error(e)
-    // The meals are pushed one at a time, so an earlier one may already be on
-    // the list — refresh regardless of where it stopped.
-    revalidatePath('/', 'layout')
-    return { error: 'Could not add the week to your shopping list. Please try again.' }
-  }
+): Promise<Answer<{ meals: number; missing: number }>> {
+  if (!ISO_DATE.test(weekStartISO)) return { error: (await getT())('common.errorRetry') }
+  const result = await addWeekToShoppingList(weekStartISO, roomId)
+  revalidatePath('/', 'layout')
+  if (result.meals > 0) notifyRoom({ roomId, change: { kind: 'listWeek' } })
+  return result
 }
 
 // Full recipe (with ingredients + steps) for the "view recipe" modal reachable
@@ -247,22 +194,15 @@ export async function getPlannedRecipeAction(
   return getRecipe(recipeId)
 }
 
-export async function setWeekStartAction(
-  weekStartsOn: number,
-): Promise<{ ok?: true; error?: string }> {
-  if (!Number.isInteger(weekStartsOn) || weekStartsOn < 0 || weekStartsOn > 6) {
-    return { error: 'Invalid day.' }
-  }
+export async function setWeekStartAction(weekStartsOn: number): Promise<Answer> {
   const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) return { error: 'Not signed in.' }
-  const { error } = await supabase
-    .from('profiles')
-    .update({ week_starts_on: weekStartsOn })
-    .eq('id', user.id)
-  if (error) return { error: error.message }
+  if (!user) throw new Error('Not signed in')
+  // The database takes only a day of the week, 0 to 6.
+  const { error } = await supabase.from('profiles').update({ week_starts_on: weekStartsOn }).eq('id', user.id)
+  if (error) throw error
   revalidatePath('/', 'layout')
-  return { ok: true }
+  return {}
 }

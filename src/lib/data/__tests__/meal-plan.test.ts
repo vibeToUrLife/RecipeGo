@@ -4,52 +4,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // neutralize it under the jsdom test environment.
 vi.mock('server-only', () => ({}))
 
+// The plan as the database has it: a week's rows by its first day where a test
+// needs two weeks to differ, or the same ones for any.
 const holder = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
-  // A week's rows by its first day, where a test needs two weeks to differ.
   weeks: {} as Record<string, Record<string, unknown>[]>,
-  inserted: [] as Record<string, unknown>[],
-  // Each delete of a week: its first and last day, and whose (a room's id, or null).
-  cleared: [] as { first: string; last: string; scope: string | null }[],
+  db: null as unknown as { client: unknown; queries: unknown[] },
 }))
-// The week's query as getWeekPlan builds it, ending in the scope filter; and
-// an insert, which hands back an id for each row.
-vi.mock('@/utils/supabase/server', () => ({
-  createClient: async () => ({
-    from: () => ({
-      select: () => ({
-        gte: (_column: string, first: string) => {
-          const rows = () => Promise.resolve({ data: holder.weeks[first] ?? holder.rows, error: null })
-          return { lte: () => ({ order: () => ({ eq: rows, is: rows }) }) }
-        },
-      }),
-      insert: (rows: Record<string, unknown>[]) => {
-        holder.inserted.push(...rows)
-        return { select: async () => ({ data: rows.map((_, i) => ({ id: `new${i}` })), error: null }) }
-      },
-      // A week's delete as clearWeek builds it, handing back what went.
-      delete: () => ({
-        gte: (_column: string, first: string) => ({
-          lte: (_column2: string, last: string) => {
-            const gone = (scope: string | null) => ({
-              select: async () => {
-                holder.cleared.push({ first, last, scope })
-                return { data: holder.rows.map((r) => ({ id: r.id })), error: null }
-              },
-            })
-            return { eq: (_room: string, id: string) => gone(id), is: () => gone(null) }
-          },
-        }),
-      }),
-    }),
-  }),
-}))
-vi.mock('@/lib/data/shopping', () => ({ addRecipeToList: vi.fn() }))
-vi.mock('@/lib/data/recipes', () => ({ listRecipes: vi.fn() }))
-import { getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom } from '@/lib/data/meal-plan'
-import { addRecipeToList } from '@/lib/data/shopping'
+vi.mock('@/utils/supabase/server', () => ({ createClient: async () => holder.db.client }))
+vi.mock('@/lib/data/shopping', async (original) => ({ ...(await original<object>()), addToList: vi.fn() }))
+vi.mock('@/lib/data/recipes', () => ({ listRecipes: vi.fn(), getRecipe: vi.fn() }))
+import {
+  getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, removePlanEntries, setPlanEntryEaten, updatePlanEntry,
+} from '@/lib/data/meal-plan'
+import { addToList } from '@/lib/data/shopping'
 import { listRecipes } from '@/lib/data/recipes'
 import type { Recipe } from '@/lib/db-types'
+import { argsOf, asked, fakeDb, type Query } from './fake-db'
+
+const queries = () => holder.db.queries as Query[]
+// Every row saved, and each delete.
+const inserted = () => queries().flatMap((q) => (argsOf(q, 'insert')?.[0] as Record<string, unknown>[] | undefined) ?? [])
+const deletes = () => queries().filter((q) => argsOf(q, 'delete'))
 
 const row = (over: Record<string, unknown>): Record<string, unknown> => ({
   id: 'e1',
@@ -70,9 +46,12 @@ const eaten = { eaten_at: '2026-06-29T19:30:00Z' }
 beforeEach(() => {
   holder.rows = []
   holder.weeks = {}
-  holder.inserted = []
-  holder.cleared = []
-  vi.mocked(addRecipeToList).mockReset()
+  holder.db = fakeDb((q) => {
+    const saved = argsOf(q, 'insert')?.[0] as unknown[] | undefined
+    if (saved) return { data: saved.map((_, i) => ({ id: `new${i}` })) }
+    return { data: holder.weeks[argsOf(q, 'gte')?.[1] as string] ?? holder.rows }
+  })
+  vi.mocked(addToList).mockReset()
 })
 
 describe('copyPreviousWeek', () => {
@@ -85,7 +64,7 @@ describe('copyPreviousWeek', () => {
   it('puts last week’s meals on the same days and meals, not eaten yet', async () => {
     holder.weeks = { '2026-06-22': lastWeek(), '2026-06-29': [] }
     expect(await copyPreviousWeek('2026-06-29', 'room-1')).toEqual({ found: 2, ids: ['new0', 'new1'] })
-    expect(holder.inserted).toEqual([
+    expect(inserted()).toEqual([
       { recipe_id: 'r1', plan_date: '2026-06-29', meal_slot: 'dinner', servings: 3, room_id: 'room-1', note: 'extra spicy' },
       { recipe_id: 'r2', plan_date: '2026-07-01', meal_slot: 'lunch', servings: 2, room_id: 'room-1', note: null },
     ])
@@ -97,13 +76,21 @@ describe('copyPreviousWeek', () => {
       '2026-06-29': [row({ id: 'c', plan_date: '2026-06-29', meal_slot: 'dinner', recipe_id: 'r1' })],
     }
     expect(await copyPreviousWeek('2026-06-29')).toEqual({ found: 2, ids: ['new0'] })
-    expect(holder.inserted.map((r) => r.recipe_id)).toEqual(['r2'])
+    expect(inserted().map((r) => r.recipe_id)).toEqual(['r2'])
+  })
+
+  // Moved to someone's own recipes since: the database won't take it, and one
+  // of those used to stop the whole week from being copied.
+  it('leaves out a meal whose recipe this person can’t see any more', async () => {
+    holder.weeks = { '2026-06-22': [{ ...lastWeek()[0], recipes: null }, lastWeek()[1]], '2026-06-29': [] }
+    expect(await copyPreviousWeek('2026-06-29', 'room-1')).toEqual({ found: 1, ids: ['new0'] })
+    expect(inserted().map((r) => r.recipe_id)).toEqual(['r2'])
   })
 
   it('adds nothing when nothing was planned the week before', async () => {
     holder.weeks = { '2026-06-22': [], '2026-06-29': [] }
     expect(await copyPreviousWeek('2026-06-29')).toEqual({ found: 0, ids: [] })
-    expect(holder.inserted).toEqual([])
+    expect(inserted()).toEqual([])
   })
 })
 
@@ -120,7 +107,7 @@ describe('fillWeekAtRandom', () => {
     const result = await fillWeekAtRandom('2026-06-29', 'room-1', { perMeal: 2, slots: ['breakfast'], days: ['2026-06-29'] })
     expect(result).toEqual({ ids: ['new0'], recipes: 2 })
     expect(listRecipes).toHaveBeenCalledWith('room-1')
-    expect(holder.inserted).toEqual([
+    expect(inserted()).toEqual([
       { recipe_id: 'r2', plan_date: '2026-06-29', meal_slot: 'breakfast', servings: 4, room_id: 'room-1', note: null },
     ])
   })
@@ -129,24 +116,24 @@ describe('fillWeekAtRandom', () => {
     const result = await fillWeekAtRandom('2026-06-29', null, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29', '2026-06-30'] })
     expect(result.ids).toHaveLength(2)
     expect(listRecipes).toHaveBeenCalledWith(null)
-    expect(holder.inserted.map((r) => [r.plan_date, r.meal_slot, r.room_id])).toEqual([
+    expect(inserted().map((r) => [r.plan_date, r.meal_slot, r.room_id])).toEqual([
       ['2026-06-29', 'dinner', null],
       ['2026-06-30', 'dinner', null],
     ])
     // Two days, two recipes: one each, neither twice.
-    expect(holder.inserted.map((r) => r.recipe_id).sort()).toEqual(['r1', 'r2'])
+    expect(inserted().map((r) => r.recipe_id).sort()).toEqual(['r1', 'r2'])
   })
 
   it('saves nothing when every meal chosen has enough already', async () => {
     holder.rows = [row({ plan_date: '2026-06-29', meal_slot: 'dinner', recipe_id: 'r1' })]
     expect(await fillWeekAtRandom('2026-06-29', null, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 2 })
-    expect(holder.inserted).toEqual([])
+    expect(inserted()).toEqual([])
   })
 
   it('says there was nothing to pick from, with no recipes', async () => {
     vi.mocked(listRecipes).mockResolvedValue([])
     expect(await fillWeekAtRandom('2026-06-29', null, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0 })
-    expect(holder.inserted).toEqual([])
+    expect(inserted()).toEqual([])
   })
 })
 
@@ -154,13 +141,16 @@ describe('clearWeek', () => {
   it('takes every meal off the room’s week, Monday to Sunday, and says how many went', async () => {
     holder.rows = [row({ id: 'a' }), row({ id: 'b', ...eaten }), row({ id: 'c' })]
     expect(await clearWeek('2026-06-29', 'room-1')).toEqual({ removed: 3 })
-    expect(holder.cleared).toEqual([{ first: '2026-06-29', last: '2026-07-05', scope: 'room-1' }])
+    const [q] = deletes()
+    expect(asked(q, 'gte', 'plan_date', '2026-06-29')).toBe(true)
+    expect(asked(q, 'lte', 'plan_date', '2026-07-05')).toBe(true)
+    expect(asked(q, 'eq', 'room_id', 'room-1')).toBe(true)
   })
 
   it('takes them off your own plan when no room is named', async () => {
     holder.rows = [row({ id: 'a' })]
     expect(await clearWeek('2026-06-29')).toEqual({ removed: 1 })
-    expect(holder.cleared).toEqual([{ first: '2026-06-29', last: '2026-07-05', scope: null }])
+    expect(asked(deletes()[0], 'is', 'room_id', null)).toBe(true)
   })
 
   it('has nothing to say of a week with nothing on it', async () => {
@@ -177,24 +167,67 @@ describe('getWeekPlan', () => {
       ['e2', 'Soup', '2026-06-29T19:30:00Z'],
     ])
   })
+
+  it('has no name for a recipe this person can’t see', async () => {
+    holder.rows = [row({ recipes: null })]
+    expect((await getWeekPlan('2026-06-29', 'room-1'))[0].recipe_title).toBeNull()
+  })
+})
+
+describe('changing a planned meal', () => {
+  const change = () => argsOf(queries()[0], 'update')![0] as Record<string, unknown>
+  // As it's sent: what's undefined is left out, and so stays as it is.
+  const sent = () => JSON.parse(JSON.stringify(change()))
+
+  it('changes only what’s given, all in one go', async () => {
+    holder.rows = [{ id: 'e1' }]
+    expect(await updatePlanEntry('e1', { planDate: '2026-07-01', slot: 'lunch', servings: 3 })).toBe(true)
+    expect(queries()).toHaveLength(1)
+    expect(sent()).toEqual({ plan_date: '2026-07-01', meal_slot: 'lunch', servings: 3 })
+    expect(asked(queries()[0], 'eq', 'id', 'e1')).toBe(true)
+  })
+
+  it('can take a note off', async () => {
+    holder.rows = [{ id: 'e1' }]
+    await updatePlanEntry('e1', { note: null })
+    expect(sent()).toEqual({ note: null })
+  })
+
+  it('says when the meal wasn’t there to change', async () => {
+    expect(await updatePlanEntry('e1', { servings: 3 })).toBe(false)
+    expect(await setPlanEntryEaten('e1', true)).toBe(false)
+  })
+})
+
+describe('removePlanEntries', () => {
+  it('takes off a long list a part at a time, for the request’s address to hold it', async () => {
+    const ids = Array.from({ length: 230 }, (_, i) => `e${i}`)
+    await removePlanEntries(ids)
+    const parts = deletes().map((q) => argsOf(q, 'in')![1] as string[])
+    expect(parts.map((p) => p.length)).toEqual([100, 100, 30])
+    expect(parts.flat()).toEqual(ids)
+  })
 })
 
 describe('addWeekToShoppingList', () => {
-  it('adds only the meals not eaten yet', async () => {
-    holder.rows = [
-      row({ id: 'e1', recipe_id: 'r1', servings: 2 }),
-      row({ id: 'e2', recipe_id: 'r2', servings: 4, ...eaten }),
-    ]
-    expect(await addWeekToShoppingList('2026-06-29')).toEqual({ meals: 1 })
-    expect(addRecipeToList).toHaveBeenCalledTimes(1)
-    expect(addRecipeToList).toHaveBeenCalledWith('r1', 2)
+  const planned = (id: string, servings: number) => ({
+    servings, recipes: { id, servings: 2, ingredients: [{ name: 'tofu', quantity: 100, unit: 'g' }] },
   })
 
-  it('adds every meal on a database without the eaten_at column yet', async () => {
-    // Rows as they come back before the migration: no eaten_at at all.
-    holder.rows = [row({ id: 'e1', recipe_id: 'r1' }), row({ id: 'e2', recipe_id: 'r2' })]
-    for (const r of holder.rows) delete r.eaten_at
-    expect(await addWeekToShoppingList('2026-06-29')).toEqual({ meals: 2 })
-    expect(addRecipeToList).toHaveBeenCalledTimes(2)
+  it('puts what the week’s meals take on the plan’s own list, in one go', async () => {
+    holder.rows = [planned('r1', 2), planned('r2', 4)]
+    expect(await addWeekToShoppingList('2026-06-29', 'room-1')).toEqual({ meals: 2, missing: 0 })
+    expect(vi.mocked(addToList).mock.calls).toEqual([
+      ['room-1', [{ name: 'tofu', quantity: 300, unit: 'g', isFood: true, category: 'Other', recipeIds: ['r1', 'r2'] }]],
+    ])
+    // Not the ones ticked as eaten, which have nothing left to buy.
+    expect(asked(queries()[0], 'is', 'eaten_at', null)).toBe(true)
+  })
+
+  // It used to add the meals before it, then fail; and add those again on the
+  // next try.
+  it('leaves out a meal whose recipe this person can’t see any more, and counts it', async () => {
+    holder.rows = [planned('r1', 2), { servings: 2, recipes: null }]
+    expect(await addWeekToShoppingList('2026-06-29', 'room-1')).toEqual({ meals: 1, missing: 1 })
   })
 })

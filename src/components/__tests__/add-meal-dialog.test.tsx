@@ -1,9 +1,11 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { toast } from 'sonner'
 import { AddMealDialog } from '@/components/add-meal-dialog'
+import { addPlanEntryAction } from '@/app/plan/actions'
 import type { Recipe } from '@/lib/db-types'
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({ addPlanEntryAction: vi.fn() }))
@@ -52,5 +54,28 @@ describe('AddMealDialog', () => {
     fireEvent.click(row('Lemon Soup'))
     expect(screen.getByText('plan.forPeople')).toBeInTheDocument()
     expect(screen.getByText('2')).toBeInTheDocument()
+  })
+
+  const plan = () => {
+    openPicker()
+    fireEvent.click(row('Lemon Soup'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'extra lemon' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.add' }))
+  }
+
+  it('plans it, for as many as the recipe serves, and closes', async () => {
+    vi.mocked(addPlanEntryAction).mockResolvedValue({})
+    plan()
+    expect(addPlanEntryAction).toHaveBeenCalledWith({
+      recipeId: 'r2', planDate: '2026-11-02', slot: 'dinner', servings: 2, roomId: null, note: 'extra lemon',
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('stays open with what was typed when there’s no signal, and says so', async () => {
+    vi.mocked(addPlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
+    plan()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
+    expect(screen.getByRole('textbox')).toHaveValue('extra lemon')
   })
 })

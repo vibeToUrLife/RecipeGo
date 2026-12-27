@@ -3,23 +3,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn(), pushConfigured: vi.fn(() => true) }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn() }))
+vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string) => k }))
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
 vi.mock('@/lib/data/shopping', () => ({
   addRecipeToList: vi.fn(),
   addShoppingItem: vi.fn(),
   completeShopping: vi.fn(),
   clearShoppingList: vi.fn(),
-  setItemChecked: vi.fn(),
-  setItemQuantity: vi.fn(),
-  setItemName: vi.fn(),
+  setItemChecked: vi.fn(async () => true),
+  setItemQuantity: vi.fn(async () => true),
+  setItemName: vi.fn(async () => true),
   removeItem: vi.fn(),
 }))
 vi.mock('@/lib/data/meal-plan', () => ({
   addPlanEntry: vi.fn(),
-  updatePlanServings: vi.fn(),
-  updatePlanNote: vi.fn(),
-  movePlanEntry: vi.fn(),
-  setPlanEntryEaten: vi.fn(),
+  updatePlanEntry: vi.fn(async () => true),
+  setPlanEntryEaten: vi.fn(async () => true),
   removePlanEntry: vi.fn(),
   removePlanEntries: vi.fn(),
   copyPreviousWeek: vi.fn(),
@@ -41,6 +40,7 @@ import {
   getPlanEntryForNotice,
   getRecipeTitle,
   removePlanEntry,
+  updatePlanEntry,
 } from '@/lib/data/meal-plan'
 import {
   addShoppingItemAction,
@@ -55,11 +55,10 @@ import {
   addWeekToShoppingListAction,
   clearWeekAction,
   copyLastWeekAction,
-  movePlanEntryAction,
   randomFillAction,
   removePlanEntryAction,
   setPlanEntryEatenAction,
-  updatePlanServingsAction,
+  updatePlanEntryAction,
 } from '@/app/plan/actions'
 
 const told = () => vi.mocked(notifyRoom).mock.calls.map(([what]) => what)
@@ -72,7 +71,6 @@ async function said(i = 0) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(pushConfigured).mockReturnValue(true)
-  vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('the shopping list tells the room', () => {
@@ -126,14 +124,20 @@ describe('the plan tells the room', () => {
   it('not for a meal on your own plan, or one that failed to save', async () => {
     await addPlanEntryAction({ ...meal, roomId: null })
     vi.mocked(addPlanEntry).mockRejectedValueOnce(new Error('db down'))
-    await addPlanEntryAction(meal)
+    await expect(addPlanEntryAction(meal)).rejects.toThrow('db down')
     expect(notifyRoom).not.toHaveBeenCalled()
   })
 
   it('when a meal moves', async () => {
     vi.mocked(getPlanEntryForNotice).mockResolvedValue({ roomId: 'r1', recipe: 'Mapo tofu', date: '2026-11-03', slot: 'dinner' })
-    await movePlanEntryAction('m1', '2026-11-05', 'lunch')
+    await updatePlanEntryAction('m1', { planDate: '2026-11-05', slot: 'lunch' })
     expect(await said()).toEqual({ roomId: 'r1', change: { kind: 'planMoved', recipe: 'Mapo tofu', date: '2026-11-05', slot: 'lunch' } })
+  })
+
+  it('not when the meal turns out to be gone', async () => {
+    vi.mocked(updatePlanEntry).mockResolvedValueOnce(false)
+    expect(await updatePlanEntryAction('m1', { planDate: '2026-11-05', slot: 'lunch' })).toEqual({ error: 'plan.mealGone' })
+    expect(notifyRoom).not.toHaveBeenCalled()
   })
 
   it('when a meal is taken off, looked up before it’s gone', async () => {
@@ -188,13 +192,13 @@ describe('the plan tells the room', () => {
   })
 
   it('when the week’s meals go on the shopping list', async () => {
-    vi.mocked(addWeekToShoppingList).mockResolvedValue({ meals: 4 })
+    vi.mocked(addWeekToShoppingList).mockResolvedValue({ meals: 4, missing: 0 })
     await addWeekToShoppingListAction('2026-11-02', 'r1')
     expect(told()).toEqual([{ roomId: 'r1', change: { kind: 'listWeek' } }])
   })
 
   it('but not for servings or ticking a meal as eaten', async () => {
-    await updatePlanServingsAction('m1', 3)
+    await updatePlanEntryAction('m1', { servings: 3, note: 'extra' })
     await setPlanEntryEatenAction('m1', true)
     expect(notifyRoom).not.toHaveBeenCalled()
   })

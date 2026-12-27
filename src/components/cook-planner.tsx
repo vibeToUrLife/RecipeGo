@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Plus, X, Check, ChevronRight } from 'lucide-react'
 import { setPantryItemAction, setPantryAmountAction } from '@/app/cook/actions'
 import { matchRecipes, normalizeIng, type RecipeIngredients } from '@/lib/cook/match'
+import { isComposing } from '@/lib/ime'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -144,7 +145,7 @@ export function CookPlanner({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !isComposing(e)) {
                   e.preventDefault()
                   onAdd()
                 }
@@ -156,7 +157,7 @@ export function CookPlanner({
               value={draftAmount}
               onChange={(e) => setDraftAmount(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !isComposing(e)) {
                   e.preventDefault()
                   onAdd()
                 }
@@ -184,7 +185,7 @@ export function CookPlanner({
                     onChange={(e) => editAmount(key, e.target.value)}
                     onBlur={() => commitAmount(key)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' && !isComposing(e)) {
                         e.preventDefault()
                         e.currentTarget.blur()
                       }
