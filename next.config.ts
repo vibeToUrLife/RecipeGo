@@ -1,9 +1,21 @@
 import type { NextConfig } from 'next'
+
+const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL
+
 const nextConfig: NextConfig = {
   images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: '*.supabase.co', pathname: '/storage/v1/object/public/**' },
-    ],
+    // Resizing photos counts against this project's allowance, and anyone can
+    // ask for it: only the app's own are, not those in someone else's Supabase.
+    remotePatterns: supabase ? [new URL('/storage/v1/object/public/recipe-images/**', supabase)] : [],
   },
+  poweredByHeader: false,
+  headers: async () => [{
+    source: '/:path*',
+    headers: [
+      // No other site can show this one inside its own pages.
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ],
+  }],
 }
 export default nextConfig
