@@ -11,8 +11,7 @@ create table public.profiles (
   updated_at timestamptz not null default now()
 );
 alter table public.profiles enable row level security;
-create policy "Profiles are viewable by authenticated users"
-on public.profiles for select to authenticated using ( true );
+-- (Who may see a profile is at the end of the rooms section, which it needs.)
 create policy "Users can update own profile"
 on public.profiles for update to authenticated
 using ( (select auth.uid()) = id )
@@ -81,15 +80,16 @@ end; $$;
 create trigger on_room_created after insert on public.rooms
   for each row execute procedure public.handle_new_room();
 
--- accept invite
+-- accept invite. Someone signed in without an e-mail address passed this check,
+-- because comparing with null is neither true nor false: hence "is distinct from".
 create or replace function public.accept_room_invite(p_invite uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_room uuid; v_email text;
 begin
   select room_id, email into v_room, v_email
-  from public.room_invites where id = p_invite and status = 'pending';
+  from public.room_invites where id = p_invite and status = 'pending' for update;
   if v_room is null then raise exception 'invite not found or already handled'; end if;
-  if lower(v_email) <> lower((select auth.email())) then raise exception 'invite is not for you'; end if;
+  if lower(v_email) is distinct from lower((select auth.email())) then raise exception 'invite is not for you'; end if;
   insert into public.room_members (room_id, user_id, role)
   values (v_room, (select auth.uid()), 'member')
   on conflict (room_id, user_id) do nothing;
@@ -106,22 +106,76 @@ language sql security definer stable set search_path = '' as $$
   where i.status = 'pending' and lower(i.email) = lower((select auth.email()));
 $$;
 
+-- Invites someone, or invites them again: an invite that was declined, or
+-- accepted by someone who has left since, is opened again. That used to fail
+-- every time, because a policy only lets the person invited change an invite.
+-- Says 'member' if they're in the room already, and 'invited' otherwise.
+create or replace function public.invite_to_room(p_room uuid, p_email text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if not public.is_room_owner(p_room) then
+    raise exception 'only the owner of a room can invite to it' using errcode = '42501';
+  end if;
+  if length(v_email) > 254 or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'not an e-mail address' using errcode = '22023';
+  end if;
+  if exists (
+    select 1 from public.room_members m join auth.users u on u.id = m.user_id
+    where m.room_id = p_room and lower(u.email) = v_email
+  ) then
+    return 'member';
+  end if;
+  insert into public.room_invites (room_id, email, invited_by)
+  values (p_room, v_email, (select auth.uid()))
+  on conflict (room_id, email) do update
+    set status = 'pending', invited_by = excluded.invited_by, created_at = now();
+  return 'invited';
+end; $$;
+
+-- An invite stays the one it was: it could be moved to another room, whose owner
+-- could then never invite you.
+create or replace function public.keep_invite_target()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.room_id is distinct from old.room_id or new.email is distinct from old.email then
+    raise exception 'an invite can''t be moved to another room or person';
+  end if;
+  return new;
+end; $$;
+create trigger on_invite_updated before update on public.room_invites
+  for each row execute procedure public.keep_invite_target();
+
 alter table public.rooms enable row level security;
 create policy "rooms select" on public.rooms for select to authenticated using ( public.is_room_member(id) or owner_id = (select auth.uid()) );
 create policy "rooms insert" on public.rooms for insert to authenticated with check ( owner_id = (select auth.uid()) );
-create policy "rooms update" on public.rooms for update to authenticated using ( public.is_room_owner(id) ) with check ( public.is_room_owner(id) );
+create policy "rooms update" on public.rooms for update to authenticated using ( public.is_room_owner(id) ) with check ( owner_id = (select auth.uid()) );
 create policy "rooms delete" on public.rooms for delete to authenticated using ( public.is_room_owner(id) );
 
 alter table public.room_members enable row level security;
 create policy "members select" on public.room_members for select to authenticated using ( public.is_room_member(room_id) );
-create policy "members insert" on public.room_members for insert to authenticated with check ( public.is_room_owner(room_id) );
+-- No policy to add a member: only handle_new_room and accept_room_invite do, so
+-- nobody is put in a room without saying yes.
 create policy "members delete" on public.room_members for delete to authenticated using ( public.is_room_owner(room_id) or user_id = (select auth.uid()) );
 
 alter table public.room_invites enable row level security;
 create policy "invites select" on public.room_invites for select to authenticated using ( public.is_room_member(room_id) or lower(email) = lower((select auth.email())) );
-create policy "invites insert" on public.room_invites for insert to authenticated with check ( public.is_room_owner(room_id) );
-create policy "invites update" on public.room_invites for update to authenticated using ( lower(email) = lower((select auth.email())) ) with check ( lower(email) = lower((select auth.email())) and status = 'declined' );
+create policy "invites insert" on public.room_invites for insert to authenticated with check ( public.is_room_owner(room_id) and invited_by = (select auth.uid()) and status = 'pending' );
+create policy "invites update" on public.room_invites for update to authenticated using ( lower(email) = lower((select auth.email())) and status = 'pending' ) with check ( lower(email) = lower((select auth.email())) and status = 'declined' );
 create policy "invites delete" on public.room_invites for delete to authenticated using ( public.is_room_owner(room_id) );
+
+-- Names are shown to the people you share a room with, and to nobody else.
+create or replace function public.shares_room_with(p_user uuid)
+returns boolean language sql security definer stable set search_path = '' as $$
+  select exists (
+    select 1
+    from public.room_members mine
+    join public.room_members theirs on theirs.room_id = mine.room_id
+    where mine.user_id = (select auth.uid()) and theirs.user_id = p_user);
+$$;
+create policy "Profiles are viewable by people in the same room"
+  on public.profiles for select to authenticated
+  using ( id = (select auth.uid()) or public.shares_room_with(id) );
 
 -- ========== 3. RECIPES / INGREDIENTS / STEPS / TAGS ==========
 create table public.recipes (
@@ -153,7 +207,7 @@ alter table public.recipes enable row level security;
 create policy "recipes select" on public.recipes for select to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
 create policy "recipes insert" on public.recipes for insert to authenticated
-  with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
+  with check ( user_id = (select auth.uid()) and (room_id is null or public.is_room_member(room_id)) );
 create policy "recipes update" on public.recipes for update to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) )
   with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
@@ -246,7 +300,7 @@ alter table public.shopping_list_items enable row level security;
 create policy "list select" on public.shopping_list_items for select to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
 create policy "list insert" on public.shopping_list_items for insert to authenticated
-  with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
+  with check ( user_id = (select auth.uid()) and (room_id is null or public.is_room_member(room_id)) );
 create policy "list update" on public.shopping_list_items for update to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) )
   with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
@@ -301,8 +355,7 @@ create policy "plan select" on public.meal_plan_entries for select to authentica
           or (room_id is not null and public.is_room_member(room_id)) );
 drop policy if exists "plan insert" on public.meal_plan_entries;
 create policy "plan insert" on public.meal_plan_entries for insert to authenticated
-  with check ( (room_id is null and user_id = (select auth.uid()))
-               or (room_id is not null and public.is_room_member(room_id)) );
+  with check ( user_id = (select auth.uid()) and (room_id is null or public.is_room_member(room_id)) );
 drop policy if exists "plan update" on public.meal_plan_entries;
 create policy "plan update" on public.meal_plan_entries for update to authenticated
   using ( (room_id is null and user_id = (select auth.uid()))
@@ -332,9 +385,13 @@ on conflict (id) do nothing;
 update storage.buckets
 set allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'], file_size_limit = 5242880
 where id = 'recipe-images';
+-- The bucket is public, so a photo shows from its address without any policy.
+-- This one is for listing them, and lets you list your own only.
 drop policy if exists "Anyone can read recipe images" on storage.objects;
-create policy "Anyone can read recipe images"
-on storage.objects for select using ( bucket_id = 'recipe-images' );
+drop policy if exists "Users read own files" on storage.objects;
+create policy "Users read own files"
+on storage.objects for select to authenticated
+using ( bucket_id = 'recipe-images' and (storage.foldername(name))[1] = (select auth.uid())::text );
 drop policy if exists "Users upload to own folder" on storage.objects;
 create policy "Users upload to own folder"
 on storage.objects for insert to authenticated
@@ -460,3 +517,166 @@ create table public.push_notices (
   primary key (room_id, actor_id, kind)
 );
 alter table public.push_notices enable row level security;
+
+-- ========== 9. SAVES THAT ARE ALL OR NOTHING ==========
+-- Saves that take several steps, each now done by one function: either all of it
+-- happens or none of it does. Made from the app one request at a time, a
+-- connection that dropped half-way left a recipe with no ingredients, or an
+-- empty shopping list. They run as whoever calls them, so the access rules
+-- (RLS) decide what they may touch, the same as before.
+
+-- ============ a recipe, with its ingredients and steps ============
+-- Makes a recipe (p_id null) or replaces one. Answers with its id and
+--   'saved'
+--   'gone'     it has been deleted, or isn't yours to change
+--   'changed'  someone else saved it since you opened it: p_seen is the
+--              updated_at you were shown, and what it is now comes back, to send
+--              if it's to be saved over all the same
+-- Leaving image_path out of p_recipe keeps the photo the recipe has.
+create or replace function public.save_recipe(
+  p_id uuid,
+  p_recipe jsonb,
+  p_ingredients jsonb,
+  p_steps jsonb,
+  p_seen timestamptz default null
+) returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare
+  v_id uuid := p_id;
+  v_room uuid := (p_recipe ->> 'room_id')::uuid;
+  v_updated timestamptz;
+begin
+  if v_id is null then
+    insert into public.recipes
+      (title, description, servings, prep_minutes, cook_minutes, difficulty, source_url, image_path, room_id)
+    values (
+      p_recipe ->> 'title', p_recipe ->> 'description', (p_recipe ->> 'servings')::int,
+      (p_recipe ->> 'prep_minutes')::int, (p_recipe ->> 'cook_minutes')::int, p_recipe ->> 'difficulty',
+      p_recipe ->> 'source_url', p_recipe ->> 'image_path', v_room)
+    returning id into v_id;
+  else
+    -- Held until the end, so two saves at once go one after the other.
+    select r.updated_at into v_updated from public.recipes r where r.id = v_id for update;
+    if not found then
+      return jsonb_build_object('status', 'gone');
+    end if;
+    if p_seen is not null and v_updated is distinct from p_seen then
+      return jsonb_build_object('status', 'changed', 'id', v_id, 'updated_at', v_updated);
+    end if;
+    update public.recipes r set
+      title = p_recipe ->> 'title',
+      description = p_recipe ->> 'description',
+      servings = (p_recipe ->> 'servings')::int,
+      prep_minutes = (p_recipe ->> 'prep_minutes')::int,
+      cook_minutes = (p_recipe ->> 'cook_minutes')::int,
+      difficulty = p_recipe ->> 'difficulty',
+      source_url = p_recipe ->> 'source_url',
+      image_path = case when p_recipe ? 'image_path' then p_recipe ->> 'image_path' else r.image_path end,
+      room_id = v_room,
+      -- Out of a room and into your own recipes, it becomes yours.
+      user_id = case when v_room is null then (select auth.uid()) else r.user_id end,
+      updated_at = clock_timestamp()
+    where r.id = v_id;
+    delete from public.ingredients where recipe_id = v_id;
+    delete from public.steps where recipe_id = v_id;
+  end if;
+
+  insert into public.ingredients (recipe_id, name, quantity, unit, category, position)
+  select v_id, i.name, i.quantity, i.unit, coalesce(i.category, 'Other'), i.position
+  from jsonb_to_recordset(p_ingredients)
+    as i(name text, quantity numeric, unit text, category text, position int);
+  insert into public.steps (recipe_id, step_number, text, image_path)
+  select v_id, s.step_number, s.text, s.image_path
+  from jsonb_to_recordset(p_steps)
+    as s(step_number int, text text, image_path text);
+
+  return jsonb_build_object('status', 'saved', 'id', v_id);
+end; $$;
+
+-- ============ adding to a shopping list ============
+-- Puts items on your own list (p_room null) or a room's. One that's already
+-- there unticked, under the same name and in the same unit, has the amount added
+-- to it and stays the same row, so a tick someone is making on it (or has made
+-- with no signal, to be sent later) still finds it. The app used to take the
+-- whole list off and put it back.
+create or replace function public.add_to_shopping_list(p_room uuid, p_items jsonb)
+returns void language plpgsql security invoker set search_path = '' as $$
+declare
+  v_me uuid := (select auth.uid());
+  v_row uuid;
+  i record;
+begin
+  -- One at a time per list, so two people adding the same thing at once make
+  -- one row of it.
+  perform pg_advisory_xact_lock(hashtextextended('shopping list ' || coalesce(p_room, v_me)::text, 0));
+  for i in
+    select * from jsonb_to_recordset(p_items)
+      as x(name text, quantity numeric, unit text, category text, is_food boolean, source_recipe_ids uuid[])
+  loop
+    select s.id into v_row
+    from public.shopping_list_items s
+    where not s.checked and s.is_food = i.is_food
+      and ((p_room is null and s.room_id is null and s.user_id = v_me) or s.room_id = p_room)
+      and lower(regexp_replace(btrim(s.name), '\s+', ' ', 'g')) = lower(regexp_replace(btrim(i.name), '\s+', ' ', 'g'))
+      and s.unit is not distinct from i.unit
+    order by s.created_at, s.id
+    limit 1;
+    if found then
+      update public.shopping_list_items s set
+        -- An amount added to a row without one is all that's known of it.
+        total_quantity = case
+          when s.total_quantity is null then i.quantity
+          when i.quantity is null then s.total_quantity
+          else round(s.total_quantity + i.quantity, 2) end,
+        source_recipe_ids = array(
+          select distinct unnest(s.source_recipe_ids || coalesce(i.source_recipe_ids, '{}')))
+      where s.id = v_row;
+    else
+      insert into public.shopping_list_items
+        (name, total_quantity, unit, category, is_food, source_recipe_ids, room_id)
+      values (
+        i.name, i.quantity, i.unit, coalesce(i.category, 'Other'), i.is_food,
+        coalesce(i.source_recipe_ids, '{}'), p_room);
+    end if;
+  end loop;
+end; $$;
+
+-- ============ finishing a shop ============
+-- Files the food that was bought under your ingredients and takes the ticked
+-- items off the list: those given, so one ticked since isn't lost. Answers how
+-- many came off.
+create or replace function public.complete_shopping(p_items uuid[], p_foods text[])
+returns integer language plpgsql security invoker set search_path = '' as $$
+declare n integer;
+begin
+  insert into public.pantry_items (name)
+  select distinct f from unnest(p_foods) as f where f <> ''
+  on conflict do nothing;
+  delete from public.shopping_list_items s where s.id = any(p_items) and s.checked;
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- ========== 10. VISITORS WITHOUT AN ACCOUNT ==========
+-- They have no business in the database: every page but the login asks you to
+-- sign in. The key they'd use is in every page's code, though, and with it they
+-- could call these functions (one returns a whole recipe, given its id) and
+-- listen for rows being deleted. The same goes for tables and functions added
+-- later, unless they say otherwise.
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+revoke execute on all functions in schema public from public, anon;
+alter default privileges in schema public revoke all on tables from anon;
+alter default privileges in schema public revoke all on sequences from anon;
+alter default privileges in schema public revoke execute on functions from anon;
+alter default privileges revoke execute on functions from public;
+grant execute on function
+  public.is_room_member(uuid), public.is_room_owner(uuid), public.can_access_recipe(uuid),
+  public.shares_room_with(uuid), public.accept_room_invite(uuid), public.invite_to_room(uuid, text),
+  public.my_pending_invites(), public.get_shareable_recipe(uuid),
+  public.save_recipe(uuid, jsonb, jsonb, jsonb, timestamptz), public.add_to_shopping_list(uuid, jsonb),
+  public.complete_shopping(uuid[], text[])
+  to authenticated, service_role;
+-- These only ever run from their triggers, which don't ask who may call them.
+revoke execute on function
+  public.handle_new_user(), public.handle_new_room(), public.keep_invite_target()
+  from authenticated;
