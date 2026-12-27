@@ -27,7 +27,7 @@ README or `CLAUDE.md`. File:line citations are exact.
 | H2 | 🟠 High | No rate limit on the import endpoint (SSRF/DoS amplifier) | `route.ts` (whole handler) | ✅ Fixed: 10 imports a minute per user (`rate-limit.ts`; per warm instance) |
 | H3 | 🟠 High | Image upload: no server-side MIME/size validation; public bucket | `storage.sql:1`, `image-upload.tsx:30` | ✅ Fixed: bucket takes JPEG/PNG/WebP up to 5 MiB; extension from the MIME type |
 | M1 | 🟡 Medium | Import tests mock the fetch → false confidence in "SSRF guard" | `route.test.ts:3`, `url-guard.test.ts` | ✅ Fixed: DNS→private, redirect→private and oversize tests (`fetch-html*.test.ts`) |
-| M2 | 🟡 Medium | Realtime `setAuth` called once — token-refresh propagation unproven | `room-realtime.tsx:41` | ✅ Answered: supabase-js re-auths the socket on token refresh (`room-realtime.tsx:81-94`) |
+| M2 | 🟡 Medium | Realtime `setAuth` called once — token-refresh propagation unproven | `room-realtime.tsx:41` | ✅ Fixed: supabase-js re-auths the socket on token refresh, but not in a background tab, whose channel is now joined again (§3e) |
 | M3 | 🟡 Medium | Build has a hard build-time dependency on Google Fonts | `layout.tsx:2,9` | ⏸ Kept, knowingly: it's the build that needs Google, never a visitor |
 | M4 | 🟡 Medium | `npm run lint` fails (19 errors, 2 warnings) | multiple | ✅ Fixed: lint exits 0 |
 | L1 | 🟢 Low | No CI (`.github/` absent) — nothing gates lint/test/build | repo root | ✅ Fixed: `ci.yml` runs lint, tests and build on every push |
@@ -267,8 +267,11 @@ stub resolver.
 > **Status (Oct 2026): ✅ Answered in the code.** `room-realtime.tsx:81-94` records why the
 > token is set once: supabase-js 2.108.2 re-auths the realtime socket itself on
 > `TOKEN_REFRESHED` (its `onAuthStateChange` → `realtime.setAuth`), which is active because the
-> ssr browser client uses the default auth. The long-lived-tab check below is still the way to
-> see it end to end.
+> ssr browser client uses the default auth.
+>
+> **Dec 2026: checked end to end, and half true.** With tokens that last 100 seconds, a page being
+> looked at stayed live, but one in a background tab didn't: the SDK stops renewing the token
+> there, and the server closes the channel for good. ✅ Fixed: it's joined again (§3e).
 
 **Current state:** `components/room-realtime.tsx:41-43` calls `supabase.realtime.setAuth(access_token)`
 exactly once, at subscribe time, using the session captured on mount.
@@ -381,79 +384,76 @@ You asked to actually understand this, from scratch. Here's the whole flow in pl
 then the exact interview answer.
 
 ### 3a. Which mechanism?
-**`postgres_changes`** — not `broadcast`, not `presence`. Confirmed at
-`components/room-realtime.tsx:100-104` (`channel.on('postgres_changes', …)`). Mentally:
+**`broadcast`, sent by the database itself, on private channels.** Mentally:
 
-> Postgres writes to its **Write-Ahead Log** → Supabase's Realtime server tails that WAL via
-> **logical replication** → for each change it checks **which subscribed users are allowed to
-> see that row (RLS)** → and pushes the change over a **WebSocket** to those users' browsers.
+> Something in a room changes → a **trigger** on that table calls `realtime.send()`, which puts a
+> message in `realtime.messages` → Supabase's Realtime server picks it up from Postgres's
+> **Write-Ahead Log** → and pushes it over a **WebSocket** to everyone on that room's channel, who
+> were each checked, **as they joined**, against a policy on `realtime.messages`.
 
-### 3b. What's published, and the `REPLICA IDENTITY FULL` trick
-`supabase/migrations/20260704120000_realtime_rooms.sql` adds six tables to the
-`supabase_realtime` publication and sets `REPLICA IDENTITY FULL` on each (`realtime_rooms.sql:18-21,40`):
+The message says **that** something has changed, never what. The page then asks the server for
+itself again.
 
-`recipes`, `shopping_list_items`, `meal_plan_entries`, `room_members`, `room_invites`, `rooms`.
+**Until December it was `postgres_changes`**, where Realtime sends out the changed rows
+themselves, each checked against the reader's `SELECT` policy. The catch, and the reason it went:
+that check can't be made for a row that's gone. Supabase sends a `DELETE` to **every** subscriber
+whose filter matches, with the row's `id` in it. So any account could hear that something had been
+deleted somewhere, and by filtering on a guess (`name=eq.milk`) find out whether that was it. Tried
+out and confirmed on a local Supabase; no setting closes it.
 
-(A pgTAP test, `supabase/tests/realtime_publication.test.sql`, asserts exactly these six are
-published *and* have full replica identity — and since L9, CI runs it.)
-
-**Why `REPLICA IDENTITY FULL` matters** (great "why" to volunteer in an interview): by default a
-change event only carries the row's **primary key** for `UPDATE`/`DELETE`. But the client filters
-by `room_id` (below), and on a `DELETE` the PK alone doesn't tell the client *which room* the
-deleted row belonged to. `FULL` makes the WAL record include the **entire old row**, so the
-`room_id=eq.<id>` filter still matches on deletes. The migration comment
-(`realtime_rooms.sql:12-14`) says exactly this.
+### 3b. The database's side (`migrations/20261227150000_tell_open_pages.sql`)
+- **One channel for each room, `room:<id>`, and one for each person's own plan, `plan:<user id>`.**
+- **Triggers** on `rooms`, `room_members`, `room_invites`, `recipes`, `shopping_list_items` and
+  `meal_plan_entries`, all running `tell_open_pages()`. They run once for each **statement**, not
+  each row, and look at the rows it changed (its transition tables) to see whose channels to tell:
+  thirty items added at once are one message, and a recipe moved between rooms is one in each.
+  A message leaves with the transaction that sent it: nothing is said of a change that's rolled
+  back.
+- **The policy "hear of changes"** on `realtime.messages`: a room's channel is for its members, a
+  plan's for whose plan it is. There's no policy for sending, so no one but the database can.
+- If telling the pages fails, the change is saved all the same.
+- `supabase/tests/live_pages.test.sql` checks all of this, in CI too.
 
 ### 3c. The client flow (`components/room-realtime.tsx`, invisible `null`-rendering subscribers)
-Since October there are two: `RoomRealtime` on a room's pages, and `PlanRealtime` on your own
-plan (mounted by `app/plan/layout.tsx`; your meals have no `room_id`, so it filters on
-`user_id=eq.<you>`, `:53`). Both hand their tables to one shared `refreshOnChange()`
-(`:64-121`), which does steps 2–7. Line numbers here are as of 31 Oct 2026.
-1. **Mount / guard** (`:27-28`): runs in a `useEffect` keyed on `roomId`; bails if no room.
-2. **Auth the socket** (`:92-94`): `getSession()`, then `supabase.realtime.setAuth(access_token)`.
-   This is the crucial bit — the JWT is what lets the Realtime server evaluate **your** RLS, so
-   you only receive rows you're allowed to `SELECT`.
-3. **Open one channel** (`:98`): `supabase.channel('room:<roomId>')` (or `'plan'`).
-4. **Subscribe to changes** (`:29-33`, `:99-105`): for each room-scoped table, listen to `event: '*'` with
-   `filter: room_id=eq.<roomId>`; plus the `rooms` row itself keyed by `id=eq.<roomId>` (a rename
-   or delete of the room).
-5. **React to a change** (`:75-78`): every event just asks for a **debounced (300 ms)** refresh
-   of the page: a server action that calls `refresh()` (`app/actions.ts`). It does **not** patch
-   state client-side — it re-runs the server components so the page re-renders from fresh DB
-   reads. This is the key design choice: **"notify, then refetch,"** not "apply deltas." *(Until
-   December this was `router.refresh()`, which loads the whole page anew when its request fails:
-   with no signal, that left the offline page in place of the plan.)*
-6. **Subscribe callback / reconnect** (`:107-111`): on `SUBSCRIBED`, a `connectedOnce` flag
-   distinguishes the **first** connect (SSR data is already fresh → do nothing) from a
-   **re-subscribe after a network drop** (→ `scheduleRefresh()` to catch up on anything missed
-   while offline). `supabase-js` auto-reconnects the socket and re-joins channels, which re-fires
-   this callback — that's what makes the catch-up fire.
-7. **Cleanup on unmount** (`:116-120`): sets `cancelled`, clears the debounce timer, and
-   `supabase.removeChannel(channel)`. **No leak** — this is done correctly. (If you skipped
-   `removeChannel`, every navigation would leak a socket subscription.)
+`RoomRealtime` is mounted by the layout of a room's pages, `PlanRealtime` by that of your own plan.
+Both only name their channel; `refreshOnChange()` does the rest:
+1. **Auth the socket:** `getSession()`, then `supabase.realtime.setAuth(access_token)`. The token is
+   what the policy sees you by.
+2. **Join** the one channel, with `private: true`: that's what makes Realtime ask the policy.
+3. **React to a change:** every message just asks for a **debounced (300 ms)** refresh of the page: a
+   server action that calls `refresh()` (`app/actions.ts`). It does **not** patch state
+   client-side — it re-runs the server components, so the page re-renders from fresh DB reads.
+   This is the key design choice: **"notify, then refetch,"** not "apply deltas."
+4. **Catch up on what was missed:** on joining again after a drop, on coming back to the page after
+   five seconds or more away, on coming back online, and when the first connection took that long.
+5. **Join again when the server closes the channel:** see 3e.
+6. **Cleanup on unmount:** clears its timers and listeners, and `supabase.removeChannel(channel)`.
+   (If you skipped `removeChannel`, every navigation would leak a subscription.)
 
 ### 3d. Why it's secure (say this with confidence)
-Realtime here is only as safe as RLS — and the RLS is thorough. Every room table enables RLS with
-membership-scoped policies built on `SECURITY DEFINER` helpers (`is_room_member`, `is_room_owner`,
-`can_access_recipe`), each pinned with `set search_path = ''`
-(`migrations/20260628220000_rooms.sql:34-51,90-152`; `meal_plan.sql:15-29`). Because Realtime
-applies your `SELECT` policy per event, a non-member simply **never receives** another room's
-changes — which is why the component's comment can say "no manual authorization needed here"
-(`room-realtime.tsx:21-22`). That's the sentence that turns "I used Supabase realtime" into "I
-understand my trust boundary."
+Two locks. **Who may listen** is one policy, checked when someone joins and again with each new
+token: a non-member, a visitor, or someone who's been taken out of the room is refused the channel.
+**What there is to hear** is nothing but "changed": what changed is read by the server, as you,
+under the same RLS as any other page. So even someone taken out of a room a minute ago, whose
+channel is still open, learns no more than that something went on there.
 
 ### 3e. Does state re-sync on reconnect, or go stale?
-**Re-syncs** — by design (3c step 6). While disconnected you miss events, but the moment the
-channel re-subscribes, `connectedOnce` forces a refresh that re-pulls current server state, so
-you converge. The one edge to keep honest about was M2 (token expiry vs. `setAuth`),
-now answered in the code: the SDK re-auths the socket on refresh.
+**Re-syncs** — by design (3c, step 4). While disconnected you miss messages, but the moment the
+channel is joined again the page re-pulls current server state, so you converge.
+
+The edge to know about is **the token running out** (after an hour; M2). In a tab you're looking at,
+supabase-js renews it and passes it on to the socket. In one left in the background it doesn't, and
+the server then closes the channel for good. The page caught up when you came back to it, but heard
+nothing from then on, until December: now it joins again, with a new token.
 
 ### 3f. Tradeoffs to have ready
 - **Refetch-the-page vs. granular updates:** simple and always-consistent (server is the single
   source of truth), at the cost of re-rendering more than strictly changed. Fine at this scale;
   you'd move to targeted cache updates only if bandwidth/re-render cost showed up.
-- **300 ms debounce:** coalesces bursts (e.g. bulk shopping-list edits) into one refresh.
-- **Per-row `room_id` filter + `FULL` replica identity:** covered above.
+- **300 ms debounce:** coalesces several changes in a row into one refresh.
+- **Broadcast vs. `postgres_changes`:** a trigger on each table to look after, in exchange for
+  outsiders hearing nothing, one message a change however many rows, and one membership check on
+  joining in place of one for every row and every listener.
 
 ---
 
@@ -481,8 +481,9 @@ now answered in the code: the SDK re-auths the socket on refresh.
   replaced, those of a deleted room, and, a week on, those uploaded for a recipe that was never
   saved.
 - **"Walk me through your realtime."** → §3.
-- **"What happens when the JWT expires on an open tab?"** → supabase-js re-auths the realtime
-  socket on `TOKEN_REFRESHED`; the component sets the token once, for the first subscribe (M2).
+- **"What happens when the JWT expires on an open tab?"** → supabase-js renews it and re-auths the
+  realtime socket (`TOKEN_REFRESHED`). Not in a tab in the background, though: there the server
+  closes the channel, and the component joins it again with a new token (§3e).
 
 ---
 
@@ -556,8 +557,6 @@ Left as they are, knowingly:
 - The photo bucket is public (H3): the photo of a recipe there is shows to whoever has its
   address, which can't be guessed or listed any more. One that has been deleted may still come
   from a cache for some hours.
-- Realtime sends the id of a deleted row, and nothing else of it, to signed-in users outside the
-  room: a limit of Supabase's `postgres_changes`.
 - A meal ticked as eaten is faded to 30%, less than small text should have: that's what tells it
   from the rest at a glance.
 

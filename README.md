@@ -29,7 +29,7 @@ RecipeGo is a multi-user recipe management app where every cook has their own pr
 | URL import | `htmlparser2` reads the page's own recipe data (JSON-LD) in `/api/import-recipe`; `undici` fetches it, from public addresses only |
 | Request interceptor | `src/proxy.ts` (Next.js 16 renamed `middleware.ts` → `proxy.ts`) |
 | Tests | Vitest (unit + route handler tests); `supabase test db` for pgTAP RLS tests |
-| DB migrations | Versioned SQL files in `supabase/migrations/` (profiles, recipes, storage, rooms, meal planner, realtime, and more) |
+| DB migrations | Versioned SQL files in `supabase/migrations/` (profiles, recipes, storage, rooms, meal planner, live pages, and more) |
 
 ---
 
@@ -81,7 +81,7 @@ npx supabase db push
 
 Your project ref is the subdomain part of your Supabase URL — if your URL is `https://abcdefghijklm.supabase.co`, the ref is `abcdefghijklm`.
 
-`npx supabase db push` applies every migration in order (profiles, recipes, shopping list, storage, rooms, meal planner, realtime, and more). You only need to run this once per environment, or again when new migrations are added.
+`npx supabase db push` applies every migration in order (profiles, recipes, shopping list, storage, rooms, meal planner, live pages, and more). You only need to run this once per environment, or again when new migrations are added.
 
 ### 4. Start the development server
 
@@ -223,8 +223,8 @@ Run through this checklist after your first deployment (or after any migration c
 - [ ] **Tick off an eaten meal.** On the plan, press ✓ on a meal → it stays in its slot, faded, and is still faded after a reload; "Add this week to shopping list" leaves it out. Press ✓ again → it's back to normal. (Requires the `20261006120000_meal_plan_eaten.sql` migration to be applied.)
 - [ ] **Pick a recipe on a phone.** On the plan, press "+ Add" → a sheet rises from the bottom with each recipe's photo (or a plate when it has none); the list scrolls, the page behind it doesn't, and the search box stays above the keyboard. On a computer it's the usual dialog in the middle.
 - [ ] **Land on today.** On a phone, open the plan on the current week → today's card is outlined and labelled "Today", and if today is further down the week the page has scrolled to it, just under the pinned pill row. Open next week → no card is marked.
-- [ ] **Live room sync (two browsers).** Sign in as two different members of the same room in two separate browsers (or a normal + incognito window), both open the same room. In browser A: check a shopping-list item, add a recipe, tick a meal on the room's plan, rename the room, or accept an invite → browser B reflects the change within ~1 second **without reloading**. (Requires the `20260704120000_realtime_rooms.sql` migration to be applied and Realtime enabled for the project.)
-- [ ] **Live plan sync (two tabs).** Open your own plan in two tabs (or on your phone and your computer). Tick a meal in one → the other fades it within ~1 second **without reloading**; untick it → it's back to normal. (Same migration and Realtime setting as room sync.)
+- [ ] **Live room sync (two browsers).** Sign in as two different members of the same room in two separate browsers (or a normal + incognito window), both open the same room. In browser A: check a shopping-list item, add a recipe, tick a meal on the room's plan, rename the room, or accept an invite → browser B reflects the change within ~1 second **without reloading**. (Requires the `20261227150000_tell_open_pages.sql` migration to be applied.)
+- [ ] **Live plan sync (two tabs).** Open your own plan in two tabs (or on your phone and your computer). Tick a meal in one → the other fades it within ~1 second **without reloading**; untick it → it's back to normal. (Same migration as room sync.)
 - [ ] **Sign out.** Click sign out → you are redirected to `/login`. Opening another page (e.g. `/plan`) while signed out also leads to `/login`, and back to that page once signed in.
 
 ---

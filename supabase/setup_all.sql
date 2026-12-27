@@ -475,40 +475,68 @@ $$;
 
 grant execute on function public.get_shareable_recipe(uuid) to authenticated;
 
--- ========== 6. REALTIME (room live sync) ==========
--- (paste the two do-blocks from 20260704120000_realtime_rooms.sql here)
-do $$
+-- ========== 6. LIVE PAGES ==========
+-- An open page follows what others change in its room, and one's own plan what
+-- one changes on another device. The database itself tells them, on a channel of
+-- their own for each room, and for each person's own plan, that something has
+-- changed. Not what: the page asks the server for itself again, which knows who
+-- may see what.
+
+-- Who may listen: a room's members to the room's channel, and everyone to that
+-- of their own plan. Supabase asks as they join it, and again now and then.
+create policy "hear of changes" on realtime.messages for select to authenticated using (
+  extension = 'broadcast' and (
+    (select realtime.topic()) = 'plan:' || (select auth.uid())
+    or exists (
+      select 1 from public.room_members m
+      where m.user_id = (select auth.uid()) and 'room:' || m.room_id = (select realtime.topic())
+    )
+  )
+);
+
+-- Run once for each statement that changes one of the tables below, however
+-- many rows it does. The trigger's argument works out a row's channel (null: no
+-- page listens for it). Both the old and the new, for what moves between rooms.
+create function public.tell_open_pages()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  channel text;
 begin
-  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    create publication supabase_realtime;
-  end if;
+  for channel in execute format(
+    case tg_op
+      when 'INSERT' then 'select distinct %1$s from new_rows'
+      when 'DELETE' then 'select distinct %1$s from old_rows'
+      else 'select %1$s from old_rows union select %1$s from new_rows'
+    end, tg_argv[0])
+  loop
+    if channel is not null then perform realtime.send('{}', 'changed', channel, true); end if;
+  end loop;
+  return null;
+exception when others then
+  -- The change itself matters more than others hearing of it at once.
+  raise warning 'Could not tell the open pages: %', sqlerrm;
+  return null;
 end $$;
+revoke execute on function public.tell_open_pages() from public, anon, authenticated;
 
 do $$
 declare
-  t text;
-  room_tables text[] := array[
-    'recipes', 'shopping_list_items', 'meal_plan_entries',
-    'room_members', 'room_invites', 'rooms'
-  ];
-  pub_all boolean;
+  told record;
 begin
-  select puballtables into pub_all from pg_publication where pubname = 'supabase_realtime';
-  foreach t in array room_tables loop
-    -- Skip tables not present in this database (keeps the aggregate
-    -- setup_all.sql runnable even if a table's DDL was not folded in yet).
-    if to_regclass('public.' || t) is null then
-      raise notice 'realtime: skipping missing table %', t;
-      continue;
-    end if;
-    if coalesce(pub_all, false) = false
-       and not exists (
-         select 1 from pg_publication_tables
-         where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
-       ) then
-      execute format('alter publication supabase_realtime add table public.%I', t);
-    end if;
-    execute format('alter table public.%I replica identity full', t);
+  for told in select * from (values
+    ('rooms',               '''room:'' || id'),
+    ('room_members',        '''room:'' || room_id'),
+    ('room_invites',        '''room:'' || room_id'),
+    ('recipes',             '''room:'' || room_id'),
+    ('shopping_list_items', '''room:'' || room_id'),
+    ('meal_plan_entries',   'coalesce(''room:'' || room_id, ''plan:'' || user_id)')
+  ) as t(table_name, channel) loop
+    execute format('create trigger tell_open_pages_insert after insert on public.%I referencing new table as new_rows
+      for each statement execute function public.tell_open_pages(%L)', told.table_name, told.channel);
+    execute format('create trigger tell_open_pages_update after update on public.%I referencing old table as old_rows new table as new_rows
+      for each statement execute function public.tell_open_pages(%L)', told.table_name, told.channel);
+    execute format('create trigger tell_open_pages_delete after delete on public.%I referencing old table as old_rows
+      for each statement execute function public.tell_open_pages(%L)', told.table_name, told.channel);
   end loop;
 end $$;
 

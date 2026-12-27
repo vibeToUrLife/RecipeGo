@@ -6,7 +6,7 @@ import { RoomRealtime, PlanRealtime } from '@/components/room-realtime'
 const refresh = vi.fn(async () => ({}))
 vi.mock('@/app/actions', () => ({ refreshPageAction: () => refresh() }))
 
-let channels: string[] = []
+let channels: unknown[][] = []
 let watched: unknown[] = []
 let handlers: Array<() => void> = []
 let subscribeCb: ((status: string) => void) | undefined
@@ -15,8 +15,8 @@ const setAuth = vi.fn()
 const getSession = vi.fn()
 
 const channel = {
-  on(_event: string, config: unknown, cb: () => void) {
-    watched.push(config)
+  on(type: string, filter: unknown, cb: () => void) {
+    watched.push([type, filter])
     handlers.push(cb)
     return this
   },
@@ -29,8 +29,8 @@ const channel = {
 
 vi.mock('@/utils/supabase/client', () => ({
   createClient: () => ({
-    channel: (name: string) => {
-      channels.push(name)
+    channel: (...asked: unknown[]) => {
+      channels.push(asked)
       return channel
     },
     removeChannel,
@@ -59,19 +59,12 @@ describe('RoomRealtime', () => {
     expect(setAuth).toHaveBeenCalledWith('tok')
   })
 
-  it("listens to every room table, the plan's included, narrowed to this room", async () => {
-    render(<RoomRealtime roomId="room-1" />)
+  // Private: Realtime asks the database whether they may listen.
+  it("listens to the room's own channel, as the database names it, for word of a change", async () => {
+    render(<RoomRealtime roomId="AB12-cd" />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
-    expect(channels).toEqual(['room:room-1'])
-    const change = (table: string, filter: string) => ({ event: '*', schema: 'public', table, filter })
-    expect(watched).toEqual([
-      change('recipes', 'room_id=eq.room-1'),
-      change('shopping_list_items', 'room_id=eq.room-1'),
-      change('meal_plan_entries', 'room_id=eq.room-1'),
-      change('room_members', 'room_id=eq.room-1'),
-      change('room_invites', 'room_id=eq.room-1'),
-      change('rooms', 'id=eq.room-1'),
-    ])
+    expect(channels).toEqual([['room:ab12-cd', { config: { private: true } }]])
+    expect(watched).toEqual([['broadcast', { event: 'changed' }]])
   })
 
   it('debounces a burst of changes into a single refresh', async () => {
@@ -107,14 +100,65 @@ describe('RoomRealtime', () => {
   })
 })
 
+describe('a connection that comes late, or ends', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+
+  it('catches up when it took a while to connect the first time', async () => {
+    let answer = (_: unknown) => {}
+    getSession.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    render(<RoomRealtime roomId="room-1" />)
+    await vi.advanceTimersByTimeAsync(6_000)
+    answer({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } } })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  // The token ran out in a tab left in the background, where nothing renews it.
+  it('connects again, as whoever is signed in by then, when the server closes it', async () => {
+    render(<PlanRealtime />)
+    await settle()
+    getSession.mockResolvedValue({ data: { session: { access_token: 'newer', user: { id: 'user-1' } } } })
+    subscribeCb!('CLOSED')
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(channels).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(channels).toHaveLength(2)
+    expect(setAuth).toHaveBeenLastCalledWith('newer')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(refresh).toHaveBeenCalledTimes(1) // what it missed meanwhile
+  })
+
+  it('keeps trying while there’s no signal to renew the token with', async () => {
+    getSession.mockResolvedValue({ data: { session: null }, error: new Error('Failed to fetch') })
+    render(<PlanRealtime />)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(channels).toEqual([])
+    getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } }, error: null })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(channels).toHaveLength(1)
+  })
+
+  it('stops once the page is left', async () => {
+    const { unmount } = render(<PlanRealtime />)
+    await settle()
+    subscribeCb!('CLOSED')
+    unmount()
+    subscribeCb!('CLOSED') // as the library says when a page closes its own
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(channels).toHaveLength(1)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+})
+
 describe('PlanRealtime', () => {
   it("listens to the signed-in user's own planned meals", async () => {
     render(<PlanRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     expect(setAuth).toHaveBeenCalledWith('tok')
-    expect(watched).toEqual([
-      { event: '*', schema: 'public', table: 'meal_plan_entries', filter: 'user_id=eq.user-1' },
-    ])
+    expect(channels).toEqual([['plan:user-1', { config: { private: true } }]])
+    expect(watched).toEqual([['broadcast', { event: 'changed' }]])
   })
 
   it('re-pulls the plan once for a burst of changes, such as a meal ticked as eaten elsewhere', async () => {
