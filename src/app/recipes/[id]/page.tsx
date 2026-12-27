@@ -1,17 +1,20 @@
 import { notFound } from 'next/navigation'
-import { getRecipe } from '@/lib/data/recipes'
+import { getRecipe, getSharedRecipe } from '@/lib/data/recipes'
 import { AppNav } from '@/components/app-nav'
 import { RecipeDetail } from '@/components/recipe-detail'
+import { SharedRecipe } from '@/components/shared-recipe'
 
 export default async function RecipePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const recipe = await getRecipe(id)
-  if (!recipe) notFound()
+  // Not one of theirs: then they were sent the link to it, or it's gone.
+  const shared = recipe ? null : await getSharedRecipe(id)
+  if (!recipe && !shared) notFound()
   return (
     <>
-      <AppNav roomId={recipe.room_id} />
+      <AppNav roomId={recipe?.room_id} />
       <main className="mx-auto max-w-3xl px-4 py-6">
-        <RecipeDetail recipe={recipe} />
+        {recipe ? <RecipeDetail recipe={recipe} /> : <SharedRecipe id={id} recipe={shared!} />}
       </main>
     </>
   )

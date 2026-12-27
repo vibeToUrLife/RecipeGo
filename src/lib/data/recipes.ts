@@ -1,6 +1,7 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import type { Recipe, LibraryRecipe, RecipeWithChildren, RecipeFormData } from '@/lib/db-types'
+import type { ImportedRecipe } from '@/lib/recipe/types'
 import { isUuid } from '@/lib/is-uuid'
 
 // The database hands over at most 1000 rows a request and leaves the rest out
@@ -70,6 +71,32 @@ export async function getRecipe(id: string): Promise<RecipeWithChildren | null> 
   r.ingredients = (r.ingredients ?? []).sort((a, b) => a.position - b.position)
   r.steps = (r.steps ?? []).sort((a, b) => a.step_number - b.step_number)
   return r
+}
+
+// A recipe as its Share link gives it out: for anyone signed in who has the
+// link to read, and to take a copy of (see get_shareable_recipe in the
+// database). The link is kept as where the copy is from.
+export async function getSharedRecipe(id: string, link = ''): Promise<ImportedRecipe | null> {
+  if (!isUuid(id)) return null
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('get_shareable_recipe', { rid: id })
+  if (error) throw error
+  if (!data) return null
+  const r = data as Pick<Recipe, 'title' | 'description' | 'servings' | 'prep_minutes' | 'cook_minutes'> & {
+    ingredients: { name: string; quantity: number | null; unit: string | null }[]
+    steps: string[]
+  }
+  return {
+    name: r.title,
+    description: r.description ?? undefined,
+    servings: r.servings,
+    prepMinutes: r.prep_minutes ?? undefined,
+    cookMinutes: r.cook_minutes ?? undefined,
+    ingredients: [],
+    structuredIngredients: r.ingredients,
+    instructions: r.steps.filter(Boolean),
+    sourceUrl: link,
+  }
 }
 
 // What came of saving a recipe (see save_recipe in the database, which does all

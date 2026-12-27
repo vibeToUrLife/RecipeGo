@@ -225,6 +225,19 @@ describe('an import', () => {
     expect(toast.success).toHaveBeenCalledWith('form.importedOk')
   })
 
+  it('can be what the form opens with, as for a recipe someone shared', async () => {
+    vi.mocked(saveRecipe).mockResolvedValue(null)
+    render(<RecipeForm rooms={[]} imported={imported} />)
+    expect(box('form.title').value).toBe('Pancakes')
+    expect(box('form.servings').value).toBe('4')
+    expect(names()).toEqual(['flour'])
+    expect(screen.getByRole('status')).toHaveTextContent('form.importedOk')
+    expect(screen.queryByText('import')).toBeNull() // no box for another
+    await userEvent.click(saveButton())
+    expect(sent().get('title')).toBe('Pancakes')
+    expect(sent().get('source_url')).toBe(imported.sourceUrl)
+  })
+
   it('takes the place of the import before it without asking, also of the same link', () => {
     render(<RecipeForm rooms={[]} />)
     arrive(imported)

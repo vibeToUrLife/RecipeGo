@@ -25,14 +25,20 @@ import { useT } from '@/components/i18n-provider'
 
 type FormState = (NonNullable<SaveRecipeState> & { times: number }) | null
 
-// The form for a new recipe, with the box to import one over it, or for
-// changing one. Filling it anew (from an import, or with what was typed before
+// The form for a new recipe, with the box to import one over it, for one
+// imported already, or for changing one. Filling it anew (from an import, or with what was typed before
 // the page had to be loaded again) starts its fields over with other values.
-export function RecipeForm({ recipe, rooms, defaultRoomId }: { recipe?: RecipeWithChildren; rooms: Room[]; defaultRoomId?: string | null }) {
+export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
+  recipe?: RecipeWithChildren
+  imported?: ImportedRecipe | null
+  rooms: Room[]
+  defaultRoomId?: string | null
+}) {
   const t = useT()
   const id = recipe?.id ?? null
   const form = useRef<HTMLFormElement>(null)
-  const fresh = () => (recipe ? recipeValues(recipe) : blankValues(defaultRoomId))
+  const blank = blankValues(defaultRoomId)
+  const fresh = () => (recipe ? recipeValues(recipe) : imported ? importedValues(imported, blank) : blank)
   const [filled, setFilled] = useState(() => ({ times: 0, values: fresh(), restored: false }))
   // An import that would take the place of something typed, till that's agreed to.
   const [arrived, setArrived] = useState<ImportedRecipe | null>(null)
@@ -90,7 +96,8 @@ export function RecipeForm({ recipe, rooms, defaultRoomId }: { recipe?: RecipeWi
 
   return (
     <>
-      {!recipe && (
+      {imported && <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">{t('form.importedOk')}</p>}
+      {!recipe && !imported && (
         <>
           <ImportBar onImported={onImported} />
           <div className="mb-5 flex items-center gap-3 text-xs uppercase tracking-wider text-muted-foreground">

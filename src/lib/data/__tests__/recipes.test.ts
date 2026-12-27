@@ -7,7 +7,7 @@ vi.mock('server-only', () => ({}))
 
 const db = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => db.client }))
-import { createRecipe, getRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import { createRecipe, getRecipe, getSharedRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
 import type { RecipeFormData } from '@/lib/db-types'
 
 const ME = '11111111-2222-4333-8444-555555555555'
@@ -26,6 +26,28 @@ describe('getRecipe', () => {
     answering(() => ({ error: { code: '22P02', message: 'invalid input syntax for type uuid' } }))
     for (const id of [ME.slice(0, -1), 'soup', `${ME} `]) expect(await getRecipe(id)).toBeNull()
     await expect(getRecipe(ME)).rejects.toMatchObject({ code: '22P02' })
+  })
+})
+
+describe('getSharedRecipe', () => {
+  it('gives what a copy is made of, amounts and all', async () => {
+    answering(() => ({ data: {
+      title: 'Laksa', description: null, servings: 2, prep_minutes: null, cook_minutes: 40, source_url: null,
+      ingredients: [{ name: 'prawns', quantity: 0.333, unit: 'kg' }], steps: ['Boil.', '', 'Serve.'],
+    } }))
+    expect(await getSharedRecipe(ME, 'https://recipego.example/recipes/1')).toEqual({
+      name: 'Laksa', servings: 2, cookMinutes: 40, sourceUrl: 'https://recipego.example/recipes/1',
+      ingredients: [], structuredIngredients: [{ name: 'prawns', quantity: 0.333, unit: 'kg' }],
+      instructions: ['Boil.', 'Serve.'], // the one in between was only a photo, which isn't shared
+    })
+  })
+
+  it('finds nothing for a recipe that’s gone or a link that lost a letter, but says when it couldn’t look', async () => {
+    answering(() => ({ data: null }))
+    expect(await getSharedRecipe(ME)).toBeNull()
+    answering(() => ({ error: { code: '22P02' } }))
+    expect(await getSharedRecipe(ME.slice(0, -1))).toBeNull()
+    await expect(getSharedRecipe(ME)).rejects.toMatchObject({ code: '22P02' })
   })
 })
 

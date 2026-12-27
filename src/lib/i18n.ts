@@ -73,8 +73,10 @@ const EN: Record<string, string> = {
   'detail.fewer': 'Fewer servings',
   'detail.more': 'More servings',
   'detail.min': '{n} min',
-  'detail.shareCopied': 'Link copied — paste it into “Import from a website” to add this recipe.',
+  'detail.shareCopied': 'Link copied. Anyone signed in to RecipeGo can open it and add the recipe to theirs.',
   'detail.shareCopyManual': 'Copy this link to share',
+  'shared.note': 'This recipe was shared with you by link. Add it to your recipes to cook from it, plan it or change it.',
+  'shared.add': 'Add to my recipes',
   'detail.addedToList': 'Added to shopping list',
   'detail.addToListFailed': 'Failed to add to shopping list',
 
@@ -542,8 +544,10 @@ const ZH: Record<string, string> = {
   'detail.fewer': '减少份量',
   'detail.more': '增加份量',
   'detail.min': '{n} 分钟',
-  'detail.shareCopied': '链接已复制——粘贴到“从网站导入”即可添加此食谱。',
+  'detail.shareCopied': '链接已复制。对方登录 RecipeGo 打开后，就能把它加到自己的食谱里。',
   'detail.shareCopyManual': '复制此链接以分享',
+  'shared.note': '这是别人用链接分享给你的食谱。加到你的食谱里，就能跟着做、排进计划或修改。',
+  'shared.add': '加到我的食谱',
   'detail.addedToList': '已加入购物清单',
   'detail.addToListFailed': '加入购物清单失败',
 

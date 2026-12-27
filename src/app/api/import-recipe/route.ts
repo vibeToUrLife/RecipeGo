@@ -5,6 +5,7 @@ import { findRecipe } from '@/lib/recipe/json-ld'
 import { normalizeRecipe } from '@/lib/recipe/normalize'
 import { isBlockedImportUrl } from '@/lib/recipe/url-guard'
 import { createClient } from '@/utils/supabase/server'
+import { getSharedRecipe } from '@/lib/data/recipes'
 import { rateLimit } from '@/lib/rate-limit'
 import type { ImportedRecipe, ImportProblem } from '@/lib/recipe/types'
 
@@ -23,43 +24,6 @@ function internalRecipeId(url: string, reqHost: string | null): string | null {
     return m ? m[1] : null
   } catch {
     return null
-  }
-}
-
-function ingredientLine(i: { name: string; quantity: number | null; unit: string | null }): string {
-  const qty = i.quantity != null ? String(i.quantity) : ''
-  const unit = qty ? (i.unit ?? '') : '' // a bare unit can't be reconstructed by the parser
-  return [qty, unit, i.name].map((p) => (p ?? '').toString().trim()).filter(Boolean).join(' ')
-}
-
-async function importSharedRecipe(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  rid: string,
-  url: string,
-): Promise<ImportedRecipe | null> {
-  const { data, error } = await supabase.rpc('get_shareable_recipe', { rid })
-  if (error || !data) return null
-  const r = data as {
-    title: string | null
-    description: string | null
-    servings: number | null
-    prep_minutes: number | null
-    cook_minutes: number | null
-    source_url: string | null
-    ingredients: { name: string; quantity: number | null; unit: string | null }[]
-    steps: string[]
-  }
-  const ings = r.ingredients ?? []
-  return {
-    name: r.title ?? '',
-    description: r.description ?? undefined,
-    servings: r.servings ?? null,
-    prepMinutes: r.prep_minutes ?? undefined,
-    cookMinutes: r.cook_minutes ?? undefined,
-    ingredients: ings.map(ingredientLine).filter(Boolean), // string fallback
-    structuredIngredients: ings, // preferred — no lossy round-trip
-    instructions: (r.steps ?? []).filter(Boolean),
-    sourceUrl: url,
   }
 }
 
@@ -100,12 +64,12 @@ export async function POST(req: Request) {
   // A shared RecipeGo link → read the recipe directly (share-by-link).
   // Use the proxy-set host, never the client-controlled Host header.
   const rid = internalRecipeId(url, req.headers.get('x-forwarded-host') ?? req.headers.get('host'))
-  if (rid) {
-    const shared = await importSharedRecipe(supabase, rid, url)
-    return shared ? NextResponse.json(shared) : byHand(url, { problem: 'missing' })
-  }
 
   try {
+    if (rid) {
+      const shared = await getSharedRecipe(rid, url)
+      return shared ? NextResponse.json(shared) : byHand(url, { problem: 'missing' })
+    }
     const page = readPage(await fetchHtml(url))
     const found = findRecipe(page.jsonLd)
     const recipe = found && normalizeRecipe(found, url, page.title)
