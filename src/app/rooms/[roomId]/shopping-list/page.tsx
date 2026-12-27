@@ -4,6 +4,7 @@ import { RoomSubNav } from '@/components/room-subnav'
 import { ShoppingListView } from '@/components/shopping-list-view'
 import { getRoom } from '@/lib/data/rooms'
 import { getShoppingList } from '@/lib/data/shopping'
+import { createClient } from '@/utils/supabase/server'
 import { getT } from '@/lib/i18n-server'
 import { CartIcon } from '@/components/icons'
 
@@ -13,7 +14,8 @@ export default async function RoomShoppingListPage({
   params: Promise<{ roomId: string }>
 }) {
   const { roomId } = await params
-  const [room, items, t] = await Promise.all([getRoom(roomId), getShoppingList(roomId), getT()])
+  const supabase = await createClient()
+  const [room, items, { data: { user } }, t] = await Promise.all([getRoom(roomId), getShoppingList(roomId), supabase.auth.getUser(), getT()])
   if (!room) notFound()
 
   // When this was rendered, so a copy kept for offline can tell it's old.
@@ -25,7 +27,7 @@ export default async function RoomShoppingListPage({
       <main className="mx-auto max-w-2xl px-4 py-6">
         <h1 className="mb-4 flex items-center gap-2 font-serif text-2xl wrap-anywhere text-primary"><CartIcon className="size-6" />{t('shop.roomTitle', { room: room.name })}</h1>
         <RoomSubNav roomId={roomId} />
-        <ShoppingListView items={items} roomId={roomId} renderedAt={renderedAt} />
+        <ShoppingListView items={items} roomId={roomId} userId={user?.id} renderedAt={renderedAt} />
       </main>
     </>
   )

@@ -13,87 +13,110 @@ import {
 } from '@/lib/offline-list'
 
 const KEY = 'recipego:unsent-ticks'
+const ALEX = 'alex', BO = 'bo'
 
 beforeEach(() => {
-  for (const id of Object.keys(unsentTicks())) forgetTick(id)
+  for (const who of [ALEX, BO, undefined]) for (const id of Object.keys(unsentTicks(who))) forgetTick(who, id)
 })
 
 describe('ticks kept on the phone', () => {
   it('are saved in local storage until they are sent', () => {
-    rememberTick('a', true)
-    rememberTick('b', false)
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ a: true, b: false })
+    rememberTick(ALEX, 'a', true)
+    rememberTick(ALEX, 'b', false)
+    expect(JSON.parse(localStorage.getItem(`${KEY}:alex`)!)).toEqual({ a: true, b: false })
 
-    forgetTick('a')
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ b: false })
-    forgetTick('b')
-    expect(localStorage.getItem(KEY)).toBeNull()
+    forgetTick(ALEX, 'a')
+    expect(JSON.parse(localStorage.getItem(`${KEY}:alex`)!)).toEqual({ b: false })
+    forgetTick(ALEX, 'b')
+    expect(localStorage.getItem(`${KEY}:alex`)).toBeNull()
   })
 
   it('keep only the latest tick of an item', () => {
-    rememberTick('a', true)
-    rememberTick('a', false)
-    expect(unsentTicks()).toEqual({ a: false })
+    rememberTick(ALEX, 'a', true)
+    rememberTick(ALEX, 'a', false)
+    expect(unsentTicks(ALEX)).toEqual({ a: false })
+  })
+
+  it('are each account’s own', async () => {
+    rememberTick(ALEX, 'a', true)
+    rememberTick(BO, 'b', true)
+    const send = vi.fn().mockResolvedValue(undefined)
+    await sendUnsentTicks(BO, send)
+
+    expect(send.mock.calls).toEqual([['b', true]])
+    expect(unsentTicks(ALEX)).toEqual({ a: true })
+  })
+
+  // As they were before, and still are when there's no telling who it is.
+  it('go to the next account seen here when they were no one’s', () => {
+    rememberTick(undefined, 'a', true)
+    rememberTick(undefined, 'b', true)
+    localStorage.setItem(`${KEY}:cy`, JSON.stringify({ b: false, c: true }))
+
+    expect(unsentTicks('cy')).toEqual({ a: true, b: false, c: true }) // what they did themselves counts
+    expect(JSON.parse(localStorage.getItem(`${KEY}:cy`)!)).toEqual({ a: true, b: false, c: true })
+    expect(unsentTicks(undefined)).toEqual({})
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 
   it('are picked up from another tab of the app', () => {
-    const { result } = renderHook(() => useUnsentTicks())
+    const { result } = renderHook(() => useUnsentTicks(ALEX))
     expect(result.current).toEqual({})
 
-    localStorage.setItem(KEY, JSON.stringify({ a: true }))
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: KEY })) })
+    localStorage.setItem(`${KEY}:alex`, JSON.stringify({ a: true }))
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: `${KEY}:alex` })) })
     expect(result.current).toEqual({ a: true })
   })
 })
 
 describe('sendUnsentTicks', () => {
   it('sends each tick in turn and forgets it once it has gone', async () => {
-    rememberTick('a', true)
-    rememberTick('b', false)
+    rememberTick(ALEX, 'a', true)
+    rememberTick(ALEX, 'b', false)
     const send = vi.fn().mockResolvedValue(undefined)
 
-    await sendUnsentTicks(send)
+    await sendUnsentTicks(ALEX, send)
 
     expect(send.mock.calls).toEqual([['a', true], ['b', false]])
-    expect(unsentTicks()).toEqual({})
+    expect(unsentTicks(ALEX)).toEqual({})
   })
 
   it('stops at the first that fails and keeps the rest for the next try', async () => {
-    rememberTick('a', true)
-    rememberTick('b', true)
+    rememberTick(ALEX, 'a', true)
+    rememberTick(ALEX, 'b', true)
     const send = vi.fn().mockRejectedValue(new TypeError('Load failed'))
 
-    await sendUnsentTicks(send)
+    await sendUnsentTicks(ALEX, send)
 
     expect(send).toHaveBeenCalledTimes(1)
-    expect(unsentTicks()).toEqual({ a: true, b: true })
+    expect(unsentTicks(ALEX)).toEqual({ a: true, b: true })
   })
 
   it('sends a tick again if it changed while it was being sent', async () => {
-    rememberTick('a', true)
+    rememberTick(ALEX, 'a', true)
     const send = vi.fn(async (id: string, checked: boolean) => {
-      if (checked) rememberTick(id, false) // unticked again mid-send
+      if (checked) rememberTick(ALEX, id, false) // unticked again mid-send
     })
 
-    await sendUnsentTicks(send)
+    await sendUnsentTicks(ALEX, send)
 
     expect(send.mock.calls).toEqual([['a', true], ['a', false]])
-    expect(unsentTicks()).toEqual({})
+    expect(unsentTicks(ALEX)).toEqual({})
   })
 
   it('joins a send already under way rather than sending twice', async () => {
-    rememberTick('a', true)
+    rememberTick(ALEX, 'a', true)
     let finish!: () => void
     const send = vi.fn(() => new Promise<void>((res) => { finish = res }))
 
-    const first = sendUnsentTicks(send)
-    const second = sendUnsentTicks(send)
+    const first = sendUnsentTicks(ALEX, send)
+    const second = sendUnsentTicks(ALEX, send)
     await vi.waitFor(() => expect(send).toHaveBeenCalled())
     finish()
     await Promise.all([first, second])
 
     expect(send).toHaveBeenCalledTimes(1)
-    expect(unsentTicks()).toEqual({})
+    expect(unsentTicks(ALEX)).toEqual({})
   })
 })
 

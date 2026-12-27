@@ -42,9 +42,11 @@ function stackInto(rows: ShoppingListRow[], added: ShoppingListRow): ShoppingLis
 // browser brought back from earlier), not one fresh from the server.
 const STALE_MS = 60_000
 
-export function ShoppingListView({ items, roomId, renderedAt }: {
+export function ShoppingListView({ items, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
   roomId?: string | null
+  // Whose phone it is: ticks made with no signal are kept for them.
+  userId?: string
   // When the server rendered it; from Date.now() there.
   renderedAt?: number
 }) {
@@ -52,7 +54,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
   const online = useOnline()
   // Ticks made with no signal wait on this phone to be sent; till then the list
   // shows them over what the server last said.
-  const waiting = useUnsentTicks()
+  const waiting = useUnsentTicks(userId)
   const shown = useMemo(
     () => items.map((i) => (i.id in waiting ? { ...i, checked: waiting[i.id] } : i)),
     [items, waiting],
@@ -70,9 +72,9 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
     start(async () => {
       // Shown as they are until the list comes back from the server with them
       // in it, rather than unticking for a moment as each is sent.
-      const ticks = unsentTicks()
+      const ticks = unsentTicks(userId)
       setOptimistic((prev) => prev.map((i) => (i.id in ticks ? { ...i, checked: ticks[i.id] } : i)))
-      await sendUnsentTicks(toggleItemAction)
+      await sendUnsentTicks(userId, toggleItemAction)
     })
   })
   useEffect(() => {
@@ -180,7 +182,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       if (navigator.onLine) {
         try {
           const { error } = await toggleItemAction(row.id, checked)
-          forgetTick(row.id) // one waiting from before is out of date now
+          forgetTick(userId, row.id) // one waiting from before is out of date now
           if (error) toast.error(error)
           return
         } catch {
@@ -188,7 +190,7 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
         }
       }
       // An item still being added has no id yet to send it with.
-      if (!row.id.startsWith('tmp-')) rememberTick(row.id, checked)
+      if (!row.id.startsWith('tmp-')) rememberTick(userId, row.id, checked)
     })
   }
 
@@ -198,8 +200,8 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
       try {
         // The server finishes the items it knows are ticked, so ticks still
         // waiting on this phone go first.
-        await sendUnsentTicks(toggleItemAction)
-        if (items.some((i) => i.id in unsentTicks())) throw new Error('Ticks not sent yet')
+        await sendUnsentTicks(userId, toggleItemAction)
+        if (items.some((i) => i.id in unsentTicks(userId))) throw new Error('Ticks not sent yet')
         const { saved = 0, cleared = 0 } = await completeShoppingAction(rid)
         toast.success(saved > 0 ? t('shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
       } catch {
