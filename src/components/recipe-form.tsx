@@ -144,7 +144,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
           onUploaded={recipe ? async (path) => (await saveRecipeImageAction(recipe.id, path)).ok : undefined}
           onBusy={onBusy}
         />
-        <RecipeFields key={filled.times} values={filled.values} rooms={rooms} asksServings={Boolean(recipe || filled.values.source)} onBusy={onBusy} />
+        <RecipeFields key={filled.times} values={filled.values} rooms={rooms} onBusy={onBusy} />
 
         {error && (
           <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
@@ -169,13 +169,10 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
 type Row = { id: string; name: string; qty: string; unit: string }
 type StepRow = { id: string; text: string; image: string }
 
-// Everything but the recipe's own photo. asksServings: the number of servings is
-// asked for on a recipe that exists, and with an import, whose amounts are for
-// so many.
-function RecipeFields({ values, rooms, asksServings, onBusy }: {
+// Everything but the recipe's own photo.
+function RecipeFields({ values, rooms, onBusy }: {
   values: RecipeFormValues
   rooms: Room[]
-  asksServings: boolean
   onBusy: (busy: boolean) => void
 }) {
   const t = useT()
@@ -251,10 +248,8 @@ function RecipeFields({ values, rooms, asksServings, onBusy }: {
         <Label htmlFor="description">{t('form.description')}</Label>
         <Textarea id="description" name="description" defaultValue={values.description} />
       </div>
-      <div className={`grid gap-3 ${asksServings ? 'grid-cols-3' : 'grid-cols-2'}`}>
-        {asksServings && (
-          <div className="space-y-2"><Label htmlFor="servings">{t('form.servings')}</Label><Input id="servings" name="servings" type="number" min={1} max={MAX_SERVINGS} step={1} placeholder="1" defaultValue={values.servings} /></div>
-        )}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-2"><Label htmlFor="servings">{t('form.servings')}</Label><Input id="servings" name="servings" type="number" min={1} max={MAX_SERVINGS} step={1} placeholder="1" defaultValue={values.servings} /></div>
         <div className="space-y-2"><Label htmlFor="prep_minutes">{t('form.prep')}</Label><Input id="prep_minutes" name="prep_minutes" type="number" min={0} max={MAX_MINUTES} defaultValue={values.prep} /></div>
         <div className="space-y-2"><Label htmlFor="cook_minutes">{t('form.cook')}</Label><Input id="cook_minutes" name="cook_minutes" type="number" min={0} max={MAX_MINUTES} defaultValue={values.cook} /></div>
       </div>

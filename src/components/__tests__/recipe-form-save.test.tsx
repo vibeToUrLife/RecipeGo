@@ -60,6 +60,23 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
+describe('a new recipe', () => {
+  // It used to be asked only once the recipe was saved, as if for one.
+  it('is asked how many it’s for', async () => {
+    vi.mocked(saveRecipe).mockResolvedValue({ error: 'That name is taken' })
+    render(<RecipeForm rooms={[]} />)
+    expect(box('form.servings')).toHaveValue(null)
+    expect(box('form.servings')).toHaveAttribute('placeholder', '1') // what it's saved as, left empty
+    expect(box('form.servings')).toHaveAttribute('min', '1')
+    await type('form.title', 'Soup')
+    await type('form.servings', '4')
+    await userEvent.click(saveButton())
+    await screen.findByRole('alert')
+    expect(sent().get('servings')).toBe('4')
+    expect(box('form.servings')).toHaveValue(4)
+  })
+})
+
 describe('a save that’s refused', () => {
   // React empties a form when its action is done: a name that's taken used to
   // put every box back to how it was when the page was opened.
@@ -215,8 +232,7 @@ describe('an import', () => {
 
   it('fills a form nobody has typed in, with how many it serves', () => {
     render(<RecipeForm rooms={[]} />)
-    // A blank form doesn't ask how many it's for.
-    expect(screen.queryByLabelText('form.servings')).toBeNull()
+    expect(box('form.servings')).toHaveValue(null)
     arrive(imported)
     expect(box('form.title')).toHaveValue('Pancakes')
     expect(box('form.servings')).toHaveValue(4)
