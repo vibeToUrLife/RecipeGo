@@ -2,6 +2,7 @@
 import { redirect, RedirectType } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setRecipeImage } from '@/lib/data/recipes'
+import { clearUnusedPhotos, photosIn, photosOf, withoutLostPhotos } from '@/lib/data/photos'
 import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
 import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
@@ -79,13 +80,19 @@ export async function saveRecipe(before: SaveRecipeState, formData: FormData): P
   // (redirect throws NEXT_REDIRECT, which the catch must not swallow).
   let targetId: string
   try {
-    const data = parseForm(formData)
+    let data = parseForm(formData)
     if (!data.title) return { ...before, error: t('form.titleNeeded') }
+    // Pressed again, over someone else's changes or after they deleted it.
+    if (before?.seen || before?.gone) data = await withoutLostPhotos(data)
     if (id) {
+      const had = await photosOf({ recipe: id })
       const saved = await updateRecipe(id, data, (formData.get('seen') as string | null) || null)
       if (saved.status === 'changed') return { error: t('form.changedMeanwhile'), seen: saved.updatedAt }
       if (saved.status === 'gone') return { error: t('form.recipeGone'), gone: true }
       targetId = saved.id
+      const kept = [...formData.getAll('image_path'), ...formData.getAll('step_image')]
+      const left = had.filter((photo) => !kept.includes(photo))
+      if (left.length) clearUnusedPhotos(left)
     } else {
       targetId = await createRecipe(data)
     }
@@ -107,8 +114,12 @@ export async function saveRecipe(before: SaveRecipeState, formData: FormData): P
 // A photo uploaded on a recipe's edit page is saved to it there and then, so
 // leaving without pressing Save doesn't lose it.
 export async function saveRecipeImageAction(recipeId: string, imagePath: string): Promise<{ ok: boolean }> {
+  const had = await photosOf({ recipe: recipeId })
   const ok = await setRecipeImage(recipeId, imagePath)
-  if (ok) revalidatePath(`/recipes/${recipeId}`)
+  if (ok) {
+    clearUnusedPhotos(had)
+    revalidatePath(`/recipes/${recipeId}`)
+  }
   return { ok }
 }
 
@@ -118,6 +129,7 @@ export async function removeRecipe(id: string): Promise<Answer> {
   const recipe = await getRecipe(id)
   const roomId = recipe?.room_id ?? null
   await deleteRecipe(id)
+  clearUnusedPhotos(recipe ? photosIn(recipe) : [])
   revalidatePath(`/recipes/${id}`)
   // In place of the recipe's page, which Back would find gone.
   if (roomId) {

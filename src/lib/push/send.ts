@@ -1,7 +1,7 @@
 import 'server-only'
 import { after } from 'next/server'
 import webpush from 'web-push'
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { createAdminClient, hasServiceKey } from '@/utils/supabase/admin'
 import { createClient } from '@/utils/supabase/server'
 import { LOCALES, translate, type Locale } from '@/lib/i18n'
 import { noticeGroup, roomNotice, type Notice, type RoomChange } from '@/lib/push/messages'
@@ -17,27 +17,21 @@ import { noticeGroup, roomNotice, type Notice, type RoomChange } from '@/lib/pus
 const QUIET_MS = 5 * 60_000 // a run of changes by one member notifies once in this long
 const TTL_S = 12 * 60 * 60 // a notification a phone can't get within 12 hours is dropped
 
-type Config = {
-  vapid: { subject: string; publicKey: string; privateKey: string }
-  url: string
-  serviceKey: string
-}
+type Config = { vapid: { subject: string; publicKey: string; privateKey: string } }
 
 function config(): Config | null {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   // Who push services can contact about these notifications: VAPID_SUBJECT
   // (a mailto: address) if set, otherwise the site itself, which Vercel names.
   const site = process.env.VERCEL_PROJECT_PRODUCTION_URL
   const subject = process.env.VAPID_SUBJECT || (site ? `https://${site}` : '')
-  if (!publicKey || !privateKey || !serviceKey || !url || !subject) return null
+  if (!publicKey || !privateKey || !hasServiceKey() || !subject) return null
   if (!vapidLooksRight(publicKey, privateKey, subject)) {
     console.error('Notifications are off: the VAPID keys or VAPID_SUBJECT are not in the right form (see SETUP.md).')
     return null
   }
-  return { vapid: { subject, publicKey, privateKey }, url, serviceKey }
+  return { vapid: { subject, publicKey, privateKey } }
 }
 
 // The pair from `npx web-push generate-vapid-keys` (a P-256 public key and its
@@ -52,10 +46,6 @@ function vapidLooksRight(publicKey: string, privateKey: string, subject: string)
 }
 
 export const pushConfigured = (): boolean => config() !== null
-
-// The service role client: past RLS, so used only for the two tables here.
-const admin = (cfg: Config) =>
-  createSupabaseClient(cfg.url, cfg.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
 
 // The push services the server will send to. A subscription's address is where
 // the server POSTs, so one anywhere else isn't saved, or sent to.
@@ -100,7 +90,7 @@ export async function saveSubscription(input: unknown, locale: unknown): Promise
     data: { user },
   } = await (await createClient()).auth.getUser()
   if (!user) return 'signed-out'
-  const { error } = await admin(cfg)
+  const { error } = await createAdminClient()
     .from('push_subscriptions')
     .upsert({ ...sub, user_id: user.id, locale: asLocale(locale) }, { onConflict: 'endpoint' })
   if (error) {
@@ -182,7 +172,7 @@ export function notifyRoom(what: Notify | (() => Promise<Notify | null>)): void 
 // Whether this change is the one of its run to notify about. Changes made at
 // the same moment all ask, so it's the database that picks: only one of them can
 // add the note of when the others were last told, or move an old one on.
-async function isMine(db: ReturnType<typeof admin>, run: { room_id: string; actor_id: string; kind: string }): Promise<boolean> {
+async function isMine(db: ReturnType<typeof createAdminClient>, run: { room_id: string; actor_id: string; kind: string }): Promise<boolean> {
   const now = Date.now()
   const sent_at = new Date(now).toISOString()
   const first = await db.from('push_notices').upsert({ ...run, sent_at }, { ignoreDuplicates: true }).select('kind')
@@ -212,7 +202,7 @@ async function tell(roomId: string, change: RoomChange, cfg: Config) {
   const others = ((members.data ?? []) as { user_id: string }[]).map((m) => m.user_id)
   if (!room.data || !others.length) return
 
-  const db = admin(cfg)
+  const db = createAdminClient()
   if (!(await isMine(db, { room_id: roomId, actor_id: user.id, kind: noticeGroup(change) }))) return
 
   const subs = await db.from('push_subscriptions').select('endpoint, p256dh, auth, locale').in('user_id', others)

@@ -6,7 +6,9 @@ vi.mock('@/lib/data/rooms', () => ({
   createRoom: vi.fn(async () => 'new-room'), renameRoom: vi.fn(), deleteRoom: vi.fn(), leaveRoom: vi.fn(),
   inviteToRoom: vi.fn(), acceptInvite: vi.fn(),
 }))
+vi.mock('@/lib/data/photos', () => ({ photosOf: vi.fn(async () => ['u1/a.jpg', 'u2/b.jpg']), clearUnusedPhotos: vi.fn() }))
 import { revalidatePath } from 'next/cache'
+import { clearUnusedPhotos, photosOf } from '@/lib/data/photos'
 import { acceptInvite, createRoom, deleteRoom, inviteToRoom, leaveRoom, renameRoom } from '@/lib/data/rooms'
 import { acceptInviteAction, createRoomAction, deleteRoomAction, inviteAction, leaveRoomAction, renameRoomAction } from '@/app/rooms/actions'
 
@@ -38,6 +40,19 @@ describe('the way out of a room', () => {
     expect(leaveRoom).toHaveBeenCalledWith('room-1')
     expect(await goesTo(deleteRoomAction('room-1'))).toEqual(['replace', '/rooms'])
     expect(deleteRoom).toHaveBeenCalledWith('room-1')
+  })
+
+  // Its recipes go with it, so they have to be asked for their photos before.
+  it('deletes the photos of a deleted room’s recipes', async () => {
+    await goesTo(leaveRoomAction('room-1'))
+    expect(clearUnusedPhotos).not.toHaveBeenCalled()
+    await goesTo(deleteRoomAction('room-1'))
+    expect(photosOf).toHaveBeenCalledWith({ room: 'room-1' })
+    expect(vi.mocked(photosOf).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deleteRoom).mock.invocationCallOrder[0])
+    expect(vi.mocked(clearUnusedPhotos).mock.calls).toEqual([[['u1/a.jpg', 'u2/b.jpg']]])
+    vi.mocked(deleteRoom).mockRejectedValueOnce(new Error('down'))
+    await expect(deleteRoomAction('room-1')).rejects.toThrow('down')
+    expect(clearUnusedPhotos).toHaveBeenCalledTimes(1)
   })
 })
 

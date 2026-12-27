@@ -9,8 +9,15 @@ vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string) => k }))
 vi.mock('@/lib/data/recipes', () => ({
   createRecipe: vi.fn(), updateRecipe: vi.fn(), deleteRecipe: vi.fn(), getRecipe: vi.fn(), setRecipeImage: vi.fn(),
 }))
-import { saveRecipe } from '@/app/recipes/actions'
-import { createRecipe, updateRecipe } from '@/lib/data/recipes'
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/data/photos', async (importOriginal) => ({
+  photosIn: (await importOriginal<typeof import('@/lib/data/photos')>()).photosIn,
+  photosOf: vi.fn(), clearUnusedPhotos: vi.fn(), withoutLostPhotos: vi.fn(),
+}))
+import { removeRecipe, saveRecipe, saveRecipeImageAction } from '@/app/recipes/actions'
+import { createRecipe, deleteRecipe, getRecipe, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import { clearUnusedPhotos, photosOf, withoutLostPhotos } from '@/lib/data/photos'
+import type { RecipeWithChildren } from '@/lib/db-types'
 
 // A form as the browser sends it: a value, or one for each row.
 function form(fields: Record<string, string | string[]>): FormData {
@@ -26,6 +33,9 @@ const created = () => vi.mocked(createRecipe).mock.calls[0]?.[0]
 beforeEach(() => {
   vi.mocked(createRecipe).mockReset().mockResolvedValue('r9')
   vi.mocked(updateRecipe).mockReset().mockResolvedValue({ status: 'saved', id: 'r1' })
+  vi.mocked(photosOf).mockReset().mockResolvedValue([])
+  vi.mocked(clearUnusedPhotos).mockReset()
+  vi.mocked(withoutLostPhotos).mockReset().mockImplementation(async (input) => input)
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -117,5 +127,73 @@ describe('saveRecipe', () => {
       // New to the database, so the photo has to be sent.
       expect(vi.mocked(createRecipe).mock.calls[1][0].image_path).toBe('u1/a.jpg')
     })
+
+    it('has the photos that were taken off cleared away, once it’s saved', async () => {
+      vi.mocked(photosOf).mockResolvedValue(['u1/a.jpg', 'u1/one.jpg', 'u1/two.jpg'])
+      await expect(changing({ image_path: 'u1/b.jpg', step_text: ['Chop', 'Fry'], step_image: ['u1/two.jpg', 'u1/new.jpg'] })).rejects.toThrow('to ')
+      expect(photosOf).toHaveBeenCalledWith({ recipe: 'r1' })
+      expect(vi.mocked(photosOf).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(updateRecipe).mock.invocationCallOrder[0])
+      expect(vi.mocked(clearUnusedPhotos).mock.calls).toEqual([[['u1/a.jpg', 'u1/one.jpg']]])
+    })
+
+    it('clears nothing away when they’re all still there, or it wasn’t saved', async () => {
+      vi.mocked(photosOf).mockResolvedValue(['u1/a.jpg', 'u1/one.jpg'])
+      await expect(changing({ step_text: 'Chop', step_image: 'u1/one.jpg' })).rejects.toThrow('to ')
+      vi.mocked(updateRecipe).mockResolvedValue({ status: 'changed', updatedAt: 'now' })
+      await changing({ image_path: 'u1/b.jpg' })
+      vi.mocked(updateRecipe).mockResolvedValue({ status: 'gone' })
+      await changing({ image_path: 'u1/b.jpg' })
+      expect(clearUnusedPhotos).not.toHaveBeenCalled()
+    })
+
+    it('leaves out photos lost to someone else’s changes when it’s saved over those', async () => {
+      await expect(changing()).rejects.toThrow('to ')
+      expect(withoutLostPhotos).not.toHaveBeenCalled() // an ordinary save has none
+      vi.mocked(withoutLostPhotos).mockImplementation(async (input) => ({ ...input, steps: [] }))
+      await expect(changing({ step_text: 'Chop', step_image: 'u1/lost.jpg' }, { error: 'e', seen: 'now' })).rejects.toThrow('to ')
+      expect(vi.mocked(updateRecipe).mock.calls[1][1].steps).toEqual([])
+      await expect(saveRecipe({ error: 'e', gone: true }, form({ step_text: 'Chop', step_image: 'u1/lost.jpg' }))).rejects.toThrow('to ')
+      expect(created()?.steps).toEqual([])
+    })
+  })
+})
+
+describe('a photo saved on its own', () => {
+  it('has the one before it cleared away', async () => {
+    vi.mocked(photosOf).mockResolvedValue(['u1/a.jpg'])
+    vi.mocked(setRecipeImage).mockImplementation(async (_, image) => {
+      vi.mocked(photosOf).mockResolvedValue([image])
+      return true
+    })
+    expect(await saveRecipeImageAction('r1', 'u1/b.jpg')).toEqual({ ok: true })
+    expect(vi.mocked(clearUnusedPhotos).mock.calls).toEqual([[['u1/a.jpg']]])
+  })
+
+  it('but not when it couldn’t be saved', async () => {
+    vi.mocked(photosOf).mockResolvedValue(['u1/a.jpg'])
+    vi.mocked(setRecipeImage).mockResolvedValue(false)
+    expect(await saveRecipeImageAction('r1', 'u1/b.jpg')).toEqual({ ok: false })
+    expect(clearUnusedPhotos).not.toHaveBeenCalled()
+  })
+})
+
+describe('removeRecipe', () => {
+  const recipe = (fields: object) => ({ id: 'r1', room_id: null, image_path: null, ingredients: [], steps: [], ...fields }) as unknown as RecipeWithChildren
+
+  it('deletes it with its photos and its steps’, and goes back to the list it was on', async () => {
+    vi.mocked(deleteRecipe).mockReset().mockResolvedValue()
+    vi.mocked(getRecipe).mockResolvedValue(recipe({ room_id: 'room-1', image_path: 'u1/a.jpg', steps: [{ image_path: null }, { image_path: 'u2/s.jpg' }] }))
+    await expect(removeRecipe('r1')).rejects.toThrow('to /rooms/room-1')
+    expect(deleteRecipe).toHaveBeenCalledWith('r1')
+    expect(vi.mocked(clearUnusedPhotos).mock.calls).toEqual([[['u1/a.jpg', 'u2/s.jpg']]])
+    vi.mocked(getRecipe).mockResolvedValue(recipe({}))
+    await expect(removeRecipe('r1')).rejects.toThrow('to /?home=1')
+  })
+
+  it('leaves the photos alone when it can’t be deleted', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(recipe({ image_path: 'u1/a.jpg' }))
+    vi.mocked(deleteRecipe).mockReset().mockRejectedValue(new Error('down'))
+    await expect(removeRecipe('r1')).rejects.toThrow('down')
+    expect(clearUnusedPhotos).not.toHaveBeenCalled()
   })
 })

@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect, RedirectType } from 'next/navigation'
 import * as rooms from '@/lib/data/rooms'
+import { clearUnusedPhotos, photosOf } from '@/lib/data/photos'
 import { isValidEmail } from '@/lib/email'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
@@ -82,7 +83,9 @@ export async function leaveRoomAction(roomId: string): Promise<Answer> {
 }
 
 export async function deleteRoomAction(roomId: string): Promise<Answer> {
+  const photos = await photosOf({ room: roomId }) // of its recipes, which go with it
   await rooms.deleteRoom(roomId)
+  clearUnusedPhotos(photos)
   revalidatePath('/', 'layout')
   redirect('/rooms', RedirectType.replace)
 }
