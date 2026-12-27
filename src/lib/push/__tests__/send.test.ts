@@ -25,28 +25,33 @@ function client(by: 'user' | 'admin', userId: string | null) {
       const filters: ((r: Row) => boolean)[] = []
       let op = 'select'
       let row: Row = {}
-      let onConflict: string | undefined
+      let opts: { onConflict?: string; ignoreDuplicates?: boolean } | undefined
+      let back = false // .select() after a write: the rows it wrote
       const rows = () => (db[table] ??= [])
       const run = () => {
         asked.push({ by, table, op })
         if (op === 'upsert') {
-          const key = onConflict ? onConflict.split(',') : KEYS[table]
+          const key = opts?.onConflict ? opts.onConflict.split(',') : KEYS[table]
           const at = rows().findIndex((r) => key.every((k) => r[k] === row[k]))
+          if (at >= 0 && opts?.ignoreDuplicates) return { data: back ? [] : null, error: null }
           if (at >= 0) rows()[at] = { ...rows()[at], ...row }
           else rows().push({ ...row })
-          return { data: null, error: null }
+          return { data: back ? [row] : null, error: null }
         }
         const hit = rows().filter((r) => filters.every((f) => f(r)))
         if (op === 'delete') db[table] = rows().filter((r) => !hit.includes(r))
-        return { data: op === 'delete' ? null : hit, error: null }
+        if (op === 'update') for (const r of hit) Object.assign(r, row)
+        return { data: op === 'select' || back ? hit : null, error: null }
       }
       const q = {
-        select: () => q,
+        select: () => ((back = op !== 'select'), q),
         delete: () => ((op = 'delete'), q),
-        upsert: (r: Row, opts?: { onConflict?: string }) => ((op = 'upsert'), (row = r), (onConflict = opts?.onConflict), q),
+        update: (r: Row) => ((op = 'update'), (row = r), q),
+        upsert: (r: Row, o?: typeof opts) => ((op = 'upsert'), (row = r), (opts = o), q),
         eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
         neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
         in: (k: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[k])), q),
+        lte: (k: string, v: string) => (filters.push((r) => (r[k] as string) <= v), q),
         maybeSingle: async () => ({ data: (run().data as Row[])[0] ?? null, error: null }),
         then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(run()).then(resolve, reject),
       }
@@ -222,6 +227,17 @@ describe('notifyRoom', () => {
     await settle()
     expect(fetchMock).toHaveBeenCalledTimes(6)
     expect(open(sentTo(bo)!.body, bo)).toMatchObject({ body: 'Alex 加了 eggs' })
+  })
+
+  it('buzzes the others once for changes made at the same moment, as from two phones', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    for (const time of ['2026-11-03T10:00:00Z', '2026-11-03T10:06:00Z']) {
+      vi.setSystemTime(new Date(time))
+      fetchMock.mockClear()
+      for (const item of ['eggs', 'milk', 'rice']) notifyRoom({ roomId: 'r1', change: { kind: 'listItem', item } })
+      await settle()
+      expect(fetchMock).toHaveBeenCalledTimes(2) // Bo and Cy, once each
+    }
   })
 
   it('works out what to say after the response, when given a function', async () => {

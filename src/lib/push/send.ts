@@ -179,6 +179,22 @@ export function notifyRoom(what: Notify | (() => Promise<Notify | null>)): void 
   })
 }
 
+// Whether this change is the one of its run to notify about. Changes made at
+// the same moment all ask, so it's the database that picks: only one of them can
+// add the note of when the others were last told, or move an old one on.
+async function isMine(db: ReturnType<typeof admin>, run: { room_id: string; actor_id: string; kind: string }): Promise<boolean> {
+  const now = Date.now()
+  const sent_at = new Date(now).toISOString()
+  const first = await db.from('push_notices').upsert({ ...run, sent_at }, { ignoreDuplicates: true }).select('kind')
+  if (first.error) throw first.error
+  if (first.data.length) return true
+  const next = await db.from('push_notices').update({ sent_at })
+    .eq('room_id', run.room_id).eq('actor_id', run.actor_id).eq('kind', run.kind)
+    .lte('sent_at', new Date(now - QUIET_MS).toISOString()).select('kind')
+  if (next.error) throw next.error
+  return next.data.length > 0
+}
+
 async function tell(roomId: string, change: RoomChange, cfg: Config) {
   // Read as the member who made the change: the room, its members and their
   // name are all theirs to see.
@@ -196,16 +212,8 @@ async function tell(roomId: string, change: RoomChange, cfg: Config) {
   const others = ((members.data ?? []) as { user_id: string }[]).map((m) => m.user_id)
   if (!room.data || !others.length) return
 
-  // One notification for a run of changes.
   const db = admin(cfg)
-  const kind = noticeGroup(change)
-  const last = await db.from('push_notices').select('sent_at')
-    .eq('room_id', roomId).eq('actor_id', user.id).eq('kind', kind).maybeSingle()
-  if (last.error) throw last.error
-  if (last.data && Date.now() - new Date(last.data.sent_at).getTime() < QUIET_MS) return
-  const stamp = await db.from('push_notices')
-    .upsert({ room_id: roomId, actor_id: user.id, kind, sent_at: new Date().toISOString() })
-  if (stamp.error) throw stamp.error
+  if (!(await isMine(db, { room_id: roomId, actor_id: user.id, kind: noticeGroup(change) }))) return
 
   const subs = await db.from('push_subscriptions').select('endpoint, p256dh, auth, locale').in('user_id', others)
   if (subs.error) throw subs.error
