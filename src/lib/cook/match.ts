@@ -13,6 +13,9 @@ export interface CookMatch {
   missing: string[]
 }
 
+// How much is left of something, in the words of whoever has it.
+export const MAX_AMOUNT = 100
+
 /** Normalize an ingredient name for matching (case/whitespace-insensitive). */
 export function normalizeIng(name: string): string {
   return name.trim().toLowerCase()

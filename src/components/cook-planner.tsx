@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import { Plus, X, Check, ChevronRight } from 'lucide-react'
 import { setPantryItemAction, setPantryAmountAction } from '@/app/cook/actions'
-import { matchRecipes, normalizeIng, type RecipeIngredients } from '@/lib/cook/match'
+import { matchRecipes, MAX_AMOUNT, normalizeIng, type RecipeIngredients } from '@/lib/cook/match'
 import { isComposing } from '@/lib/ime'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -159,6 +159,7 @@ export function CookPlanner({
                 }
               }}
               placeholder={t('cook.amountPlaceholder')}
+              maxLength={MAX_AMOUNT}
               aria-label={t('cook.amountPlaceholder')}
               className="w-32"
             />
@@ -187,6 +188,7 @@ export function CookPlanner({
                       }
                     }}
                     placeholder={t('cook.amountPlaceholder')}
+                    maxLength={MAX_AMOUNT}
                     aria-label={t('cook.amountAria', { name: displayOf(key) })}
                     className="h-8 w-28 text-sm"
                   />
