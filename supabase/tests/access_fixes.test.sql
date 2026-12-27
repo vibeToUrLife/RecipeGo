@@ -4,7 +4,7 @@
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(34);
+select plan(36);
 
 --   A  owner of the room     B  invited to it     X  a stranger with an account
 insert into auth.users (
@@ -65,6 +65,14 @@ select throws_ok(
 select lives_ok(
   $$ update public.rooms set name = 'Mine' where id = 'd2000000-0000-0000-0000-000000000005' $$,
   'but can rename it'
+);
+select throws_ok(
+  $$ update public.rooms set name = repeat('x', 101) where id = 'd2000000-0000-0000-0000-000000000005' $$,
+  '23514', null, 'though not to something that fills the page of whoever they invite'
+);
+select lives_ok(
+  $$ insert into public.rooms (name) values (repeat('厨', 100)) $$,
+  'as long a name as the app takes is fine'
 );
 select results_eq(
   $$ select id from public.profiles $$,

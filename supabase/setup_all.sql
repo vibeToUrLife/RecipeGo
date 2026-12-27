@@ -35,7 +35,8 @@ create trigger on_auth_user_created
 -- ========== 2. ROOMS ==========
 create table public.rooms (
   id uuid primary key default gen_random_uuid(),
-  name text not null,
+  -- It shows on the page of whoever is invited, who may never have heard of the owner.
+  name text not null constraint rooms_name_length check ( char_length(name) <= 100 ),
   owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   created_at timestamptz not null default now()
 );

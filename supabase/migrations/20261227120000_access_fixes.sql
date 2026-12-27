@@ -16,6 +16,12 @@ create policy "rooms update" on public.rooms for update to authenticated
   using ( public.is_room_owner(id) )
   with check ( owner_id = (select auth.uid()) );
 
+-- A room's name shows on the page of whoever is invited to it, who may never
+-- have heard of its owner: no longer than the app lets it be. Rooms there
+-- already aren't checked until they're renamed.
+alter table public.rooms drop constraint if exists rooms_name_length;
+alter table public.rooms add constraint rooms_name_length check ( char_length(name) <= 100 ) not valid;
+
 -- ============ profiles ============
 -- Names were readable by anyone with an account, along with everyone's user id.
 -- Now only by the people you share a room with, where they're shown.
