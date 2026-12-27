@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { RecipeForm } from '@/components/recipe-form'
@@ -69,6 +69,16 @@ describe('RecipeForm ingredient Enter key', () => {
     expect(qtyFields().map((f) => f.value)).toEqual(['200', '2', ''])
     expect(nameFields().map((f) => f.value)).toEqual(['flour', 'eggs', ''])
     expect(qtyFields()[2]).toHaveFocus()
+  })
+
+  // Typing Chinese, Enter also finishes the word being spelled.
+  it('stays in the row for the Enter that finishes a Chinese word', () => {
+    render(<RecipeForm recipe={recipe(['mianfen'])} rooms={[]} />)
+    nameFields()[0].focus()
+    fireEvent.keyDown(nameFields()[0], { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(nameFields()[0], { key: 'Enter', keyCode: 229 }) // Safari
+    expect(nameFields()).toHaveLength(1)
+    expect(nameFields()[0]).toHaveFocus()
   })
 
   it('will not stack up blank rows when Enter is held on an empty last row', async () => {

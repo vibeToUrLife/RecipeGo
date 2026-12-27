@@ -10,6 +10,15 @@ async function resizes(url: string) {
   return hasRemoteMatch([], config.images?.remotePatterns ?? [], new URL(url))
 }
 
+describe('every page', () => {
+  it('can’t be shown inside another site, where its buttons could be pressed unawares', async () => {
+    const { default: config } = await import('../../next.config')
+    const [{ source, headers }] = await config.headers!()
+    expect(source).toBe('/:path*')
+    expect(headers).toContainEqual({ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" })
+  })
+})
+
 describe('the pictures resized', () => {
   afterEach(() => vi.unstubAllEnvs())
 

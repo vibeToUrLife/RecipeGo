@@ -35,6 +35,7 @@ describe('RecipePage', () => {
     vi.mocked(getSharedRecipe).mockResolvedValue(shared)
     const view = await shown()
     expect(view.type).toBe(SharedRecipe)
+    expect(getSharedRecipe).toHaveBeenCalledWith('r1')
     expect(view.props).toEqual({ id: 'r1', recipe: shared })
   })
 

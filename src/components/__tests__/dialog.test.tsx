@@ -59,6 +59,12 @@ describe('DialogContent', () => {
     expect(popup(false)).not.toMatch(/max-sm:/)
   })
 
+  // Its buttons could be past the bottom of a small screen, out of reach.
+  it('is no taller than the screen, and scrolls when there’s more in it', () => {
+    render(<Dialog open><DialogContent><DialogTitle>Edit meal</DialogTitle></DialogContent></Dialog>)
+    expect(document.querySelector('[data-slot="dialog-content"]')).toHaveClass('max-h-[calc(100dvh-2rem)]', 'overflow-y-auto')
+  })
+
   // A screen reader reads the ✕ out by this name.
   it('names its close button in the language the app is in', () => {
     render(

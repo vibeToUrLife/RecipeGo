@@ -62,9 +62,9 @@ describe('WeekPlanner week-nav label', () => {
     expect(screen.getByText(/29 Jun.*5 Jul/)).toBeInTheDocument()
     // Already on the current week → no "this week" jump button.
     expect(screen.queryByText('plan.thisWeek')).toBeNull()
-    // Arrows point one week back / forward.
-    expect(document.querySelector('a[href="/plan?week=2026-06-22"]')).not.toBeNull()
-    expect(document.querySelector('a[href="/plan?week=2026-07-06"]')).not.toBeNull()
+    // Arrows point one week back / forward, and say so to a screen reader.
+    expect(screen.getByRole('link', { name: 'plan.prevWeek' })).toHaveAttribute('href', '/plan?week=2026-06-22')
+    expect(screen.getByRole('link', { name: 'plan.nextWeek' })).toHaveAttribute('href', '/plan?week=2026-07-06')
   })
 
   it('shows the next-week range and a jump-back button when viewing next week', () => {

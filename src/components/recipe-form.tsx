@@ -26,8 +26,9 @@ import { useT } from '@/components/i18n-provider'
 type FormState = (NonNullable<SaveRecipeState> & { times: number }) | null
 
 // The form for a new recipe, with the box to import one over it, for one
-// imported already, or for changing one. Filling it anew (from an import, or with what was typed before
-// the page had to be loaded again) starts its fields over with other values.
+// imported already, or for changing one. Filling it anew (from an import, or
+// with what was typed before the page had to be loaded again) starts its fields
+// over with other values.
 export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
   recipe?: RecipeWithChildren
   imported?: ImportedRecipe | null
