@@ -29,7 +29,7 @@ RecipeGo is a multi-user recipe management app where every cook has their own pr
 | Auth & Database | Supabase — Postgres, Row-Level Security, Supabase Auth, Supabase Storage |
 | Auth adapter | `@supabase/ssr` (cookie-based sessions, works in Server Components and Route Handlers) |
 | Styling | Tailwind CSS v4 (CSS-first config — no `tailwind.config.js`) + shadcn/ui |
-| URL import | `cheerio` for server-side HTML parsing in `/api/import-recipe` |
+| URL import | `htmlparser2` reads the page's own recipe data (JSON-LD) in `/api/import-recipe`; `undici` fetches it, from public addresses only |
 | Request interceptor | `src/proxy.ts` (Next.js 16 renamed `middleware.ts` → `proxy.ts`) |
 | Tests | Vitest (unit + route handler tests); `supabase test db` for pgTAP RLS tests |
 | DB migrations | Versioned SQL files in `supabase/migrations/` (profiles, recipes, storage, rooms, meal planner, realtime, and more) |
@@ -135,7 +135,7 @@ If you want to skip this step during local development, you can disable confirma
 npm run test:run
 ```
 
-This runs 175 tests across 29 files covering business logic (serving scaler, fraction formatting, aisle grouping, ingredient merging, unit conversion), UI components (cook mode, the URL import bar, the week planner), and the URL import route handler. No network or database connection is required.
+This runs the tests of the business logic (serving scaler, fraction formatting, aisle grouping, ingredient merging, unit conversion, reading recipes from web pages), the UI components, the server actions and the route handlers. No network or database connection is required.
 
 ### Database RLS tests (pgTAP)
 
@@ -147,7 +147,7 @@ This runs pgTAP tests that verify Row-Level Security policies at the Postgres le
 - **Docker Desktop** running
 - A local Supabase instance started first: `npx supabase start` (first run pulls Docker images, which takes a few minutes)
 
-The RLS tests are provided for local verification when Docker is available and have not yet been run in CI.
+CI runs them too, on every push, against a fresh database with every migration applied.
 
 ---
 
@@ -210,19 +210,20 @@ If you are using a custom domain, substitute that for the Vercel-assigned domain
 Run through this checklist after your first deployment (or after any migration change) to confirm everything is wired together correctly.
 
 - [ ] **Sign up** with a new email address. After clicking the confirmation link you are redirected to the home page and a row appears in the `profiles` table in your Supabase dashboard.
-- [ ] **Add a recipe manually.** Click "New Recipe", fill in title, ingredients, and steps, save → the recipe appears in your library. Click it to open the detail page.
-- [ ] **Import a recipe from a URL.** Click "Import from URL", paste a link from a popular food blog (e.g. seriouseats.com or budgetbytes.com), click Import → the form is pre-filled with the parsed ingredients and steps. Review and save.
+- [ ] **Add a recipe manually.** Click "Add a recipe", fill in title, ingredients, and steps, save → the recipe appears in your library. Click it to open the detail page.
+- [ ] **Import a recipe from a URL.** Click "Add a recipe", paste a link from a popular food blog (e.g. seriouseats.com or budgetbytes.com) under "Import from a website", click Import → the form is pre-filled with the parsed ingredients and steps. Review and save.
 - [ ] **Change a recipe's photo.** On a recipe's edit page, upload a tall phone photo → "Photo saved" appears; leave without pressing Save → the recipe page shows the new photo whole, top to bottom, not a strip cut from its middle.
+- [ ] **Share a recipe.** On a recipe, click Share and open the copied link signed in as someone else → it shows the recipe, and "Add to my recipes" fills in the form with it.
 - [ ] **Scale servings.** Open any recipe and change the serving count → all ingredient quantities update proportionally.
 - [ ] **Shopping list merging and aisle grouping.** Add two recipes that share a common ingredient (e.g. both call for garlic) to the shopping list. The list shows a single garlic line with the combined quantity, and all ingredients are grouped by supermarket aisle.
-- [ ] **Check and clear.** Check off individual items on the shopping list → the progress bar advances. Click "Clear checked" → checked items are removed.
+- [ ] **Check and clear.** Check off individual items on the shopping list → the progress bar advances. Click "Done" → checked items are removed, and the food among them is listed under Ingredients.
 - [ ] **Plan a week.** Open "Plan", add a recipe to Monday Dinner (set the servings), add another to Tuesday Lunch, then click "Add this week to shopping list" → the shopping list shows the combined, aisle-grouped ingredients, scaled to the servings you set. (Requires the `20260630190000_meal_plan.sql` migration to be applied.)
 - [ ] **Tick off an eaten meal.** On the plan, press ✓ on a meal → it stays in its slot, faded, and is still faded after a reload; "Add this week to shopping list" leaves it out. Press ✓ again → it's back to normal. (Requires the `20261006120000_meal_plan_eaten.sql` migration to be applied.)
 - [ ] **Pick a recipe on a phone.** On the plan, press "+ Add" → a sheet rises from the bottom with each recipe's photo (or a plate when it has none); the list scrolls, the page behind it doesn't, and the search box stays above the keyboard. On a computer it's the usual dialog in the middle.
 - [ ] **Land on today.** On a phone, open the plan on the current week → today's card is outlined and labelled "Today", and if today is further down the week the page has scrolled to it, just under the pinned pill row. Open next week → no card is marked.
 - [ ] **Live room sync (two browsers).** Sign in as two different members of the same room in two separate browsers (or a normal + incognito window), both open the same room. In browser A: check a shopping-list item, add a recipe, tick a meal on the room's plan, rename the room, or accept an invite → browser B reflects the change within ~1 second **without reloading**. (Requires the `20260704120000_realtime_rooms.sql` migration to be applied and Realtime enabled for the project.)
 - [ ] **Live plan sync (two tabs).** Open your own plan in two tabs (or on your phone and your computer). Tick a meal in one → the other fades it within ~1 second **without reloading**; untick it → it's back to normal. (Same migration and Realtime setting as room sync.)
-- [ ] **Sign out.** Click sign out → you are redirected to `/login`. Navigating to a protected page (e.g. `/recipes`) while signed out also redirects to `/login`.
+- [ ] **Sign out.** Click sign out → you are redirected to `/login`. Opening another page (e.g. `/plan`) while signed out also leads to `/login`, and back to that page once signed in.
 
 ---
 

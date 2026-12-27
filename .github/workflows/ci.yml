@@ -45,8 +45,8 @@ jobs:
 
   # The database's CD: once all of the above has passed on master, migrations
   # not yet on the live Supabase database are applied to it (supabase db push).
-  # Vercel deploys the app itself straight away, so the code a migration comes
-  # with runs a few minutes before the migration lands, and has to cope.
+  # The site follows once they're in (deploy, below), so the code that's live
+  # meets them a few minutes before the code they came with, and has to cope.
   #
   # It does nothing until the repository has three secrets (SETUP.md,
   # "Optional: deploy database changes automatically"). And it stops rather
