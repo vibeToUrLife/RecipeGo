@@ -82,6 +82,9 @@
   /* A long word or link breaks rather than running off the side of a phone. */
   body { @apply bg-background text-foreground font-sans wrap-break-word; }
   h1, h2, h3, h4 { @apply font-serif; }
+  /* What the browser scrolls to by itself (a box left empty, on saving) stops
+     below the bar at the top, with its label, instead of under it. */
+  html { scroll-padding-top: 5.5rem; }
 }
 
 /* Something carried about the page (lib/use-carry.ts): a closed hand wherever
