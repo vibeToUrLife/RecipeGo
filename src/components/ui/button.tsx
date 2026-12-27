@@ -51,14 +51,13 @@ function Button({
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const classNames = cn(buttonVariants({ variant, size, className }))
 
-  // NOTE: asChild only merges className onto the child. Button-level props
-  // (disabled, aria-*, event handlers) are NOT forwarded in this branch.
-  // It's sufficient for our `<Button asChild><Link/></Button>` link usages;
-  // for new polymorphic needs that require prop forwarding, prefer Base UI's
-  // `render` prop instead of asChild.
+  // With asChild it's its one child, a link say, in a button's clothes: what's
+  // given here goes on to that, where it hasn't its own.
   if (asChild && React.isValidElement(children)) {
     const child = children as React.ReactElement<{ className?: string }>
     return React.cloneElement(child, {
+      ...(props as object),
+      ...child.props,
       className: cn(child.props.className, classNames),
     })
   }
