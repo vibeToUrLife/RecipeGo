@@ -15,9 +15,11 @@ describe('scaleIngredients', () => {
     expect(out[0].quantity).toBe(400)
     expect(out[1].quantity).toBe(8)
   })
-  it('halves quantities and rounds to 2 decimals', () => {
-    const out = scaleIngredients([{ name: 'oil', quantity: 3, unit: 'tbsp' }], 4, 3)
-    expect(out[0].quantity).toBeCloseTo(2.25, 5)
+  it('is exact, for amounts to add up', () => {
+    const [oil] = scaleIngredients([{ name: 'oil', quantity: 3, unit: 'tbsp' }], 4, 3)
+    expect(oil.quantity).toBe(2.25)
+    const [onion] = scaleIngredients([{ name: 'onion', quantity: 1, unit: null }], 3, 1)
+    expect(onion.quantity! * 3).toBe(1)
   })
   it('leaves null quantities untouched', () => {
     const out = scaleIngredients(base, 4, 8)

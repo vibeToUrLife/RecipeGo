@@ -22,8 +22,9 @@ describe('formatQuantity', () => {
     expect(formatQuantity(0.875)).toBe('⅞')
   })
 
-  it('handles the 2dp-rounded values scaling actually produces', () => {
-    // scaleIngredients rounds to 2dp, so a third arrives as 0.33, not 0.3333…
+  it('handles amounts typed in to 2dp, and the exact ones of scaling', () => {
+    expect(formatQuantity(1 / 3)).toBe('⅓')
+    expect(formatQuantity(7 / 3)).toBe('2⅓')
     expect(formatQuantity(0.33)).toBe('⅓')
     expect(formatQuantity(0.67)).toBe('⅔')
     expect(formatQuantity(0.13)).toBe('⅛')

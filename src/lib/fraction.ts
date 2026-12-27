@@ -1,7 +1,6 @@
 // Cooking quantities read better as fractions: a recipe card says "½ tsp",
-// never "0.5 tsp". Scaling stores decimals (rounded to 2dp in scaleIngredients),
-// so this is a *display* formatter only — the stored numbers stay decimal and
-// every input field keeps taking plain numbers.
+// never "0.5 tsp". This is a *display* formatter only — the stored numbers stay
+// decimal and every input field keeps taking plain numbers.
 
 // Vulgar-fraction glyphs Unicode gives us, as [numerator, denominator, glyph].
 // Ordered by value so the nearest-match scan below reads in order.
@@ -17,8 +16,8 @@ const GLYPHS: ReadonlyArray<readonly [number, number, string]> = [
   [7, 8, '⅞'],
 ]
 
-// Quantities arrive rounded to 2dp, so the true fraction can sit up to 0.005
-// away from the value we see (⅓ → 0.33, ⅛ → 0.13). 0.015 gives that three times
+// A quantity may have been typed in to 2dp, so the true fraction can sit up to
+// 0.005 away from the value we see (⅓ → 0.33, ⅛ → 0.13). 0.015 gives that three times
 // the room it needs while staying well under half the smallest gap between two
 // glyphs (⅓→⅜ is 0.042), so a value can never be pulled onto the wrong one.
 const TOLERANCE = 0.015

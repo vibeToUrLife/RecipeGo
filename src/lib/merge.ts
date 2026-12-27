@@ -51,15 +51,14 @@ export function mergeIngredients(items: SourceItem[]): ShoppingItem[] {
       bucket.total = item.quantity // in the same unit: only amounts are converted
       continue
     }
-    const add = bucket.unit === item.unit
+    bucket.total += bucket.unit === item.unit
       ? item.quantity
       : convert(item.quantity, item.unit, bucket.unit)
-    bucket.total = Math.round((bucket.total + add) * 100) / 100
   }
 
   const out: ShoppingItem[] = buckets.map((b) => ({
     name: b.name,
-    totalQuantity: b.total,
+    totalQuantity: b.total === null ? null : Math.round(b.total * 100) / 100,
     unit: b.unit,
     category: b.category ?? categorizeIngredient(b.name),
     sourceRecipeIds: [...b.recipeIds],

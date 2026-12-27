@@ -143,6 +143,14 @@ describe('what several meals take', () => {
     expect(additionsFor([{ recipe: tofu, servings: 2 }, { recipe: { ...tofu, id: 'r2' }, servings: 4 }])).toContainEqual(
       { name: 'tofu', quantity: 900, unit: 'g', isFood: true, category: 'Produce', recipeIds: ['r1', 'r2'] })
   })
+
+  // It used to round each before adding them up: three thirds made 0.99.
+  it('rounds only what they come to', () => {
+    const soup = { id: 'r1', servings: 3, ingredients: [{ name: 'onion', quantity: 1, unit: null }, { name: 'stock', quantity: 0.5, unit: 'l' as const }] }
+    const days = (n: number) => additionsFor(Array.from({ length: n }, () => ({ recipe: soup, servings: 1 }))).map((a) => a.quantity)
+    expect(days(3)).toEqual([1, 0.5])
+    expect(days(2)).toEqual([0.67, 0.33])
+  })
 })
 
 describe('finishing the shop', () => {

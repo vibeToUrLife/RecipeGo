@@ -28,6 +28,12 @@ describe('mergeIngredients', () => {
     expect(out[0].mergedCount).toBe(3)
   })
 
+  it('rounds only once it’s all added up', () => {
+    const sixth = { name: 'pumpkin', quantity: 1 / 6, unit: null, recipeId: 'r1' }
+    expect(mergeIngredients(Array(6).fill(sixth))[0].totalQuantity).toBe(1)
+    expect(mergeIngredients([sixth])[0].totalQuantity).toBe(0.17)
+  })
+
   it('splits a group when units are inconvertible', () => {
     const out = mergeIngredients([
       { name: 'flour', quantity: 100, unit: 'g', recipeId: 'r1' },
