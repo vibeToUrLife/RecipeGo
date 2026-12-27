@@ -228,7 +228,7 @@ export function WeekPlanner({
         </div>
       </div>
 
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {days.map((d) => {
           const iso = toISODate(d)
           const day = grouped[iso] ?? { breakfast: [], lunch: [], dinner: [] }
@@ -250,7 +250,7 @@ export function WeekPlanner({
                   {t('plan.today')}
                 </span>
               )}
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {MEAL_SLOTS.map((slot) => {
                   const cell = `${iso} ${slot}`
                   return (

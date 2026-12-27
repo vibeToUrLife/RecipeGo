@@ -270,7 +270,7 @@ function RecipeFields({ values, rooms, asksServings, onBusy }: {
         </select>
       </div>
 
-      <fieldset className="space-y-2">
+      <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">{t('form.ingredients')}</legend>
         {ings.map((row, i) => (
           <div key={row.id} className="flex gap-2">
@@ -315,7 +315,7 @@ function RecipeFields({ values, rooms, asksServings, onBusy }: {
         <Button type="button" variant="outline" size="sm" onClick={() => setIngs([...ings, { id: `ing-${nextIngId.current++}`, name: '', qty: '', unit: '' }])}>{t('form.addIngredient')}</Button>
       </fieldset>
 
-      <fieldset className="space-y-2">
+      <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">{t('form.method')}</legend>
         {steps.map((row, i) => (
           <div
@@ -365,7 +365,7 @@ function RecipeFields({ values, rooms, asksServings, onBusy }: {
               </button>
             </div>
             <span className="pt-2 text-sm text-muted-foreground">{i + 1}.</span>
-            <div className="flex-1 space-y-2">
+            <div className="min-w-0 flex-1 space-y-2">
               <Textarea name="step_text" placeholder={t('form.describeStep')} defaultValue={row.text} />
               <ImageUpload name="step_image" defaultPath={row.image} compact onBusy={onBusy} />
             </div>

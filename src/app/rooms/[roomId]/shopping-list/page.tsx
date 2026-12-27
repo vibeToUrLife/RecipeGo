@@ -23,7 +23,7 @@ export default async function RoomShoppingListPage({
     <>
       <AppNav />
       <main className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="mb-4 flex items-center gap-2 font-serif text-2xl text-primary"><CartIcon className="size-6" />{t('shop.roomTitle', { room: room.name })}</h1>
+        <h1 className="mb-4 flex items-center gap-2 font-serif text-2xl wrap-anywhere text-primary"><CartIcon className="size-6" />{t('shop.roomTitle', { room: room.name })}</h1>
         <RoomSubNav roomId={roomId} />
         <ShoppingListView items={items} roomId={roomId} renderedAt={renderedAt} />
       </main>

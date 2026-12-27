@@ -266,12 +266,12 @@ export function ShoppingListView({ items, roomId, renderedAt }: {
     return (
       <li key={row.id} className="flex items-center gap-3 border-b py-2 text-sm">
         <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
-        <NameEditor row={row} onCommit={renameRow} />
-        {row.source_recipe_ids.length > 1 && (
-          <span className="rounded-full bg-secondary/20 px-2 py-0.5 text-[10px] text-secondary-foreground">
-            {t('shop.merged', { n: row.source_recipe_ids.length })}
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <NameEditor row={row} onCommit={renameRow} />
+          {row.source_recipe_ids.length > 1 && (
+            <p className="px-1 text-xs text-muted-foreground">{t('shop.merged', { n: row.source_recipe_ids.length })}</p>
+          )}
+        </div>
         <QtyEditor row={row} unitLabel={row.unit ? t('unit.' + row.unit) : ''} onCommit={setQuantity} />
         <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="text-muted-foreground hover:text-destructive">✕</button>
       </li>
@@ -507,7 +507,7 @@ function NameEditor({
         onClick={() => setEditing(true)}
         title={t('shop.editName')}
         className={cn(
-          'min-w-0 cursor-text truncate rounded px-1 py-0.5 text-left hover:bg-muted',
+          'cursor-text rounded px-1 py-0.5 text-left wrap-anywhere hover:bg-muted',
           row.checked && 'text-muted-foreground line-through',
         )}
       >
@@ -532,7 +532,7 @@ function NameEditor({
         }
       }}
       aria-label={t('shop.editName')}
-      className="h-7 min-w-0 flex-1 px-2 py-0"
+      className="h-7 px-2 py-0"
     />
   )
 }

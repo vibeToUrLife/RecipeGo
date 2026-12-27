@@ -129,7 +129,7 @@ export function CookPlanner({
   const suggestions = universe.filter((label) => !have.has(normalizeIng(label)))
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       {/* LEFT: your ingredients */}
       <div className="space-y-6">
       {/* Your ingredients — type to add (always available) */}
@@ -256,7 +256,7 @@ export function CookPlanner({
                 {t('cook.readyEmpty')}
               </p>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {ready.map((r) => (
                   <Link
                     key={r.id}
