@@ -6,8 +6,8 @@ import { RememberPlanWeek } from '@/components/remember-plan-week'
 import { getWeekPlan } from '@/lib/data/meal-plan'
 import { listRecipes } from '@/lib/data/recipes'
 import { getWeekStartsOn } from '@/lib/data/profile'
-import { startOfWeek, toISODate } from '@/lib/plan/week'
 import { weekToOpen } from '@/lib/plan/last-week'
+import { thisWeekISO } from '@/lib/today'
 import { getT } from '@/lib/i18n-server'
 
 export default async function PlanPage({
@@ -17,7 +17,7 @@ export default async function PlanPage({
 }) {
   const { week } = await searchParams
   const weekStartsOn = await getWeekStartsOn()
-  const todayWeekISO = toISODate(startOfWeek(new Date(), weekStartsOn))
+  const todayWeekISO = await thisWeekISO(weekStartsOn)
   const remembered = (await cookies()).get('last_plan_week')?.value
   const weekStartISO = weekToOpen(week, remembered, todayWeekISO, weekStartsOn)
   // Keep the URL honest about the week on screen so it stays shareable and

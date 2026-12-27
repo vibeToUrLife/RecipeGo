@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorker } from "@/components/service-worker";
 import { Splash } from "@/components/splash";
 import { WatchAnswers } from "@/components/watch-answers";
+import { RememberTimeZone } from "@/components/remember-time-zone";
 import { WELCOMED_SCRIPT } from "@/lib/welcome";
 import { APPLE_WEB_APP_CAPABLE, launchStartupImages } from "@/lib/launch-screens";
 import { getLocale } from "@/lib/i18n-server";
@@ -55,6 +56,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <Toaster richColors />
             <ServiceWorker />
             <WatchAnswers />
+            <RememberTimeZone />
           </ThemeProvider>
         </I18nProvider>
       </body>
