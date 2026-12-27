@@ -1,11 +1,12 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { homeFor } from '@/lib/last-collection'
-import { AFTER_GOOGLE, returnTo } from '@/lib/return-to'
+import { AFTER_GOOGLE, NEW_PASSWORD, returnTo } from '@/lib/return-to'
 import { createClient } from '@/utils/supabase/server'
 
-// Where Google, and the link in the email that confirms an account, come back
-// to, with a code to sign in with.
+// Where Google, and the links in emails, come back to: the one that confirms an
+// account with a code to sign in with, like Google, and the one to set a new
+// password with what's after the "#", which only the browser gets to see.
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   // The site as the browser knows it, rather than as the server behind it does.
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
       return NextResponse.redirect(site + home)
     }
   }
+  if (!code && !searchParams.has('error') && !searchParams.has('error_code')) return NextResponse.redirect(site + NEW_PASSWORD)
   // Back to the login page, which says so. The usual reasons: they changed
   // their mind at Google; the link had been used, or was too old; or it was
   // opened in another browser than the one they signed up in, in which case the

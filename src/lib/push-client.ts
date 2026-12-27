@@ -1,5 +1,6 @@
 'use client'
 import { removePushSubscriptionAction, savePushSubscriptionAction } from '@/app/notifications/actions'
+import { fromBase64Url } from '@/lib/base64url'
 import type { Locale } from '@/lib/i18n'
 import type { SaveResult } from '@/lib/push/send'
 
@@ -17,11 +18,6 @@ export function pushSupport(): PushSupport {
   if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) return 'ok'
   const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   return apple ? 'home-screen' : 'unsupported'
-}
-
-export function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const base64 = base64url.replace(/-/g, '+').replace(/_/g, '/')
-  return Uint8Array.from(atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4)), (c) => c.charCodeAt(0))
 }
 
 // What the server was last given, so it's only sent again when something changed.
@@ -54,7 +50,7 @@ async function save(sub: PushSubscription, locale: Locale): Promise<SaveResult> 
 function madeWithOurKey(sub: PushSubscription): boolean {
   const key = sub.options?.applicationServerKey
   if (!key) return true
-  const ours = keyBytes(VAPID_PUBLIC_KEY)
+  const ours = fromBase64Url(VAPID_PUBLIC_KEY)
   const theirs = new Uint8Array(key)
   return theirs.length === ours.length && theirs.every((b, i) => b === ours[i])
 }
@@ -73,7 +69,7 @@ export async function turnOnPush(locale: Locale): Promise<TurnOnResult> {
     await sub.unsubscribe()
     sub = null
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) })
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64Url(VAPID_PUBLIC_KEY) })
   const result = await save(sub, locale)
   if (result === 'saved') return 'on'
   // Not kept by the server, so not kept here either: it would never be sent to.

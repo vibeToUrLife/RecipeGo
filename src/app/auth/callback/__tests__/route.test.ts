@@ -38,9 +38,16 @@ it('else to the room used last', async () => {
   expect(await arrive('code=c1')).toBe('https://recipego.test/rooms/22222222-2222-4222-8222-222222222222')
 })
 
+// The rest of the address, which only the browser sees, goes along with it.
+it('goes on to set a new password when there’s nothing for the server to see', async () => {
+  expect(await arrive('')).toBe('https://recipego.test/login/new-password')
+  expect(exchange).not.toHaveBeenCalled()
+})
+
 it('goes back to the login page, which says why, when it doesn’t work out', async () => {
   exchange.mockResolvedValue({ data: { user: null }, error: new Error('no verifier: another browser') })
   expect(await arrive('code=c1')).toBe('https://recipego.test/login?notice=not-finished')
   expect(await arrive('error=access_denied&error_description=they+changed+their+mind')).toBe('https://recipego.test/login?notice=not-finished')
   expect(await arrive('error=access_denied&error_code=otp_expired')).toBe('https://recipego.test/login?notice=link-expired')
+  expect(await arrive('error_code=otp_expired')).toBe('https://recipego.test/login?notice=link-expired')
 })

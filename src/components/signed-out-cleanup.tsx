@@ -3,13 +3,17 @@ import { useEffect } from 'react'
 import { forgetOfflineLists } from '@/lib/offline-list'
 import { dropPush } from '@/lib/push-client'
 
-// On the login page no one's signed in (signing out lands here too), so what
-// this phone held for the last account goes: the shopping lists it kept for
-// opening offline, and its notifications.
+// What this phone held for the account that was signed in goes: the shopping
+// lists it kept for opening offline, and its notifications.
+export function forgetLastAccount(): Promise<void> {
+  forgetOfflineLists()
+  return dropPush().catch(() => {})
+}
+
+// On the login page no one's signed in (signing out lands here too).
 export function SignedOutCleanup() {
   useEffect(() => {
-    forgetOfflineLists()
-    dropPush().catch(() => {})
+    forgetLastAccount()
   }, [])
   return null
 }

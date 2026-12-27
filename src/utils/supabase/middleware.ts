@@ -3,7 +3,7 @@ import { isAuthSessionMissingError, type AuthError } from '@supabase/supabase-js
 import { NextResponse, type NextRequest } from 'next/server'
 import { inTime } from '@/lib/in-time'
 import { homeFor } from '@/lib/last-collection'
-import { loginFor, returnTo } from '@/lib/return-to'
+import { loginFor, NEW_PASSWORD, returnTo } from '@/lib/return-to'
 import { SIGNED_OUT } from '@/lib/signed-out'
 import { unavailable } from './unavailable'
 
@@ -50,7 +50,7 @@ export async function updateSession(request: NextRequest) {
   }
   const goTo = (page: string) => withSession(NextResponse.redirect(new URL(page, request.nextUrl)))
 
-  if (!user && path !== '/login') {
+  if (!user && path !== '/login' && path !== NEW_PASSWORD) {
     // A page left open: what it asks for fails, saying why, for the page to
     // tell them (components/watch-answers.tsx). Sent to the login page instead,
     // it could make nothing of what it got back.

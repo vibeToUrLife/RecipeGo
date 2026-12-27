@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { login, signup } from '@/app/login/actions'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgotPassword, login, signup } from '@/app/login/actions'
 import { signInWithGoogle } from '@/app/login/oauth'
 import { LoginForm } from '@/components/login-form'
+import { page } from '@/lib/recover'
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
-vi.mock('@/app/login/actions', () => ({ login: vi.fn(), signup: vi.fn() }))
+vi.mock('@/app/login/actions', () => ({ login: vi.fn(), signup: vi.fn(), forgotPassword: vi.fn() }))
 vi.mock('@/app/login/oauth', () => ({ signInWithGoogle: vi.fn() }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 
@@ -66,6 +67,43 @@ describe('LoginForm', () => {
     press('login.continueGoogle')
     await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(1))
     expect(sent(signInWithGoogle).next).toBe('/plan')
+  })
+
+  it('sends a link to set a new password, without the old one', async () => {
+    vi.mocked(forgotPassword).mockResolvedValue({ message: 'It’s on its way' })
+    render(<LoginForm next={null} />)
+    expect(screen.getByRole('button', { name: 'login.forgot' })).toHaveAttribute('formnovalidate')
+    fill()
+    press('login.forgot')
+    expect(await screen.findByRole('status')).toHaveTextContent('It’s on its way')
+    expect(sent(forgotPassword).email).toBe('ana@example.com')
+    expect(email()).toHaveValue('ana@example.com')
+  })
+
+  // Enter presses the first there is.
+  it('has logging in as its first button', () => {
+    render(<LoginForm next={null} />)
+    expect(screen.getAllByRole('button')[0]).toHaveTextContent('login.logIn')
+  })
+
+  describe('opened by a link that could only lead to the site', () => {
+    const replace = vi.spyOn(page, 'replace')
+    beforeEach(() => { replace.mockImplementation(() => {}) })
+    afterEach(() => history.replaceState(null, '', '/'))
+    const arrive = (hash: string) => {
+      history.replaceState(null, '', `/login${hash}`)
+      render(<LoginForm next={null} />)
+    }
+
+    it.each(['#access_token=a1&refresh_token=r1&type=recovery', '#error=access_denied&error_code=otp_expired'])('goes on to set a new password: %s', (hash) => {
+      arrive(hash)
+      expect(replace).toHaveBeenCalledWith(`/login/new-password${hash}`)
+    })
+
+    it('stays with nothing to go on', () => {
+      arrive('#main')
+      expect(replace).not.toHaveBeenCalled()
+    })
   })
 
   it('starts with what there is to say, until something newer', async () => {

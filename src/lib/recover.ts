@@ -21,6 +21,7 @@ type Tries = { first: number; count: number }
 export const page = {
   reload: () => window.location.reload(),
   open: (url: string) => window.location.assign(url),
+  replace: (url: string) => window.location.replace(url),
 }
 
 function tries(): Tries | null {

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ROOM = '22222222-2222-4222-8222-222222222222'
 const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(), signUp: vi.fn() }))
+// Supabase with nobody signed in, as the links in emails are dealt with.
+const link = vi.hoisted(() => ({ resetPasswordForEmail: vi.fn(), setSession: vi.fn(), updateUser: vi.fn(), signOut: vi.fn() }))
 const there = vi.hoisted(() => ({ last: undefined as string | undefined, member: true }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({
@@ -19,7 +21,10 @@ vi.mock('@/utils/supabase/server', async () => {
   return { createClient: async () => ({ ...fakeDb(() => ({ data: there.member ? { room_id: there.last } : null })).client, auth }) }
 })
 
-import { login, signup } from '@/app/login/actions'
+vi.mock('@/utils/supabase/without-session', () => ({ withoutSession: () => ({ auth: link }) }))
+
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
+import { forgotPassword, login, setNewPassword, signup } from '@/app/login/actions'
 
 const form = (over: Record<string, string> = {}) => {
   const data = new FormData()
@@ -31,9 +36,21 @@ const goesTo = (action: Promise<unknown>) => action.then((answer) => { throw new
 beforeEach(() => {
   auth.signInWithPassword.mockReset().mockResolvedValue({ data: { user: { id: 'u1' } }, error: null })
   auth.signUp.mockReset().mockResolvedValue({ data: { user: { id: 'u1' }, session: {} }, error: null })
+  for (const fn of Object.values(link)) fn.mockReset().mockResolvedValue({ data: {}, error: null })
+  link.updateUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'ana@example.com' } }, error: null })
   there.last = undefined
   there.member = true
 })
+
+// What Supabase answers when its mail can't get to someone, by the letter.
+const cantMail: [object, string][] = [
+  [{ code: 'email_address_not_authorized', status: 400, message: 'Email address "ana@example.com" cannot be used as it is not authorized' }, 'login.cantMail'],
+  [{ code: 'over_email_send_rate_limit', status: 429, message: 'For security purposes, you can only request this after 59 seconds.' }, 'login.justSent {"n":59}'],
+  [{ code: 'over_email_send_rate_limit', status: 429, message: 'For security purposes, you can only request this after 0 seconds.' }, 'login.justSent {"n":1}'],
+  [{ code: 'over_email_send_rate_limit', status: 429, message: 'email rate limit exceeded' }, 'login.mailLimit'],
+  [{ status: 500, message: '{}' }, 'login.cantMail'], // the mail server's down, or set up wrongly
+  [{ status: 503, message: '{}' }, 'login.failed'],
+]
 
 describe('logging in', () => {
   it('goes on to the page they’d asked for', async () => {
@@ -86,8 +103,77 @@ describe('signing up', () => {
     [{ code: 'user_already_exists', status: 422 }, 'login.exists'],
     [{ code: 'weak_password', status: 422 }, 'login.weakPassword'],
     [{ code: 'email_address_invalid', status: 400 }, 'login.badEmail'],
+    ...cantMail,
   ])('says what was wrong: %j', async (error, said) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     auth.signUp.mockResolvedValue({ data: { user: null, session: null }, error })
     expect(await signup(form())).toEqual({ error: said })
+  })
+
+  // Supabase answers as if it had made them one, and sends nothing.
+  it('says there’s an account already where Supabase keeps that to itself', async () => {
+    auth.signUp.mockResolvedValue({ data: { user: { id: 'made-up', identities: [] }, session: null }, error: null })
+    expect(await signup(form())).toEqual({ error: 'login.exists' })
+  })
+})
+
+describe('forgetting the password', () => {
+  it('sends a link that isn’t tied to this browser', async () => {
+    expect(await forgotPassword(form({ password: '' }))).toEqual({ message: 'login.resetSent {"email":"ana@example.com"}' })
+    expect(link.resetPasswordForEmail).toHaveBeenCalledWith('ana@example.com', { redirectTo: 'https://recipego.test/auth/callback' })
+  })
+
+  it('asks for the email first', async () => {
+    expect(await forgotPassword(form({ email: ' ' }))).toEqual({ error: 'login.emailFirst' })
+    expect(link.resetPasswordForEmail).not.toHaveBeenCalled()
+  })
+
+  it.each(cantMail)('says what was wrong: %j', async (error, said) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    link.resetPasswordForEmail.mockResolvedValue({ data: null, error })
+    expect(await forgotPassword(form())).toEqual({ error: said })
+  })
+})
+
+describe('setting a new password', () => {
+  const keys = { access: 'a1', refresh: 'r1' }
+
+  it('sets it for whoever the link was sent to, and logs them in here with it', async () => {
+    there.last = ROOM
+    expect(await setNewPassword(keys, 'secret-2')).toEqual({ home: `/rooms/${ROOM}` })
+    expect(link.setSession).toHaveBeenCalledWith({ access_token: 'a1', refresh_token: 'r1' })
+    expect(link.updateUser).toHaveBeenCalledWith({ password: 'secret-2' })
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'ana@example.com', password: 'secret-2' })
+  })
+
+  it('leaves the link no use to anyone who comes across it', async () => {
+    await setNewPassword(keys, 'secret-2')
+    expect(link.signOut).toHaveBeenCalledWith({ scope: 'local' })
+  })
+
+  it('sends them to log in themselves when that part fails', async () => {
+    auth.signInWithPassword.mockResolvedValue({ data: { user: null }, error: { status: 429 } })
+    expect(await setNewPassword(keys, 'secret-2')).toEqual({ home: '/login?notice=password-set' })
+  })
+
+  it('says so when the link is no good any more, and sets nothing', async () => {
+    link.setSession.mockResolvedValue({ data: {}, error: new AuthApiError('Session not found', 403, 'session_not_found') })
+    expect(await setNewPassword(keys, 'secret-2')).toEqual({ error: 'newPassword.expired' })
+    expect(link.updateUser).not.toHaveBeenCalled()
+  })
+
+  it('doesn’t blame the link when there was no answer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    link.setSession.mockResolvedValue({ data: {}, error: new AuthRetryableFetchError('fetch failed', 0) })
+    expect(await setNewPassword(keys, 'secret-2')).toEqual({ error: 'login.failed' })
+  })
+
+  it.each([
+    [{ code: 'same_password', status: 422 }, 'newPassword.same'],
+    [{ code: 'weak_password', status: 422 }, 'login.weakPassword'],
+  ])('says what’s wrong with the password, and doesn’t sign anyone in: %j', async (error, said) => {
+    link.updateUser.mockResolvedValue({ data: { user: null }, error })
+    expect(await setNewPassword(keys, 'secret-1')).toEqual({ error: said })
+    expect(auth.signInWithPassword).not.toHaveBeenCalled()
   })
 })

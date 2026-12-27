@@ -1,15 +1,17 @@
 'use client'
-import { useActionState, type ComponentProps } from 'react'
+import { useActionState, useEffect, type ComponentProps } from 'react'
 import { useFormStatus } from 'react-dom'
 import { unstable_rethrow } from 'next/navigation'
-import { login, signup, type SignInAnswer } from '@/app/login/actions'
+import { forgotPassword, login, signup, type SignInAnswer } from '@/app/login/actions'
 import { signInWithGoogle } from '@/app/login/oauth'
 import { useT } from '@/components/i18n-provider'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { page } from '@/lib/recover'
+import { NEW_PASSWORD } from '@/lib/return-to'
 
-const WAYS = { login, signup, google: signInWithGoogle }
+const WAYS = { login, signup, google: signInWithGoogle, forgot: forgotPassword }
 type State = SignInAnswer & { email?: string }
 
 // Signs in, or up, and goes on to `next`, the page asked for before. What's
@@ -28,6 +30,11 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
     },
     { message: notice },
   )
+  // The link to set a new password leads here if it isn't allowed to lead
+  // straight to /auth/callback (Supabase → URL Configuration).
+  useEffect(() => {
+    if (/[#&](access_token|error_code)=/.test(location.hash)) page.replace(NEW_PASSWORD + location.hash)
+  }, [])
   return (
     <form action={submit} className="space-y-4">
       {state.error && (
@@ -50,6 +57,8 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
         <Way value="signup" variant="secondary" className="flex-1">{t('login.signUp')}</Way>
       </div>
       <Way value="google" variant="outline" className="w-full" formNoValidate>{t('login.continueGoogle')}</Way>
+      {/* After the others, as Enter presses the first. */}
+      <Way value="forgot" variant="link" className="w-full" formNoValidate>{t('login.forgot')}</Way>
     </form>
   )
 }

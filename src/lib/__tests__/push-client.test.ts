@@ -12,7 +12,8 @@ vi.mock('@/app/notifications/actions', () => ({
 }))
 
 import { removePushSubscriptionAction, savePushSubscriptionAction } from '@/app/notifications/actions'
-import { dropPush, keyBytes, pushSupport, syncPush, turnOffPush, turnOnPush } from '@/lib/push-client'
+import { fromBase64Url } from '@/lib/base64url'
+import { dropPush, pushSupport, syncPush, turnOffPush, turnOnPush } from '@/lib/push-client'
 
 const MEMORY = 'recipego:push'
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/old'
@@ -70,9 +71,9 @@ describe('pushSupport', () => {
   })
 })
 
-it('keyBytes turns a base64url key into its bytes', () => {
-  expect(Buffer.from(keyBytes(KEY)).toString('base64url')).toBe(KEY)
-  expect(keyBytes(KEY)).toHaveLength(65)
+it('fromBase64Url turns a base64url key into its bytes', () => {
+  expect(Buffer.from(fromBase64Url(KEY)).toString('base64url')).toBe(KEY)
+  expect(fromBase64Url(KEY)).toHaveLength(65)
 })
 
 describe('turnOnPush', () => {
@@ -86,7 +87,7 @@ describe('turnOnPush', () => {
   it('subscribes with the server’s key and saves it in the app’s language', async () => {
     const b = browser()
     expect(await turnOnPush('zh')).toBe('on')
-    expect(b.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: keyBytes(KEY) })
+    expect(b.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: fromBase64Url(KEY) })
     expect(savePushSubscriptionAction).toHaveBeenCalledWith(b.current()!.toJSON(), 'zh')
     expect(JSON.parse(localStorage.getItem(MEMORY)!)).toMatchObject({ endpoint: b.current()!.endpoint, locale: 'zh' })
   })
@@ -108,7 +109,7 @@ describe('turnOnPush', () => {
   })
 
   it('keeps a subscription made with the server’s key, and replaces one made with an old key', async () => {
-    const ours = subscription(ENDPOINT, keyBytes(KEY))
+    const ours = subscription(ENDPOINT, fromBase64Url(KEY))
     const mine = browser({ existing: ours })
     await turnOnPush('en')
     expect(mine.pushManager.subscribe).not.toHaveBeenCalled()

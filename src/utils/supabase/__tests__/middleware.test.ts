@@ -117,6 +117,10 @@ describe('signed out', () => {
     expect(goesTo(await visit('/login?next=%2Fplan'))).toBeNull()
   })
 
+  it('lets a link to set a new password through', async () => {
+    expect(goesTo(await visit('/login/new-password'))).toBeNull()
+  })
+
   it('has a session that ended elsewhere taken out of the browser on the way', async () => {
     state.renewing = { name: 'AuthApiError', status: 400 }
     const res = await visit('/plan')
@@ -146,6 +150,11 @@ describe('the login page while signed in', () => {
     expect(goesTo(await visit('/login'))).toBe('/')
     expect(goesTo(await visit('/login?next=%2Fplan'))).toBe('/plan')
     expect(goesTo(await visit('/login?next=%2F%2Felse.where'))).toBe('/')
+  })
+
+  // Asked for in the app on the Home Screen, say, and opened in the browser.
+  it('lets a link to set a new password through all the same', async () => {
+    expect(goesTo(await visit('/login/new-password'))).toBeNull()
   })
 
   it('lets what the form there sends through', async () => {

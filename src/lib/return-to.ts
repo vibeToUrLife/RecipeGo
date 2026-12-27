@@ -25,5 +25,8 @@ export function loginFor(page: string): string {
   return next ? `/login?next=${encodeURIComponent(next)}` : '/login'
 }
 
+// Where the link in a "forgot your password" email ends up.
+export const NEW_PASSWORD = '/login/new-password'
+
 // The cookie it waits in while they're away signing in with Google.
 export const AFTER_GOOGLE = 'after_google'
