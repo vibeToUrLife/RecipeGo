@@ -295,7 +295,7 @@ function RecipeFields({ values, rooms, asksServings, onBusy }: {
                 if (el) ingQtyRefs.current.set(row.id, el)
                 else ingQtyRefs.current.delete(row.id)
               }}
-              className="w-16"
+              className="w-16 sm:w-24"
             />
             <select name="ing_unit" defaultValue={row.unit} aria-label={t('form.unit')} className="h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 text-sm">
               <option value="">{t('form.unit')}</option>
