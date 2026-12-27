@@ -119,6 +119,7 @@ describe('parseIngredientLine', () => {
     reads([
       ['• 2 cups flour', 2, 'cup', 'flour'],
       ['▢2 cups flour', 2, 'cup', 'flour'],
+      ['▪ 2 eggs', 2, null, 'eggs'],
       ['- 1 egg', 1, null, 'egg'],
       ['1. 2 cups flour', 2, 'cup', 'flour'],
       ['1.5 cups flour', 1.5, 'cup', 'flour'],

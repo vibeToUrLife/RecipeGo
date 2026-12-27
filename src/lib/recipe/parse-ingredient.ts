@@ -67,7 +67,7 @@ function quantityIn(from: string, to: string | undefined): number | null {
 export function parseIngredientLine(line: string): { name: string; quantity: number | null; unit: Unit } {
   const text = line.trim()
     .replace(/[０-９．／]/g, (c) => c.normalize('NFKC'))
-    .replace(/^(?:[•·●▪◦‣▢□☐✓]\s*|(?:[*–—-]|\d{1,2}[.)])\s+)/, '') // a list's own bullets and numbers
+    .replace(/^(?:[•·●\u25aa◦‣▢□☐✓]\s*|(?:[*–—-]|\d{1,2}[.)])\s+)/, '') // a list's own bullets and numbers
   const whole = { name: text, quantity: null, unit: null }
 
   const taste = text.match(/^(?:适量|適量|少许|少許)\s*的?(.+)$|^(.+?)[\s:：,，]*各?(?:适量|適量|少许|少許)$/)
