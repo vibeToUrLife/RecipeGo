@@ -34,7 +34,7 @@ export async function signup(form: FormData): Promise<SignInAnswer> {
     // Where the link in the confirmation email leads, to be signed in there.
     options: { emailRedirectTo: await callback() },
   })
-  if (error) return { error: await why(error, 'login.cantMail') }
+  if (error) return { error: await why(error, 'login.mailDown') }
   // With an account already, they may be answered as if this had made one, and
   // sent nothing. What gives it away is that the account has no way in.
   if (data.user?.identities?.length === 0) return { error: t('login.exists') }
@@ -51,7 +51,7 @@ export async function forgotPassword(form: FormData): Promise<SignInAnswer> {
   const { email } = typed(form)
   if (!email) return { error: t('login.emailFirst') }
   const { error } = await withoutSession().auth.resetPasswordForEmail(email, { redirectTo: await callback() })
-  if (error) return { error: await why(error, 'login.cantMail') }
+  if (error) return { error: await why(error, 'login.mailDown') }
   return { message: t('login.resetSent', { email }) }
 }
 
@@ -106,5 +106,7 @@ async function why(error: AuthError, broken = 'login.failed'): Promise<string> {
   }
   if (error.status === 429) return t('login.tooMany')
   console.error('Signing in failed', error)
-  return t(error.status === 500 ? broken : 'login.failed')
+  // A mail server that turns Supabase away, or never answers, counts as its own
+  // failure too. Which of the two, and why, is in its log (SETUP.md).
+  return t(error.status === 500 || error.status === 504 ? broken : 'login.failed')
 }

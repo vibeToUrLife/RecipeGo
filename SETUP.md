@@ -250,7 +250,7 @@ So have Supabase send through a mail service of your own, under **Authentication
   | Sender name | `RecipeGo` |
   | Host | `smtp.gmail.com` |
   | Port | `465` |
-  | Password | the app password, not your own |
+  | Password | the 16 letters of the app password, without the spaces; not your own password |
 
 - **A mail service** such as Resend, Brevo or Postmark, if you have a domain to send from. It gives you the same five things to fill in.
 
@@ -430,6 +430,15 @@ Add your email as a **Test user** on the consent screen, or **Publish** the cons
 
 **Confirmation email never arrives, or "We can't send email to that address"**
 Supabase's own mail service only writes to the project's members, and only a couple of times an hour: [set up email](#before-you-share-it-email). Until then, confirm the person by hand under **Authentication → Users**, or have them continue with Google.
+
+**"We can't send any emails at the moment"**
+Supabase couldn't get the mail service you [set up](#before-you-share-it-email) to take the email. Press **Forgot your password?** once more, then open Supabase → **Logs → Auth**: the newest red line says why.
+
+| It says | What's wrong |
+|---|---|
+| `535 … Username and Password not accepted` | With Gmail: the username has to be the whole address, and the password the app password, its 16 letters without the spaces. Changing your Google password ends the app password: [make a new one](https://myaccount.google.com/apppasswords). |
+| `534 … Application-specific password required` | That's your own password. Gmail wants an app password. |
+| `no such host`, `connection refused`, `context deadline exceeded` | The host or the port: `smtp.gmail.com` and `465` for Gmail. |
 
 **The link in an email leads to the login page, or to localhost**
 `https://<your-app>.vercel.app/auth/callback` isn't among the Redirect URLs, or the Site URL is still `http://localhost:3000`: Supabase → **Authentication → URL Configuration**.

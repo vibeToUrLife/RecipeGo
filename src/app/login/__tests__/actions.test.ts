@@ -48,7 +48,8 @@ const cantMail: [object, string][] = [
   [{ code: 'over_email_send_rate_limit', status: 429, message: 'For security purposes, you can only request this after 59 seconds.' }, 'login.justSent {"n":59}'],
   [{ code: 'over_email_send_rate_limit', status: 429, message: 'For security purposes, you can only request this after 0 seconds.' }, 'login.justSent {"n":1}'],
   [{ code: 'over_email_send_rate_limit', status: 429, message: 'email rate limit exceeded' }, 'login.mailLimit'],
-  [{ status: 500, message: '{}' }, 'login.cantMail'], // the mail server's down, or set up wrongly
+  [{ status: 500, message: '{}' }, 'login.mailDown'], // the mail server's down, or set up wrongly
+  [{ status: 504, message: '{}' }, 'login.mailDown'], // it never answers: the wrong port, say
   [{ status: 503, message: '{}' }, 'login.failed'],
 ]
 
