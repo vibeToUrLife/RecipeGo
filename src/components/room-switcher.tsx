@@ -13,14 +13,17 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { buttonVariants } from '@/components/ui/button'
+import { InvitesWaiting } from '@/components/invites-waiting'
 import { useT } from '@/components/i18n-provider'
 
 interface RoomSwitcherProps {
   rooms: Room[]
   roomId?: string | null
+  // How many invites wait for an answer, on the page to manage rooms.
+  invites?: number
 }
 
-export function RoomSwitcher({ rooms, roomId }: RoomSwitcherProps) {
+export function RoomSwitcher({ rooms, roomId, invites = 0 }: RoomSwitcherProps) {
   const hookRoomId = useCurrentRoomId()
   const t = useT()
   // An explicit prop (even null = personal) wins over the URL-derived value.
@@ -34,6 +37,7 @@ export function RoomSwitcher({ rooms, roomId }: RoomSwitcherProps) {
         className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'gap-1')}
       >
         {currentLabel}
+        <InvitesWaiting n={invites} dot />
         <ChevronDown className="size-3.5 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -58,7 +62,10 @@ export function RoomSwitcher({ rooms, roomId }: RoomSwitcherProps) {
           )
         })}
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link href="/rooms" />}>{t('nav.manageRooms')}</DropdownMenuItem>
+        <DropdownMenuItem render={<Link href="/rooms" />} className="whitespace-nowrap">
+          {t('nav.manageRooms')}
+          <InvitesWaiting n={invites} className="ml-auto" />
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

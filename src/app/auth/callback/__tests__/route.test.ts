@@ -27,10 +27,10 @@ beforeEach(() => {
 })
 
 it('goes on to the page asked for before Google, once', async () => {
-  jar.set('after_google', '/plan?week=2026-07-06')
+  jar.set('come_back', '/plan?week=2026-07-06')
   expect(await arrive('code=c1')).toBe('https://recipego.test/plan?week=2026-07-06')
   expect(exchange).toHaveBeenCalledWith('c1')
-  expect(jar.has('after_google')).toBe(false)
+  expect(jar.has('come_back')).toBe(false)
 })
 
 it('else to the room used last', async () => {
@@ -41,7 +41,7 @@ it('else to the room used last', async () => {
 // Only the browser sees what's after the "#": it's handed on by the page itself,
 // as some browsers lose it over a second redirect.
 it('goes on to set a new password when there’s nothing for the server to see', async () => {
-  jar.set('after_google', '/plan')
+  jar.set('come_back', '/plan')
   const res = await GET(new Request('http://10.0.0.1:3000/auth/callback'))
   expect(res.status).toBe(200)
   expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
@@ -50,7 +50,7 @@ it('goes on to set a new password when there’s nothing for the server to see',
   new Function('location', script)({ hash: '#access_token=a1&refresh_token=r1&type=recovery', replace })
   expect(replace).toHaveBeenCalledExactlyOnceWith('/login/new-password#access_token=a1&refresh_token=r1&type=recovery')
   expect(exchange).not.toHaveBeenCalled()
-  expect(jar.has('after_google')).toBe(false)
+  expect(jar.has('come_back')).toBe(false)
 })
 
 it('goes back to the login page, which says why, when it doesn’t work out', async () => {

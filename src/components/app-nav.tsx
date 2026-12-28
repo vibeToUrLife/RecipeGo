@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { buttonVariants } from '@/components/ui/button'
-import { listMyRooms } from '@/lib/data/rooms'
+import { listMyPendingInvites, listMyRooms } from '@/lib/data/rooms'
+import { InviteBanner } from '@/components/invite-banner'
 import { RoomSwitcher } from '@/components/room-switcher'
 import { BackButton } from '@/components/back-button'
 import { NavLinks } from '@/components/nav-links'
@@ -14,32 +15,35 @@ import { PushSync } from '@/components/push-sync'
 // Pages that know their room (e.g. a recipe's detail/edit page) can pass
 // roomId so the nav keeps the room context even when it isn't in the URL.
 export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
-  const myRooms = await listMyRooms()
+  const [myRooms, invites] = await Promise.all([listMyRooms(), listMyPendingInvites()])
   return (
-    <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
-      <PushSync />
-      <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <BackButton roomId={roomId} />
-          <Link href="/" className="flex min-w-0 items-center gap-2 font-serif text-xl font-semibold text-primary">
-            <BrandMark className="size-7" />
-            <span className="truncate">RecipeGo</span>
-          </Link>
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          {/* Desktop: full inline nav (below lg, room pages show the pills under their heading — RoomSubNav) */}
-          <div className="hidden items-center gap-2 lg:flex">
-            <RoomSwitcher rooms={myRooms} roomId={roomId} />
-            <NavLinks roomId={roomId} />
-            <SignOutButton className={buttonVariants({ variant: 'ghost', size: 'sm' })} />
+    <>
+      <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
+        <PushSync />
+        <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <BackButton roomId={roomId} />
+            <Link href="/" className="flex min-w-0 items-center gap-2 font-serif text-xl font-semibold text-primary">
+              <BrandMark className="size-7" />
+              <span className="truncate">RecipeGo</span>
+            </Link>
           </div>
-          {/* Always visible (compact) */}
-          <ThemeToggle />
-          <LanguageSwitcher />
-          {/* Mobile: everything in a hamburger */}
-          <MobileMenu rooms={myRooms} roomId={roomId} />
-        </div>
-      </nav>
-    </header>
+          <div className="flex items-center gap-2 text-sm">
+            {/* Desktop: full inline nav (below lg, room pages show the pills under their heading — RoomSubNav) */}
+            <div className="hidden items-center gap-2 lg:flex">
+              <RoomSwitcher rooms={myRooms} roomId={roomId} invites={invites.length} />
+              <NavLinks roomId={roomId} />
+              <SignOutButton className={buttonVariants({ variant: 'ghost', size: 'sm' })} />
+            </div>
+            {/* Always visible (compact) */}
+            <ThemeToggle />
+            <LanguageSwitcher />
+            {/* Mobile: everything in a hamburger */}
+            <MobileMenu rooms={myRooms} roomId={roomId} invites={invites.length} />
+          </div>
+        </nav>
+      </header>
+      <InviteBanner invites={invites} />
+    </>
   )
 }

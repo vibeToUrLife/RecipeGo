@@ -1,6 +1,7 @@
 import 'server-only'
+import { cache } from 'react'
 import { createClient } from '@/utils/supabase/server'
-import type { Room, RoomInvite, RoomMember, MemberWithName, PendingInvite } from '@/lib/db-types'
+import type { LinkedRoom, MemberWithName, PendingInvite, Room, RoomInvite, RoomLink, RoomMember } from '@/lib/db-types'
 import { normalizeEmail } from '@/lib/email'
 
 export async function listMyRooms(): Promise<Room[]> {
@@ -84,24 +85,25 @@ export async function listRoomInvites(roomId: string): Promise<RoomInvite[]> {
   return data ?? []
 }
 
-export async function listMyPendingInvites(): Promise<PendingInvite[]> {
+// The invites waiting for you, oldest first. Every page's menu says so, and the
+// page of rooms lists them: that's one question a page.
+export const listMyPendingInvites = cache(async (): Promise<PendingInvite[]> => {
   // Uses the SECURITY DEFINER rpc so the room NAME is visible even though the
   // invitee is not yet a member (and thus cannot read public.rooms via RLS).
   const s = await createClient()
   const { data, error } = await s.rpc('my_pending_invites')
   if (error) throw error
-  return (data ?? []).map((r: PendingInvite) => ({
-    id: r.id,
-    room_id: r.room_id,
-    room_name: r.room_name,
-    created_at: r.created_at,
-  }))
-}
+  return data ?? []
+})
 
-export async function acceptInvite(inviteId: string): Promise<void> {
+// Answers with the room it was to.
+export async function acceptInvite(inviteId: string): Promise<string> {
   const s = await createClient()
   const { error } = await s.rpc('accept_room_invite', { p_invite: inviteId })
   if (error) throw error
+  const { data, error: lost } = await s.from('room_invites').select('room_id').eq('id', inviteId).single()
+  if (lost) throw lost
+  return data.room_id
 }
 
 export async function declineInvite(inviteId: string): Promise<void> {
@@ -115,4 +117,43 @@ export async function cancelInvite(inviteId: string): Promise<void> {
   const s = await createClient()
   const { error } = await s.from('room_invites').delete().eq('id', inviteId)
   if (error) throw error
+}
+
+// The invite link a room has out, for its owner; null if it has none that works.
+export async function getRoomLink(roomId: string): Promise<RoomLink | null> {
+  const s = await createClient()
+  const { data, error } = await s.from('room_links').select('token, expires_at')
+    .eq('room_id', roomId).gt('expires_at', new Date().toISOString()).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+// The link to send, good for a week from now: the one that's out, or a new one.
+export async function renewRoomLink(roomId: string): Promise<string> {
+  const s = await createClient()
+  const { data, error } = await s.rpc('room_link', { p_room: roomId })
+  if (error) throw error
+  return data
+}
+
+export async function stopRoomLink(roomId: string): Promise<void> {
+  const s = await createClient()
+  const { error } = await s.from('room_links').delete().eq('room_id', roomId)
+  if (error) throw error
+}
+
+// Null for a link that doesn't work, or no longer does.
+export async function roomOfLink(token: string): Promise<LinkedRoom | null> {
+  const s = await createClient()
+  const { data, error } = await s.rpc('room_of_link', { p_token: token }).maybeSingle<LinkedRoom>()
+  if (error) throw error
+  return data
+}
+
+// Answers with the room it was to.
+export async function joinByLink(token: string): Promise<string> {
+  const s = await createClient()
+  const { data, error } = await s.rpc('join_by_link', { p_token: token })
+  if (error) throw error
+  return data
 }

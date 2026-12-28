@@ -93,7 +93,24 @@ export interface PendingInvite {
   id: string
   room_id: string
   room_name: string
+  // Who it's from, if they go by a name.
+  invited_by_name: string | null
   created_at: string
+}
+
+// A room's invite link: whoever has it can join, till it runs out.
+export interface RoomLink {
+  token: string
+  expires_at: string
+}
+
+// Where such a link leads, for whoever was sent it.
+export interface LinkedRoom {
+  room_id: string
+  room_name: string
+  owner_name: string | null
+  // In it already.
+  joined: boolean
 }
 
 export type { MealSlot }

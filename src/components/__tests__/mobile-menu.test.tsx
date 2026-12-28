@@ -51,6 +51,21 @@ describe('MobileMenu page options', () => {
     expect(screen.getByText('Southbay Kitchen').className).not.toContain('text-primary')
   })
 
+  it('marks the button, and the page to manage rooms, while invites wait', () => {
+    nav.roomId = null
+    const { rerender } = render(<MobileMenu rooms={rooms} />)
+    expect(screen.getByRole('button', { name: 'nav.menu' })).toBeInTheDocument()
+    expect(screen.queryByRole('img')).toBeNull()
+
+    rerender(<MobileMenu rooms={rooms} invites={2} />)
+    const button = screen.getByRole('button', { name: 'nav.menu (invite.waiting)' })
+    expect(button.querySelector('[role="img"]')).not.toBeNull()
+    fireEvent.click(button)
+    const mark = screen.getByRole('img', { name: 'invite.waiting' })
+    expect(mark).toHaveTextContent('2')
+    expect(mark.closest('a')).toHaveAttribute('href', '/rooms')
+  })
+
   it('uses the explicit roomId prop over the URL (e.g. a recipe detail page)', () => {
     // No room in the URL — but the recipe's page tells us which room it's in.
     nav.roomId = null

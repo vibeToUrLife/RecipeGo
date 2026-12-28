@@ -60,11 +60,11 @@ describe('signInWithGoogle', () => {
   it('keeps the page to go on to here meanwhile, the address it comes back to unchanged', async () => {
     const url = await whereTo('/plan?week=2026-07-06')
     expect(url.searchParams.get('redirect_to')).toBe('https://recipego.test/auth/callback')
-    expect(kept).toHaveBeenCalledWith('after_google', '/plan?week=2026-07-06', expect.objectContaining({ path: '/auth/callback', httpOnly: true }))
+    expect(kept).toHaveBeenCalledWith('come_back', '/plan?week=2026-07-06', expect.objectContaining({ path: '/auth/callback', httpOnly: true }))
   })
 
   it('keeps nothing that isn’t a page of this app', async () => {
     await whereTo('https://else.where')
-    expect(jar.has('after_google')).toBe(false)
+    expect(jar.has('come_back')).toBe(false)
   })
 })

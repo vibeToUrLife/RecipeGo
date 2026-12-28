@@ -7,8 +7,9 @@ import { RoomExitButton } from '@/components/room-exit-button'
 import { RoomNameForm } from '@/components/room-name-form'
 import { InviteForm } from '@/components/invite-form'
 import { InviteCancelButton } from '@/components/invite-cancel-button'
+import { InviteLink } from '@/components/invite-link'
 import { NotificationSettings } from '@/components/notification-settings'
-import { getRoom, listMembers, listRoomInvites } from '@/lib/data/rooms'
+import { getRoom, getRoomLink, listMembers, listRoomInvites } from '@/lib/data/rooms'
 import { createClient } from '@/utils/supabase/server'
 import { getT } from '@/lib/i18n-server'
 
@@ -19,10 +20,11 @@ export default async function MembersPage({
 }) {
   const { roomId } = await params
 
-  const [room, members, invites, t] = await Promise.all([
+  const [room, members, invites, link, t] = await Promise.all([
     getRoom(roomId),
     listMembers(roomId),
     listRoomInvites(roomId),
+    getRoomLink(roomId),
     getT(),
   ])
 
@@ -69,48 +71,48 @@ export default async function MembersPage({
           </CardContent>
         </Card>
 
-        <NotificationSettings />
-
-        {/* Pending invites */}
-        {isOwner && invites.length > 0 && (
+        {/* Invite people */}
+        {isOwner && (
           <Card className="mb-8">
             <CardHeader>
-              <CardTitle className="font-serif text-lg text-primary">{t('rooms.pendingInvites')}</CardTitle>
+              <CardTitle className="font-serif text-lg text-primary">{t('invite.title')}</CardTitle>
             </CardHeader>
-            <CardContent className="divide-y">
-              {invites.map((i) => (
-                <div key={i.id} className="flex items-center justify-between gap-2 py-1.5">
-                  <p className="min-w-0 text-sm text-muted-foreground">{i.email}</p>
-                  <InviteCancelButton roomId={roomId} inviteId={i.id} />
-                </div>
-              ))}
+            <CardContent className="space-y-5">
+              <InviteLink room={room} link={link} />
+              <section className="space-y-3 border-t pt-4">
+                <h3 className="text-sm">{t('rooms.inviteByEmail')}</h3>
+                <InviteForm roomId={roomId} />
+                {invites.length > 0 && (
+                  <div>
+                    <h4 className="text-xs text-muted-foreground">{t('invite.notYet')}</h4>
+                    <div className="divide-y">
+                      {invites.map((i) => (
+                        <div key={i.id} className="flex items-center justify-between gap-2 py-1.5">
+                          <p className="min-w-0 text-sm break-words">{i.email}</p>
+                          <InviteCancelButton roomId={roomId} inviteId={i.id} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
             </CardContent>
           </Card>
         )}
 
-        {isOwner && (
-          <>
-            {/* Invite by email */}
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="font-serif text-lg text-primary">{t('rooms.inviteByEmail')}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <InviteForm roomId={roomId} />
-              </CardContent>
-            </Card>
+        <NotificationSettings />
 
-            {/* Rename room */}
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="font-serif text-lg text-primary">{t('rooms.renameRoom')}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {/* Keyed by the name, so one changed elsewhere shows in the box too. */}
-                <RoomNameForm key={room.name} room={room} />
-              </CardContent>
-            </Card>
-          </>
+        {/* Rename room */}
+        {isOwner && (
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="font-serif text-lg text-primary">{t('rooms.renameRoom')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {/* Keyed by the name, so one changed elsewhere shows in the box too. */}
+              <RoomNameForm key={room.name} room={room} />
+            </CardContent>
+          </Card>
         )}
 
         <RoomExitButton room={room} isOwner={isOwner} />

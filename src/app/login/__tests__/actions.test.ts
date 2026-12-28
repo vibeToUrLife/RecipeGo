@@ -5,9 +5,10 @@ const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(), signUp: vi.fn() })
 // Supabase with nobody signed in, as the links in emails are dealt with.
 const link = vi.hoisted(() => ({ resetPasswordForEmail: vi.fn(), setSession: vi.fn(), updateUser: vi.fn(), signOut: vi.fn() }))
 const there = vi.hoisted(() => ({ last: undefined as string | undefined, member: true }))
+const kept = vi.hoisted(() => vi.fn())
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({
-  cookies: async () => ({ get: (name: string) => (name === 'last_collection' && there.last ? { value: there.last } : undefined) }),
+  cookies: async () => ({ get: (name: string) => (name === 'last_collection' && there.last ? { value: there.last } : undefined), set: kept }),
   headers: async () => new Headers({ origin: 'https://recipego.test' }),
 }))
 vi.mock('next/navigation', () => ({
@@ -40,6 +41,7 @@ beforeEach(() => {
   link.updateUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'ana@example.com' } }, error: null })
   there.last = undefined
   there.member = true
+  kept.mockReset()
 })
 
 // What Supabase answers when its mail can't get to someone, by the letter.
@@ -98,6 +100,20 @@ describe('signing up', () => {
     auth.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null })
     expect(await signup(form())).toEqual({ message: 'login.checkEmail {"email":"ana@example.com"}' })
     expect(auth.signUp).toHaveBeenCalledWith(expect.objectContaining({ options: { emailRedirectTo: 'https://recipego.test/auth/callback' } }))
+    expect(kept).not.toHaveBeenCalled()
+  })
+
+  it('keeps the page they’d asked for until they’ve opened it', async () => {
+    auth.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null })
+    await signup(form({ next: '/plan' }))
+    expect(kept).toHaveBeenCalledWith('come_back', '/plan', expect.objectContaining({ path: '/auth/callback', maxAge: 3600, httpOnly: true }))
+    expect(auth.signUp.mock.calls[0][0].options.data).toBeUndefined()
+  })
+
+  // The link in the email may be opened in another browser, which kept nothing.
+  it('has the database keep the room they were on their way to', async () => {
+    await goesTo(signup(form({ next: `/join/${ROOM}` })))
+    expect(auth.signUp.mock.calls[0][0].options.data).toEqual({ room_link: ROOM })
   })
 
   it.each([

@@ -6,7 +6,7 @@ import { isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js
 import type { Answer } from '@/lib/attempt'
 import { getT } from '@/lib/i18n-server'
 import { homeFor } from '@/lib/last-collection'
-import { returnTo } from '@/lib/return-to'
+import { COME_BACK, comeBack, returnTo, roomLinkIn } from '@/lib/return-to'
 import { createClient } from '@/utils/supabase/server'
 import { withoutSession } from '@/utils/supabase/without-session'
 
@@ -29,18 +29,28 @@ export async function login(form: FormData): Promise<SignInAnswer> {
 export async function signup(form: FormData): Promise<SignInAnswer> {
   const [supabase, t] = await Promise.all([createClient(), getT()])
   const credentials = typed(form)
+  const next = returnTo(form.get('next'))
+  const link = roomLinkIn(next)
   const { data, error } = await supabase.auth.signUp({
     ...credentials,
-    // Where the link in the confirmation email leads, to be signed in there.
-    options: { emailRedirectTo: await callback() },
+    options: {
+      // Where the link in the confirmation email leads, to be signed in there.
+      emailRedirectTo: await callback(),
+      // Which room they're on their way to: the database invites them to it, so
+      // it's there wherever they open that link (handle_new_user).
+      data: link ? { room_link: link } : undefined,
+    },
   })
   if (error) return { error: await why(error, 'login.mailDown') }
   // With an account already, they may be answered as if this had made one, and
   // sent nothing. What gives it away is that the account has no way in.
   if (data.user?.identities?.length === 0) return { error: t('login.exists') }
-  if (!data.session) return { message: t('login.checkEmail', { email: credentials.email }) }
+  if (!data.session) {
+    if (next) (await cookies()).set(COME_BACK, next, comeBack(60))
+    return { message: t('login.checkEmail', { email: credentials.email }) }
+  }
   revalidatePath('/', 'layout')
-  redirect(returnTo(form.get('next')) ?? '/')
+  redirect(next ?? '/')
 }
 
 // Sends the link to set a new password with. It isn't tied to this browser, as

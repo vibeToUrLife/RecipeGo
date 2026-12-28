@@ -313,6 +313,7 @@ If you added Rooms to an existing project (i.e., the DB was set up before the Ro
 1. Open **SQL Editor → New query** in your Supabase dashboard.
 2. Open `supabase/migrations/20260628220000_rooms.sql`, copy **all** of it, paste, and click **Run**.
 3. You should see **"Success. No rows returned."** ✅
+4. Do the same with every later file in that folder, in order.
 
 Alternatively, drop and recreate the entire schema by re-running `supabase/setup_all.sql` on a fresh project.
 
@@ -321,8 +322,8 @@ Alternatively, drop and recreate the entire schema by re-running `supabase/setup
 | Step | What happens |
 |---|---|
 | **Create a room** | Open the **Rooms** page (`/rooms`) → **New room**. You become the owner and are automatically added as a member. |
-| **Invite others** | Inside the room → **Members** → **Invite by email**. The invitee receives a pending invite (only owners can invite). |
-| **Accept an invite** | The invitee opens `/rooms` and clicks **Accept** next to the pending invite. They are added as a member immediately. |
+| **Invite others** | Inside the room → **Members** → **Send an invite link**: it opens the phone's share sheet, for WhatsApp or any other chat, or is copied where there is none. A link works for 7 days after it was last sent, for anyone who has it; **Stop the link** ends it at once, and so does removing a member. Or enter the email address they sign in with. Only the owner can invite. |
+| **Accept an invite** | The link asks them to sign in or up, then whether to join. An invite by email shows on every page once they're signed in with that address, and on their phone if it has notifications on. Either way they go straight into the room, as a member. |
 | **Add recipes** | Any member can create, edit, and delete recipes inside the room. Switch context using the room picker at the top of the recipes page. |
 | **Shared shopping list** | Each room has its own shopping list. Add ingredients from any room recipe and all members see the same list. |
 | **Personal recipes stay private** | Recipes without a `room_id` are only visible to their creator — Rooms do not affect personal data. The one exception is a recipe you share: whoever is signed in and has its link can read it and save a copy. |
@@ -334,7 +335,7 @@ Alternatively, drop and recreate the entire schema by re-running `supabase/setup
 
 ## 11. Optional: Notifications
 
-Members of a room can get a notification on their phone when someone else changes the room's meal plan or shopping list: adds items, finishes the shop, plans, moves or removes a meal, or copies last week. Each person turns them on for each phone, on the **Rooms** page or a room's **Members** page.
+Members of a room can get a notification on their phone when someone else changes the room's meal plan or shopping list: adds items, finishes the shop, plans, moves or removes a meal, or copies last week. So can someone who's invited to a room by email, and the others in it when someone joins. Each person turns them on for each phone, on the **Rooms** page or a room's **Members** page.
 
 ### A. Apply the migration
 
@@ -370,7 +371,7 @@ Then **redeploy** (Deployments → ⋯ → **Redeploy**): the public key is buil
 
 Tap **Send a test** to check one arrives.
 
-A run of changes notifies once. Each kind of change (adding to the list, finishing the shop, changing the plan) sends the others at most one notification every five minutes per person and room, counted from the last one sent, whichever page or phone the change came from. Ticking or editing items, and changes to your own (not a room's) list or plan, notify no one. Signing out on a phone turns its notifications off.
+A run of changes notifies once. Each kind of change (adding to the list, finishing the shop, changing the plan) sends the others at most one notification every five minutes per person and room, counted from the last one sent, whichever page or phone the change came from. A phone hears of invites once an hour at most, whoever they're from. Ticking or editing items, and changes to your own (not a room's) list or plan, notify no one. Signing out on a phone turns its notifications off.
 
 ---
 

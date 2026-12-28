@@ -11,10 +11,9 @@ export function InviteActions({ inviteId }: { inviteId: string }) {
   const [declining, startDecline] = useTransition()
   const t = useT()
 
+  // Goes on into the room.
   function accept() {
-    startAccept(async () => {
-      if (await attempt(() => acceptInviteAction(inviteId), t('common.errorRetry'))) toast.success(t('invite.accepted'))
-    })
+    startAccept(async () => { await attempt(() => acceptInviteAction(inviteId), t('common.errorRetry')) })
   }
   function decline() {
     startDecline(async () => {
@@ -27,7 +26,7 @@ export function InviteActions({ inviteId }: { inviteId: string }) {
       <Button size="sm" disabled={accepting || declining} onClick={accept}>
         {accepting ? t('common.saving') : t('invite.accept')}
       </Button>
-      <Button size="sm" variant="secondary" disabled={accepting || declining} onClick={decline}>
+      <Button size="sm" variant="outline" disabled={accepting || declining} onClick={decline}>
         {declining ? t('invite.declining') : t('invite.decline')}
       </Button>
     </div>

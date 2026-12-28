@@ -28,5 +28,11 @@ export function loginFor(page: string): string {
 // Where the link in a "forgot your password" email ends up.
 export const NEW_PASSWORD = '/login/new-password'
 
-// The cookie it waits in while they're away signing in with Google.
-export const AFTER_GOOGLE = 'after_google'
+// The cookie it waits in while they're away: signing in with Google, or opening
+// the link in the email that confirms their account. Only /auth/callback sees it.
+export const COME_BACK = 'come_back'
+export const comeBack = (minutes: number) =>
+  ({ path: '/auth/callback', maxAge: minutes * 60, httpOnly: true, sameSite: 'lax' }) as const
+
+// The room's invite link that page is, if it's one: just the part that says which.
+export const roomLinkIn = (page: string | null) => page?.match(/^\/join\/([0-9a-f-]{36})$/i)?.[1]

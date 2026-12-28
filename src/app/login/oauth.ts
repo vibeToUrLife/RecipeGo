@@ -3,7 +3,7 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import type { SignInAnswer } from '@/app/login/actions'
 import { getT } from '@/lib/i18n-server'
-import { AFTER_GOOGLE, returnTo } from '@/lib/return-to'
+import { COME_BACK, comeBack, returnTo } from '@/lib/return-to'
 import { createClient } from '@/utils/supabase/server'
 
 export async function signInWithGoogle(form: FormData): Promise<SignInAnswer> {
@@ -24,6 +24,6 @@ export async function signInWithGoogle(form: FormData): Promise<SignInAnswer> {
   // The page to go on to afterwards is kept here rather than put in redirectTo:
   // Supabase only goes back to the addresses it's been told of, to the letter.
   const next = returnTo(form.get('next'))
-  if (next) (await cookies()).set(AFTER_GOOGLE, next, { path: '/auth/callback', maxAge: 600, httpOnly: true, sameSite: 'lax' })
+  if (next) (await cookies()).set(COME_BACK, next, comeBack(10))
   redirect(data.url)
 }

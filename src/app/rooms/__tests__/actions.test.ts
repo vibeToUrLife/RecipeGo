@@ -4,13 +4,19 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string) => k }))
 vi.mock('@/lib/data/rooms', () => ({
   createRoom: vi.fn(async () => 'new-room'), renameRoom: vi.fn(), deleteRoom: vi.fn(), leaveRoom: vi.fn(),
-  inviteToRoom: vi.fn(), acceptInvite: vi.fn(),
+  inviteToRoom: vi.fn(), acceptInvite: vi.fn(async () => 'room-1'), declineInvite: vi.fn(),
+  renewRoomLink: vi.fn(async () => 'token-1'), stopRoomLink: vi.fn(), joinByLink: vi.fn(async () => 'room-1'),
 }))
+vi.mock('@/lib/push/send', () => ({ notifyInvitee: vi.fn(), notifyRoom: vi.fn() }))
 vi.mock('@/lib/data/photos', () => ({ photosOf: vi.fn(async () => ['u1/a.jpg', 'u2/b.jpg']), clearUnusedPhotos: vi.fn() }))
 import { revalidatePath } from 'next/cache'
 import { clearUnusedPhotos, photosOf } from '@/lib/data/photos'
-import { acceptInvite, createRoom, deleteRoom, inviteToRoom, leaveRoom, renameRoom } from '@/lib/data/rooms'
-import { acceptInviteAction, createRoomAction, deleteRoomAction, inviteAction, leaveRoomAction, renameRoomAction } from '@/app/rooms/actions'
+import { acceptInvite, createRoom, deleteRoom, inviteToRoom, joinByLink, leaveRoom, renameRoom, renewRoomLink, stopRoomLink } from '@/lib/data/rooms'
+import { notifyInvitee, notifyRoom } from '@/lib/push/send'
+import {
+  acceptInviteAction, createRoomAction, declineInviteAction, deleteRoomAction, inviteAction, joinByLinkAction, leaveRoomAction, renameRoomAction,
+  roomLinkAction, stopRoomLinkAction,
+} from '@/app/rooms/actions'
 
 beforeEach(() => vi.clearAllMocks())
 // Where a redirect is off to, and whether in place of the page it was on.
@@ -60,8 +66,27 @@ describe('invites', () => {
   it('says when they’re in the room already, rather than that one was sent', async () => {
     vi.mocked(inviteToRoom).mockResolvedValue('member')
     expect(await inviteAction('room-1', 'ana@example.com')).toEqual({ error: 'invite.alreadyMember' })
+    expect(notifyInvitee).not.toHaveBeenCalled()
     vi.mocked(inviteToRoom).mockResolvedValue('invited')
     expect(await inviteAction('room-1', 'ana@example.com')).toEqual({})
+  })
+
+  it('tells the phone of whoever is invited', async () => {
+    vi.mocked(inviteToRoom).mockResolvedValue('invited')
+    await inviteAction('room-1', 'ana@example.com')
+    expect(vi.mocked(notifyInvitee).mock.calls).toEqual([['room-1', 'ana@example.com']])
+  })
+
+  it('goes into the room once accepted, and tells the others there', async () => {
+    expect((await goesTo(acceptInviteAction('i1')))[1]).toBe('/rooms/room-1')
+    expect(acceptInvite).toHaveBeenCalledWith('i1')
+    expect(vi.mocked(notifyRoom).mock.calls).toEqual([[{ roomId: 'room-1', change: { kind: 'joined' } }]])
+  })
+
+  // It's counted in every page's menu, not just on the page of rooms.
+  it('takes a declined one off every page', async () => {
+    expect(await declineInviteAction('i1')).toEqual({})
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
   })
 
   it('refuses what isn’t an address', async () => {
@@ -74,10 +99,34 @@ describe('invites', () => {
     vi.mocked(acceptInvite).mockRejectedValue(Object.assign(new Error('invite not found or already handled'), { code: 'P0001' }))
     expect(await acceptInviteAction('i1')).toEqual({ error: 'invite.gone' })
     expect(revalidatePath).toHaveBeenCalled()
+    expect(notifyRoom).not.toHaveBeenCalled()
   })
 
   it('leaves anything else that goes wrong for the page to report', async () => {
     vi.mocked(acceptInvite).mockRejectedValue(new Error('the database had a moment'))
     await expect(acceptInviteAction('i1')).rejects.toThrow('the database had a moment')
+  })
+})
+
+describe('a room’s invite link', () => {
+  it('is made to send, and stopped', async () => {
+    expect(await roomLinkAction('room-1')).toEqual({ token: 'token-1' })
+    expect(renewRoomLink).toHaveBeenCalledWith('room-1')
+    expect(await stopRoomLinkAction('room-1')).toEqual({})
+    expect(stopRoomLink).toHaveBeenCalledWith('room-1')
+  })
+
+  it('lets in whoever has it, and tells the others there', async () => {
+    expect((await goesTo(joinByLinkAction('token-1')))[1]).toBe('/rooms/room-1')
+    expect(joinByLink).toHaveBeenCalledWith('token-1')
+    expect(vi.mocked(notifyRoom).mock.calls).toEqual([[{ roomId: 'room-1', change: { kind: 'joined' } }]])
+  })
+
+  it('says so when it no longer works', async () => {
+    vi.mocked(joinByLink).mockRejectedValueOnce(Object.assign(new Error('this link no longer works'), { code: 'P0001' }))
+    expect(await joinByLinkAction('token-1')).toEqual({ error: 'join.over' })
+    vi.mocked(joinByLink).mockRejectedValueOnce(new Error('the database had a moment'))
+    await expect(joinByLinkAction('token-1')).rejects.toThrow('the database had a moment')
+    expect(notifyRoom).not.toHaveBeenCalled()
   })
 })

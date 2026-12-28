@@ -11,6 +11,25 @@ import { getT } from '@/lib/i18n-server'
 
 export default async function RoomsPage() {
   const [rooms, invites, t] = await Promise.all([listMyRooms(), listMyPendingInvites(), getT()])
+  const pendingInvites = (
+    <section className="mb-8">
+      <h2 className="mb-3 font-serif text-xl text-primary">{t('rooms.pendingInvites')}</h2>
+      {invites.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('rooms.noInvites')}</p>
+      ) : (
+        <div className="space-y-2">
+          {invites.map((i) => (
+            <Card key={i.id}>
+              <CardContent className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <span className="min-w-0 flex-1 basis-40 font-medium">{t('invite.from', { who: i.invited_by_name ?? t('push.someone'), room: i.room_name })}</span>
+                <InviteActions inviteId={i.id} />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </section>
+  )
 
   return (
     <>
@@ -18,6 +37,9 @@ export default async function RoomsPage() {
       <ForgetOtherRooms rooms={rooms.map((r) => r.id)} />
       <main className="mx-auto max-w-2xl px-4 py-6">
         <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.title')}</h1>
+
+        {/* First of all when there are any, as they wait for an answer. */}
+        {invites.length > 0 && pendingInvites}
 
         {/* Create a room */}
         <Card className="mb-8">
@@ -52,24 +74,7 @@ export default async function RoomsPage() {
           )}
         </section>
 
-        {/* Pending invites */}
-        <section>
-          <h2 className="mb-3 font-serif text-xl text-primary">{t('rooms.pendingInvites')}</h2>
-          {invites.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('rooms.noInvites')}</p>
-          ) : (
-            <div className="space-y-2">
-              {invites.map((i) => (
-                <Card key={i.id}>
-                  <CardContent className="flex items-center justify-between gap-2 py-3">
-                    <span className="min-w-0 font-medium">{i.room_name}</span>
-                    <InviteActions inviteId={i.id} />
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+        {invites.length === 0 && pendingInvites}
       </main>
     </>
   )

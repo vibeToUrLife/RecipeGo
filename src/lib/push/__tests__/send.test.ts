@@ -10,17 +10,23 @@ const clients: { user: unknown; admin: unknown } = { user: null, admin: null }
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => clients.user }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => clients.admin }))
 
-import { isPushEndpoint, notifyRoom, pushConfigured, saveSubscription, sendTestPush } from '@/lib/push/send'
+import { isPushEndpoint, notifyInvitee, notifyRoom, pushConfigured, saveSubscription, sendTestPush } from '@/lib/push/send'
 
 // ---- a stand-in for the database, recording which client asked what --------
 type Row = Record<string, unknown>
 let db: Record<string, Row[]>
 let asked: { by: 'user' | 'admin'; table: string; op: string }[]
 const KEYS: Record<string, string[]> = { push_notices: ['room_id', 'actor_id', 'kind'], push_subscriptions: ['endpoint'] }
+// The database's function that picks the phones of whoever is invited.
+const phonesToInvite = vi.fn((): { data: Row[] | null; error: unknown } => ({ data: [], error: null }))
 
 function client(by: 'user' | 'admin', userId: string | null) {
   return {
     auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
+    rpc: async (name: string, args: Row) => {
+      asked.push({ by, table: name, op: JSON.stringify(args) })
+      return phonesToInvite()
+    },
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = []
       let op = 'select'
@@ -282,6 +288,46 @@ describe('notifyRoom', () => {
     db.room_members = [{ room_id: 'r1', user_id: 'alex' }]
     notifyRoom({ roomId: 'r1', change: { kind: 'listItem', item: 'eggs' } })
     await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('notifyInvitee', () => {
+  const say = async () => {
+    notifyInvitee('r1', 'bo@example.com')
+    await settle()
+  }
+
+  it('tells their phone, in its own language, where to answer', async () => {
+    phonesToInvite.mockReturnValueOnce({ data: [bo.row], error: null })
+    await say()
+    expect(asked.find((a) => a.table === 'phones_to_invite')).toMatchObject({ by: 'admin', op: '{"p_room":"r1","p_email":"bo@example.com"}' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(open(sentTo(bo)!.body, bo)).toEqual({ title: '有人邀请你', body: 'Alex 邀请你加入“Southbay Kitchen”', url: '/rooms', tag: 'invite:r1' })
+  })
+
+  it('tells no one when they have no phone to tell, or were told just now', async () => {
+    await say()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('forgets a phone that’s gone', async () => {
+    phonesToInvite.mockReturnValueOnce({ data: [bo.row], error: null })
+    fetchMock.mockResolvedValue(new Response(null, { status: 410 }))
+    await say()
+    expect(db.push_subscriptions.map((s) => s.user_id)).toEqual(['alex', 'cy'])
+  })
+
+  it('leaves the invite be when it can’t', async () => {
+    phonesToInvite.mockReturnValueOnce({ data: null, error: new Error('down') })
+    await expect(say()).resolves.toBeUndefined()
+    clients.user = client('user', null)
+    phonesToInvite.mockClear()
+    await say()
+    expect(phonesToInvite).not.toHaveBeenCalled()
+    vi.stubEnv('VAPID_PRIVATE_KEY', '')
+    notifyInvitee('r1', 'bo@example.com')
+    expect(pending).toHaveLength(0)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

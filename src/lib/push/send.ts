@@ -4,9 +4,10 @@ import webpush from 'web-push'
 import { createAdminClient, hasServiceKey } from '@/utils/supabase/admin'
 import { createClient } from '@/utils/supabase/server'
 import { LOCALES, translate, type Locale } from '@/lib/i18n'
-import { noticeGroup, roomNotice, type Notice, type RoomChange } from '@/lib/push/messages'
+import { inviteNotice, noticeGroup, roomNotice, type Notice, type RoomChange } from '@/lib/push/messages'
 
-// Telling a room's other members, on their phones, what someone changed there.
+// Telling a room's other members, on their phones, what someone changed there,
+// and someone who's been invited to a room that they have been.
 //
 // It takes three secrets on the server and does nothing until all are set:
 // the VAPID key pair that push services check each notification against (the
@@ -170,6 +171,25 @@ export function notifyRoom(what: Notify | (() => Promise<Notify | null>)): void 
   })
 }
 
+// Tells someone who's been invited to a room, if they have an account with a
+// phone to tell. Whoever invited them doesn't get to know whether they do.
+export function notifyInvitee(roomId: string, email: string): void {
+  const cfg = config()
+  if (!cfg) return
+  after(async () => {
+    try {
+      const here = await whoAndWhere(roomId)
+      if (!here) return
+      const db = createAdminClient()
+      const phones = await db.rpc('phones_to_invite', { p_room: roomId, p_email: email })
+      if (phones.error) throw phones.error
+      await toPhones(db, phones.data ?? [], (locale) => inviteNotice({ ...here, locale, roomId }), cfg)
+    } catch (e) {
+      console.error('Could not notify the person invited', e)
+    }
+  })
+}
+
 // Whether this change is the one of its run to notify about. Changes made at
 // the same moment all ask, so it's the database that picks: only one of them can
 // add the note of when the others were last told, or move an old one on.
@@ -186,33 +206,46 @@ async function isMine(db: ReturnType<typeof createAdminClient>, run: { room_id: 
   return next.data.length > 0
 }
 
-async function tell(roomId: string, change: RoomChange, cfg: Config) {
-  // Read as the member who made the change: the room, its members and their
-  // name are all theirs to see.
+// Who's doing something in a room, and what it's called. Read as them, the
+// member they are: the room, its members and their name are all theirs to see.
+async function whoAndWhere(roomId: string) {
   const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) return
+  if (!user) return null
   const [room, members, me] = await Promise.all([
     supabase.from('rooms').select('name').eq('id', roomId).maybeSingle(),
     supabase.from('room_members').select('user_id').eq('room_id', roomId).neq('user_id', user.id),
     supabase.from('profiles').select('display_name').eq('id', user.id).maybeSingle(),
   ])
   for (const { error } of [room, members, me]) if (error) throw error
-  const others = ((members.data ?? []) as { user_id: string }[]).map((m) => m.user_id)
-  if (!room.data || !others.length) return
+  if (!room.data) return null
+  return {
+    me: user.id,
+    who: (me.data as { display_name: string | null } | null)?.display_name ?? null,
+    room: (room.data as { name: string }).name,
+    others: ((members.data ?? []) as { user_id: string }[]).map((m) => m.user_id),
+  }
+}
+
+async function tell(roomId: string, change: RoomChange, cfg: Config) {
+  const here = await whoAndWhere(roomId)
+  if (!here?.others.length) return
 
   const db = createAdminClient()
-  if (!(await isMine(db, { room_id: roomId, actor_id: user.id, kind: noticeGroup(change) }))) return
+  if (!(await isMine(db, { room_id: roomId, actor_id: here.me, kind: noticeGroup(change) }))) return
 
-  const subs = await db.from('push_subscriptions').select('endpoint, p256dh, auth, locale').in('user_id', others)
+  const subs = await db.from('push_subscriptions').select('endpoint, p256dh, auth, locale').in('user_id', here.others)
   if (subs.error) throw subs.error
-  const who = (me.data as { display_name: string | null } | null)?.display_name ?? null
-  const roomName = (room.data as { name: string }).name
-  const results = await Promise.all(((subs.data ?? []) as Subscription[]).map(async (sub) => ({
+  await toPhones(db, subs.data ?? [], (locale) => roomNotice(change, { ...here, locale, roomId }), cfg)
+}
+
+// Tells each phone in its own language, and forgets those that are gone.
+async function toPhones(db: ReturnType<typeof createAdminClient>, subs: Subscription[], notice: (locale: Locale) => Notice, cfg: Config) {
+  const results = await Promise.all(subs.map(async (sub) => ({
     endpoint: sub.endpoint,
-    result: await push(sub, roomNotice(change, { locale: asLocale(sub.locale), who, room: roomName, roomId }), cfg),
+    result: await push(sub, notice(asLocale(sub.locale)), cfg),
   })))
   const gone = results.filter((r) => r.result === 'gone').map((r) => r.endpoint)
   if (gone.length) await db.from('push_subscriptions').delete().in('endpoint', gone)

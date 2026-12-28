@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { homeFor } from '@/lib/last-collection'
-import { AFTER_GOOGLE, NEW_PASSWORD, returnTo } from '@/lib/return-to'
+import { COME_BACK, NEW_PASSWORD, returnTo } from '@/lib/return-to'
 import { createClient } from '@/utils/supabase/server'
 
 // Where Google, and the links in emails, come back to: the one that confirms an
@@ -14,8 +14,8 @@ export async function GET(request: Request) {
   const site = host ? `${request.headers.get('x-forwarded-proto')?.split(',')[0] ?? 'https'}://${host}` : origin
 
   const jar = await cookies()
-  const next = returnTo(jar.get(AFTER_GOOGLE)?.value)
-  jar.delete({ name: AFTER_GOOGLE, path: '/auth/callback' })
+  const next = returnTo(jar.get(COME_BACK)?.value)
+  jar.delete({ name: COME_BACK, path: '/auth/callback' })
 
   const code = searchParams.get('code')
   if (code) {

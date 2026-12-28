@@ -6,12 +6,14 @@ import type { Room } from '@/lib/db-types'
 import { cn } from '@/lib/utils'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import { useT } from '@/components/i18n-provider'
+import { InvitesWaiting } from '@/components/invites-waiting'
 import { SignOutButton } from '@/components/sign-out-button'
 
 // Hamburger menu shown only on small screens (the inline nav is hidden there).
 // Pages that know their room (e.g. a recipe's detail/edit page) can pass roomId
-// so the menu keeps the room context even when it isn't in the URL.
-export function MobileMenu({ rooms, roomId: roomIdProp }: { rooms: Room[]; roomId?: string | null }) {
+// so the menu keeps the room context even when it isn't in the URL. `invites` is
+// how many wait for an answer, on the page to manage rooms.
+export function MobileMenu({ rooms, roomId: roomIdProp, invites = 0 }: { rooms: Room[]; roomId?: string | null; invites?: number }) {
   const [open, setOpen] = useState(false)
   const hookRoomId = useCurrentRoomId()
   // An explicit prop (even null = personal) wins over the URL-derived value.
@@ -33,11 +35,12 @@ export function MobileMenu({ rooms, roomId: roomIdProp }: { rooms: Room[]; roomI
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label={t('nav.menu')}
+        aria-label={invites ? `${t('nav.menu')} (${t('invite.waiting', { n: invites })})` : t('nav.menu')}
         aria-expanded={open}
-        className="flex items-center rounded-md p-2 text-foreground hover:bg-muted"
+        className="relative flex items-center rounded-md p-2 text-foreground hover:bg-muted"
       >
         {open ? <X className="size-5" /> : <Menu className="size-5" />}
+        {!open && <InvitesWaiting n={invites} dot className="absolute top-1 right-1 ring-2 ring-card" />}
       </button>
       {open && (
         <>
@@ -55,7 +58,10 @@ export function MobileMenu({ rooms, roomId: roomIdProp }: { rooms: Room[]; roomI
             {rooms.map((r) => (
               <Link key={r.id} href={`/rooms/${r.id}`} onClick={close} className={cn(item, roomId === r.id && 'font-semibold text-primary')}>{r.name}</Link>
             ))}
-            <Link href="/rooms" onClick={close} className={item}>{t('nav.manageRooms')}</Link>
+            <Link href="/rooms" onClick={close} className={cn(item, 'flex items-center justify-between gap-2')}>
+              {t('nav.manageRooms')}
+              <InvitesWaiting n={invites} />
+            </Link>
             <div className="my-1 border-t" />
             <SignOutButton className={`${item} w-full text-left`} />
           </div>

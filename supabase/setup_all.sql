@@ -16,6 +16,9 @@ create policy "Users can update own profile"
 on public.profiles for update to authenticated
 using ( (select auth.uid()) = id )
 with check ( (select auth.uid()) = id );
+-- Someone signing up by a room's link brings it along: the email that confirms
+-- an address is often opened in another browser, which knows nothing of the
+-- link. So the room's invite is there wherever they log in.
 create function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -25,6 +28,17 @@ begin
     left(coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)), 200),
     left(new.raw_user_meta_data ->> 'avatar_url', 2000)
   );
+  begin
+    insert into public.room_invites (room_id, email, invited_by)
+    select r.id, lower(new.email), r.owner_id
+    from public.room_links l join public.rooms r on r.id = l.room_id
+    where l.token::text = new.raw_user_meta_data ->> 'room_link' and l.expires_at > now() and new.email <> ''
+    on conflict (room_id, email) do update
+      set status = 'pending', invited_by = excluded.invited_by, created_at = now();
+  exception when others then
+    -- Having an account matters more: the link itself still works.
+    raise warning 'Could not keep the invite of a new account: %', sqlerrm;
+  end;
   return new;
 end;
 $$;
@@ -97,14 +111,17 @@ begin
   update public.room_invites set status = 'accepted' where id = p_invite;
 end; $$;
 
--- my pending invites (with room name; invitee is not yet a member, so
--- they cannot read public.rooms via RLS — this definer function exposes just the name)
-create or replace function public.my_pending_invites()
-returns table (id uuid, room_id uuid, room_name text, created_at timestamptz)
+-- The invites waiting for you, with the room's name and who they're from: the
+-- invited aren't in the room yet, so they can't read either themselves.
+create function public.my_pending_invites()
+returns table (id uuid, room_id uuid, room_name text, invited_by_name text, created_at timestamptz)
 language sql security definer stable set search_path = '' as $$
-  select i.id, i.room_id, r.name, i.created_at
-  from public.room_invites i join public.rooms r on r.id = i.room_id
-  where i.status = 'pending' and lower(i.email) = lower((select auth.email()));
+  select i.id, i.room_id, r.name, p.display_name, i.created_at
+  from public.room_invites i
+  join public.rooms r on r.id = i.room_id
+  left join public.profiles p on p.id = i.invited_by
+  where i.status = 'pending' and lower(i.email) = lower((select auth.email()))
+  order by i.created_at;
 $$;
 
 -- Invites someone, or invites them again: an invite that was declined, or
@@ -165,6 +182,72 @@ create policy "invites select" on public.room_invites for select to authenticate
 create policy "invites insert" on public.room_invites for insert to authenticated with check ( public.is_room_owner(room_id) and invited_by = (select auth.uid()) and status = 'pending' );
 create policy "invites update" on public.room_invites for update to authenticated using ( lower(email) = lower((select auth.email())) and status = 'pending' ) with check ( lower(email) = lower((select auth.email())) and status = 'declined' );
 create policy "invites delete" on public.room_invites for delete to authenticated using ( public.is_room_owner(room_id) );
+
+-- A room's link. Whoever has it can join, for a week from when it was last
+-- sent. It's the owner's to make and to stop, like every other invite.
+create table public.room_links (
+  room_id uuid primary key references public.rooms(id) on delete cascade,
+  token uuid not null unique default gen_random_uuid(),
+  expires_at timestamptz not null default now() + interval '7 days'
+);
+alter table public.room_links enable row level security;
+create policy "links select" on public.room_links for select to authenticated using ( public.is_room_owner(room_id) );
+create policy "links delete" on public.room_links for delete to authenticated using ( public.is_room_owner(room_id) );
+
+-- The room's link, good for another week: the one it has, or a new one if it has
+-- none that still works.
+create function public.room_link(p_room uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_token uuid;
+begin
+  if not public.is_room_owner(p_room) then
+    raise exception 'only the owner of a room can invite to it' using errcode = '42501';
+  end if;
+  insert into public.room_links as l (room_id) values (p_room)
+  on conflict (room_id) do update set
+    token = case when l.expires_at > now() then l.token else excluded.token end,
+    expires_at = excluded.expires_at
+  returning l.token into v_token;
+  return v_token;
+end; $$;
+
+-- What a link leads to, for the page that asks whether to join.
+create function public.room_of_link(p_token uuid)
+returns table (room_id uuid, room_name text, owner_name text, joined boolean)
+language sql security definer stable set search_path = '' as $$
+  select r.id, r.name, p.display_name, public.is_room_member(r.id)
+  from public.room_links l
+  join public.rooms r on r.id = l.room_id
+  left join public.profiles p on p.id = r.owner_id
+  where l.token = p_token and l.expires_at > now();
+$$;
+
+create function public.join_by_link(p_token uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_room uuid;
+begin
+  select l.room_id into v_room from public.room_links l
+  where l.token = p_token and l.expires_at > now();
+  if v_room is null then raise exception 'this link no longer works'; end if;
+  insert into public.room_members (room_id, user_id, role)
+  values (v_room, (select auth.uid()), 'member')
+  on conflict (room_id, user_id) do nothing;
+  -- An invite by email to the same room has nothing left to ask.
+  update public.room_invites set status = 'accepted'
+  where room_id = v_room and status = 'pending' and lower(email) = lower((select auth.email()));
+  return v_room;
+end; $$;
+
+-- Someone taken out of a room could otherwise walk straight back in.
+create function public.end_room_link()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.room_links l
+  where l.room_id in (select o.room_id from old_rows o where o.user_id is distinct from (select auth.uid()));
+  return null;
+end; $$;
+create trigger on_member_removed after delete on public.room_members referencing old table as old_rows
+  for each statement execute function public.end_room_link();
 
 -- Names are shown to the people you share a room with, and to nobody else.
 create or replace function public.shares_room_with(p_user uuid)
@@ -567,7 +650,8 @@ create table public.push_subscriptions (
   auth text not null,
   -- The language this phone's notifications are written in.
   locale text not null default 'en' check (locale in ('en', 'zh')),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  invited_at timestamptz -- when it was last told of an invite
 );
 create index push_subscriptions_user_id_idx on public.push_subscriptions (user_id);
 
@@ -591,6 +675,21 @@ end;
 $$;
 create trigger keep_newest_phones after insert or update of user_id on public.push_subscriptions
   for each row execute function public.keep_newest_phones();
+
+-- The phones to tell of an invite: each once an hour at most, whoever invites
+-- them and however often, as anyone who knows an address can. For the server
+-- alone, since nobody else is to learn whether an address has an account here.
+create function public.phones_to_invite(p_room uuid, p_email text)
+returns setof public.push_subscriptions
+language sql security definer set search_path = '' as $$
+  update public.push_subscriptions s set invited_at = now()
+  from public.room_invites i join auth.users u on lower(u.email) = lower(i.email)
+  where i.room_id = p_room and lower(i.email) = lower(btrim(p_email)) and i.status = 'pending'
+    and s.user_id = u.id and (s.invited_at is null or s.invited_at < now() - interval '1 hour')
+  returning s.*;
+$$;
+revoke execute on function public.phones_to_invite(uuid, text) from public, anon, authenticated;
+grant execute on function public.phones_to_invite(uuid, text) to service_role;
 
 -- When each member last set off each kind of notice in each room, so a run of
 -- changes (ten items added one by one) buzzes the others' phones once, not ten
@@ -823,11 +922,13 @@ alter default privileges revoke execute on functions from public;
 grant execute on function
   public.is_room_member(uuid), public.is_room_owner(uuid), public.can_access_recipe(uuid),
   public.shares_room_with(uuid), public.accept_room_invite(uuid), public.invite_to_room(uuid, text),
-  public.my_pending_invites(), public.get_shareable_recipe(uuid),
+  public.my_pending_invites(), public.room_link(uuid), public.room_of_link(uuid), public.join_by_link(uuid),
+  public.get_shareable_recipe(uuid),
   public.save_recipe(uuid, jsonb, jsonb, jsonb, timestamptz), public.add_to_shopping_list(uuid, jsonb),
   public.complete_shopping(uuid[], text[]), public.take_import_turn()
   to authenticated, service_role;
 -- These only ever run from their triggers, which don't ask who may call them.
 revoke execute on function
-  public.handle_new_user(), public.handle_new_room(), public.keep_invite_target(), public.keep_newest_phones()
+  public.handle_new_user(), public.handle_new_room(), public.keep_invite_target(), public.keep_newest_phones(),
+  public.end_room_link()
   from authenticated;

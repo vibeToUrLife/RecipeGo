@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { noticeGroup, roomNotice, type RoomChange } from '@/lib/push/messages'
+import { inviteNotice, noticeGroup, roomNotice, type RoomChange } from '@/lib/push/messages'
 
 const ROOM = 'r1'
 const say = (change: RoomChange, locale: 'en' | 'zh' = 'en', who: string | null = 'Alex') =>
@@ -62,8 +62,23 @@ describe('roomNotice', () => {
   })
 })
 
+describe('people coming to a room', () => {
+  it('says who joined, and opens the page of its members', () => {
+    expect(say({ kind: 'joined' })).toEqual({ title: 'Southbay Kitchen', body: 'Alex joined the room', url: '/rooms/r1/members', tag: 'members:r1' })
+    expect(say({ kind: 'joined' }, 'zh').body).toBe('Alex 加入了房间')
+  })
+
+  it('says who invites you to which room, and opens your invites, as you can’t see the room yet', () => {
+    const invite = (locale: 'en' | 'zh', who: string | null = 'Alex') => inviteNotice({ locale, who, room: 'Southbay Kitchen', roomId: ROOM })
+    expect(invite('en')).toEqual({ title: 'An invite for you', body: 'Alex invites you to join “Southbay Kitchen”', url: '/rooms', tag: 'invite:r1' })
+    expect(invite('zh')).toMatchObject({ title: '有人邀请你', body: 'Alex 邀请你加入“Southbay Kitchen”' })
+    expect(invite('zh', ' ').body).toBe('有人 邀请你加入“Southbay Kitchen”')
+  })
+})
+
 describe('noticeGroup', () => {
   it('groups additions to the list, the shop being done, and plan changes', () => {
+    expect(noticeGroup({ kind: 'joined' })).toBe('joined')
     expect(noticeGroup({ kind: 'listItem', item: 'eggs' })).toBe('list')
     expect(noticeGroup({ kind: 'listRecipe', recipe: 'x' })).toBe('list')
     expect(noticeGroup({ kind: 'listWeek' })).toBe('list')

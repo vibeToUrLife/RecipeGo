@@ -3,7 +3,7 @@ import { LoginCard } from '@/components/login-card'
 import { LoginForm } from '@/components/login-form'
 import { SignedOutCleanup } from '@/components/signed-out-cleanup'
 import { getT } from '@/lib/i18n-server'
-import { returnTo } from '@/lib/return-to'
+import { returnTo, roomLinkIn } from '@/lib/return-to'
 import { isSessionCookie } from '@/utils/supabase/session-cookie'
 
 const NOTICES = new Map([
@@ -19,10 +19,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // ended. One that's still here couldn't be checked: not a sign-out.
   const signedOut = !jar.getAll().some(({ name, value }) => value && isSessionCookie(name))
   const said = NOTICES.get(notice ?? '')
+  const page = returnTo(next)
   return (
-    <LoginCard subtitle={t('login.subtitle')}>
+    <LoginCard subtitle={t(roomLinkIn(page) ? 'login.toJoin' : 'login.subtitle')}>
       {signedOut && <SignedOutCleanup />}
-      <LoginForm next={returnTo(next)} notice={said && t(said)} />
+      <LoginForm next={page} notice={said && t(said)} />
     </LoginCard>
   )
 }

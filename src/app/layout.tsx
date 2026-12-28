@@ -15,9 +15,13 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 const fraunces = Fraunces({ subsets: ["latin"], display: "swap", axes: ["opsz"], variable: "--font-fraunces" });
 
+const about = { title: "RecipeGo", description: "Save recipes and build smart shopping lists." };
+
 export const metadata: Metadata = {
-  title: "RecipeGo",
-  description: "Save recipes and build smart shopping lists.",
+  ...about,
+  // What a chat shows of a link to the app: an invite to a room, or a recipe.
+  metadataBase: new URL(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || "localhost:3000"}`),
+  openGraph: { ...about, siteName: "RecipeGo", type: "website", images: [{ url: "/icon-512.png", width: 512, height: 512 }] },
   // On an iPhone's home screen it's named RecipeGo and opens full screen (see
   // manifest.ts). The default status bar keeps the page below it, so the sticky
   // header, and the room pill row pinned under it, stay where they are. While

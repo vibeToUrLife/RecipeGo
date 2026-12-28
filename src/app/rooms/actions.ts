@@ -5,6 +5,7 @@ import * as rooms from '@/lib/data/rooms'
 import { clearUnusedPhotos, photosOf } from '@/lib/data/photos'
 import { isValidEmail } from '@/lib/email'
 import { getT } from '@/lib/i18n-server'
+import { notifyInvitee, notifyRoom } from '@/lib/push/send'
 import type { Answer } from '@/lib/attempt'
 
 const MAX_ROOM_NAME = 100
@@ -38,6 +39,20 @@ export async function inviteAction(roomId: string, email: string): Promise<Answe
   const t = await getT()
   if (!isValidEmail(email)) return { error: t('invite.badEmail') }
   if (await rooms.inviteToRoom(roomId, email) === 'member') return { error: t('invite.alreadyMember') }
+  notifyInvitee(roomId, email)
+  revalidatePath(`/rooms/${roomId}/members`)
+  return {}
+}
+
+// The link to send someone, which works for another week from now.
+export async function roomLinkAction(roomId: string): Promise<Answer<{ token: string }>> {
+  const token = await rooms.renewRoomLink(roomId)
+  revalidatePath(`/rooms/${roomId}/members`)
+  return { token }
+}
+
+export async function stopRoomLinkAction(roomId: string): Promise<Answer> {
+  await rooms.stopRoomLink(roomId)
   revalidatePath(`/rooms/${roomId}/members`)
   return {}
 }
@@ -49,22 +64,33 @@ export async function cancelInviteAction(roomId: string, inviteId: string): Prom
 }
 
 export async function acceptInviteAction(id: string): Promise<Answer> {
+  return join(() => rooms.acceptInvite(id), 'invite.gone')
+}
+
+export async function joinByLinkAction(token: string): Promise<Answer> {
+  return join(() => rooms.joinByLink(token), 'join.over')
+}
+
+// Goes on into the room, and tells the others in it.
+async function join(toRoom: () => Promise<string>, over: string): Promise<Answer> {
+  let roomId: string
   try {
-    await rooms.acceptInvite(id)
+    roomId = await toRoom()
   } catch (e) {
     // The one thing the database refuses in words of its own: an invite that
-    // has been withdrawn, or answered already.
+    // has been withdrawn, or answered already, or a link that no longer works.
     if ((e as { code?: string }).code !== 'P0001') throw e
     revalidatePath('/', 'layout')
-    return { error: (await getT())('invite.gone') }
+    return { error: (await getT())(over) }
   }
+  notifyRoom({ roomId, change: { kind: 'joined' } })
   revalidatePath('/', 'layout')
-  return {}
+  redirect(`/rooms/${roomId}`)
 }
 
 export async function declineInviteAction(id: string): Promise<Answer> {
   await rooms.declineInvite(id)
-  revalidatePath('/rooms')
+  revalidatePath('/', 'layout') // every page's menu counts them
   return {}
 }
 
