@@ -60,6 +60,22 @@ describe('BackButton', () => {
     expect(push).toHaveBeenLastCalledWith('/?home=1')
   })
 
+  // By the class that hides it below lg, as nothing is laid out here.
+  it('leaves the pages in the bar at the foot of a phone’s screen to that', () => {
+    const onAPhone = (at: string) => {
+      path = at
+      const { container } = render(<BackButton />)
+      const there = !container.firstElementChild!.classList.contains('max-lg:hidden')
+      cleanup()
+      return there
+    }
+    const own = ['/plan', '/cook', '/shopping-list']
+    const inBar = [...own, ...[...own, '/members'].map((page) => '/rooms/r1' + page)]
+    expect(inBar.filter(onAPhone)).toEqual([])
+    const others = ['/rooms', '/spin', '/rooms/r1/spin', '/recipes/new', '/recipes/soup', '/recipes/soup/edit']
+    expect(others.filter(onAPhone)).toEqual(others)
+  })
+
   describe('on a recipe’s page', () => {
     // The pages of this tab, the last of them this one.
     const pages = (...urls: string[]) => {

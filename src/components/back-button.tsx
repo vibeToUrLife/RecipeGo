@@ -3,7 +3,9 @@ import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
+import { isPage, navPages } from '@/lib/nav-pages'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
+import { cn } from '@/lib/utils'
 
 // Whether there's a page of the app to go back to: not when this one was opened
 // on its own, from a notification or a link. Browsers without the Navigation API
@@ -61,9 +63,18 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   const list = roomId ? `/rooms/${roomId}` : '/?home=1'
   if (pathname.startsWith('/recipes/')) return back(list)
 
-  // Everything else → normal browser back, or to the recipes without one.
+  // Everything else → normal browser back, or to the recipes without one. A page
+  // that's in the bar at the foot of a phone's screen (BottomNav) has none there:
+  // the bar is the way on from it.
+  const inBar = navPages(roomId).some((page) => isPage(page, pathname))
   return (
-    <Button variant="ghost" size="sm" onClick={() => (canGoBack() ? router.back() : router.push(list))} aria-label={t('common.back')}>
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => (canGoBack() ? router.back() : router.push(list))}
+      aria-label={t('common.back')}
+      className={cn(inBar && 'max-lg:hidden')}
+    >
       {label}
     </Button>
   )
