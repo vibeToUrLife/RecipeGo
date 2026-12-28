@@ -271,7 +271,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
       <div className="space-y-2">
         <Label htmlFor="room_id">{t('form.collection')}</Label>
         <select id="room_id" name="room_id" defaultValue={values.room}
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+          className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm">
           <option value="">{t('form.collectionPersonal')}</option>
           {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
@@ -281,7 +281,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
         <div className="space-y-2">
           <Label htmlFor="category">{t('form.category')}</Label>
           <select id="category" name="category" defaultValue={values.category}
-            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+            className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm">
             <option value="">{told ? t('form.categoryTold', { kind: t('kind.' + told) }) : t('form.categoryAuto')}</option>
             {CATEGORIES.map((kind) => <option key={kind} value={kind}>{t('kind.' + kind)}</option>)}
           </select>
@@ -289,7 +289,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
         <div className="space-y-2">
           <Label htmlFor="difficulty">{t('form.difficulty')}</Label>
           <select id="difficulty" name="difficulty" defaultValue={values.difficulty}
-            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+            className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm">
             <option value="">{t('form.diffNone')}</option>
             <option value="easy">{t('form.diffEasy')}</option>
             <option value="medium">{t('form.diffMedium')}</option>
@@ -318,7 +318,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
               }}
               className="w-16 sm:w-24"
             />
-            <select name="ing_unit" defaultValue={row.unit} aria-label={t('form.unit')} className="h-9 w-20 shrink-0 rounded-md border border-input bg-background px-2 text-sm">
+            <select name="ing_unit" defaultValue={row.unit} aria-label={t('form.unit')} className="h-8 w-20 shrink-0 rounded-lg border border-input bg-background px-2 text-sm">
               <option value="">{t('form.unit')}</option>
               {UNIT_GROUPS.map((g) => (
                 <optgroup key={g.label} label={t('unitGroup.' + g.label)}>

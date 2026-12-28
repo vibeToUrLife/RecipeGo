@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
+import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { House, Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -46,6 +46,15 @@ function stackInto(rows: ShoppingListRow[], added: ShoppingListRow): ShoppingLis
 const STALE_MS = 60_000
 
 const NOTHING: AtHome[] = []
+
+// The tick, the name, the amount, its unit and ✕ stand in the same columns all
+// down the list, whichever aisle a row is in. The amount's and the unit's are as
+// wide as the widest there is on the list, and the name has the rest.
+const COLUMNS = 'grid grid-cols-(--columns) gap-x-2 [--columns:auto_minmax(0,1fr)_auto_auto_auto]'
+// A part of the list, down to a row, that keeps to the list's columns.
+const IN_COLUMNS = 'col-span-full grid grid-cols-subgrid'
+// In a browser too old for that, each row has columns of its own.
+const ROW = `${IN_COLUMNS} gap-x-2 not-supports-[grid-template-columns:subgrid]:grid-cols-(--columns)`
 
 export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
@@ -280,19 +289,20 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   function renderRow(row: ShoppingListRow) {
     const key = normalizeIng(row.name)
     return (
-      <li key={row.id} className="flex flex-wrap items-center gap-x-3 border-b py-2 text-sm">
+      <li key={row.id} className={cn(ROW, 'items-center border-b py-2 text-sm')}>
         <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
-        <div className="min-w-0 flex-1">
+        <div>
           <NameEditor row={row} onCommit={renameRow} />
           {row.source_recipe_ids.length > 1 && (
             <p className="px-1 text-xs text-muted-foreground">{t('shop.merged', { n: row.source_recipe_ids.length })}</p>
           )}
         </div>
-        <QtyEditor row={row} unitLabel={row.unit ? t('unit.' + row.unit) : ''} onCommit={setQuantity} />
-        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="text-muted-foreground hover:text-destructive">✕</button>
+        <QtyEditor row={row} onCommit={setQuantity} />
+        <span className="text-muted-foreground">{row.unit && t('unit.' + row.unit)}</span>
+        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="pl-1 text-muted-foreground hover:text-destructive">✕</button>
         {/* On a line of its own: on a phone there's little room beside the amount. */}
         {row.is_food && stocked.has(key) && (
-          <div className="basis-full pt-1 pl-7">
+          <div className="col-[2/-1] pt-1 pl-1">
             <AtHomeMark row={row} amount={stocked.get(key)} onSkip={() => removeRow(row.id)} onUsedUp={() => takeFromHome(key)} />
           </div>
         )}
@@ -306,6 +316,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   const byAisle = AISLE_ORDER
     .map((aisle) => ({ aisle, rows: foodItems.filter((i) => i.category === aisle) }))
     .filter((g) => g.rows.length > 0)
+  const digits = Math.max(...optimistic.map((i) => fmtQty(i.total_quantity).length))
 
   return (
     // data-shopping-list: how the service worker knows a page with the list in
@@ -408,27 +419,30 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
             </div>
           </div>
 
-          {foodItems.length > 0 && (
-            <div className="space-y-4">
-              <h2 className="flex items-center gap-2 font-serif text-lg text-primary"><AppleIcon className="size-5" />{t('shop.foodHeading')}</h2>
-              {byAisle.map((group) => (
-                <section key={group.aisle}>
-                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('aisle.' + group.aisle)}</h3>
-                  <ul>{group.rows.map(renderRow)}</ul>
-                </section>
-              ))}
-            </div>
-          )}
+          <div className={cn(COLUMNS, 'gap-y-5')} style={{ '--digits': digits } as CSSProperties}>
+            {foodItems.length > 0 && (
+              <div className={cn(IN_COLUMNS, 'gap-y-4')}>
+                <h2 className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><AppleIcon className="size-5" />{t('shop.foodHeading')}</h2>
+                {byAisle.map((group) => (
+                  <section key={group.aisle} className={IN_COLUMNS}>
+                    <h3 className="col-span-full mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('aisle.' + group.aisle)}</h3>
+                    <ul className={IN_COLUMNS}>{group.rows.map(renderRow)}</ul>
+                  </section>
+                ))}
+              </div>
+            )}
 
-          {dailyItems.length > 0 && (
-            <div className="space-y-1">
-              <h2 className="flex items-center gap-2 font-serif text-lg text-primary"><BasketIcon className="size-5" />{t('shop.dailyHeading')}</h2>
-              <ul>{dailyItems.map(renderRow)}</ul>
-            </div>
-          )}
+            {dailyItems.length > 0 && (
+              <div className={cn(IN_COLUMNS, 'gap-y-1')}>
+                <h2 className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><BasketIcon className="size-5" />{t('shop.dailyHeading')}</h2>
+                <ul className={IN_COLUMNS}>{dailyItems.map(renderRow)}</ul>
+              </div>
+            )}
+          </div>
 
           {checkedCount > 0 && (
-            <Button type="button" onClick={complete}>
+            // Too long for one line on a narrow phone.
+            <Button type="button" onClick={complete} className="h-auto min-h-8 max-w-full py-1 whitespace-normal">
               {t('shop.done', { n: checkedCount })}
             </Button>
           )}
@@ -582,14 +596,13 @@ function NameEditor({
 // Inline, editable quantity for a row. Commits on blur or Enter; Escape reverts.
 // An empty field clears the quantity (unspecified). − and + either side step it
 // by one and save straight away; they stand in for the browser's own spin
-// arrows, which are hidden. The unit is shown but not editable here.
+// arrows, which are hidden. The field is as wide as the longest amount on the
+// list needs (--digits, set there), or that would show with its end cut off.
 function QtyEditor({
   row,
-  unitLabel,
   onCommit,
 }: {
   row: ShoppingListRow
-  unitLabel: string
   onCommit: (id: string, quantity: number | null) => void
 }) {
   const t = useT()
@@ -633,7 +646,7 @@ function QtyEditor({
   }
 
   return (
-    <span className="ml-auto flex items-center gap-1 text-muted-foreground">
+    <span className="flex items-center gap-1 text-muted-foreground">
       <Button
         type="button"
         variant="outline"
@@ -662,7 +675,7 @@ function QtyEditor({
           }
         }}
         aria-label={t('shop.editQtyAria')}
-        className="h-7 w-14 [appearance:textfield] px-1 py-0 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="h-7 w-[max(3rem,calc(var(--digits)*1ch+0.75rem))] [appearance:textfield] px-1 py-0 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <Button
         type="button"
@@ -674,7 +687,6 @@ function QtyEditor({
       >
         <Plus />
       </Button>
-      {unitLabel && <span className="min-w-8">{unitLabel}</span>}
     </span>
   )
 }

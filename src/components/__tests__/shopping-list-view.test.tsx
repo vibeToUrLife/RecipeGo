@@ -302,6 +302,34 @@ describe('ShoppingListView quantity − / +', () => {
   })
 })
 
+// The amounts, their units and ✕ used to stand further left or right in each row
+// as its unit was longer or shorter, or there was none.
+describe('ShoppingListView’s columns', () => {
+  // What a row has in them. The checkbox's own input is hidden, and takes none.
+  const parts = (li: HTMLElement) => [...li.children].filter((e) => e.tagName !== 'INPUT').map((e) => e.textContent)
+
+  it('keep a place for the unit where there’s none', () => {
+    render(<ShoppingListView items={[
+      row({ total_quantity: null, unit: 'to taste' }),
+      row({ id: 'it2', name: 'lemon', category: 'Other' }),
+      row({ id: 'it3', name: 'soap', is_food: false, category: 'Other' }),
+    ]} />)
+    expect(screen.getAllByRole('listitem').map(parts)).toEqual([
+      ['', 'carrot', '', 'unit.to taste', '✕'],
+      ['', 'lemon', '', '', '✕'],
+      ['', 'soap', '', '', '✕'],
+    ])
+  })
+
+  it('have room for the longest amount there is', () => {
+    const digits = () => screen.getAllByLabelText('shop.editQtyAria')[0].closest<HTMLElement>('[style]')!.style.getPropertyValue('--digits')
+    const { rerender } = render(<ShoppingListView items={[row(), row({ id: 'it2', total_quantity: 1333.33 })]} />)
+    expect(digits()).toBe('7')
+    rerender(<ShoppingListView items={[row(), row({ id: 'it2', total_quantity: null })]} />)
+    expect(digits()).toBe('1')
+  })
+})
+
 describe('ShoppingListView sharing', () => {
   const shareButton = () => screen.getByRole('button', { name: 'shop.share' })
   const restore: (() => void)[] = []
