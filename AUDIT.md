@@ -402,8 +402,8 @@ out and confirmed on a local Supabase; no setting closes it.
 
 ### 3b. The database's side (`migrations/20261227150000_tell_open_pages.sql`)
 - **One channel for each room, `room:<id>`, and one for each person's own plan, `plan:<user id>`.**
-- **Triggers** on `rooms`, `room_members`, `room_invites`, `recipes`, `shopping_list_items` and
-  `meal_plan_entries`, all running `tell_open_pages()`. They run once for each **statement**, not
+- **Triggers** on `rooms`, `room_members`, `room_invites`, `recipes`, `shopping_list_items`,
+  `room_pantry_items` and `meal_plan_entries`, all running `tell_open_pages()`. They run once for each **statement**, not
   each row, and look at the rows it changed (its transition tables) to see whose channels to tell:
   thirty items added at once are one message, and a recipe moved between rooms is one in each.
   A message leaves with the transaction that sent it: nothing is said of a change that's rolled

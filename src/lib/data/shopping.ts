@@ -124,8 +124,8 @@ export async function addShoppingItem(input: {
 }
 
 // Finish a shopping trip: save the ticked FOOD items to the pantry (Ingredients),
-// then remove the ticked items, both or neither. Returns how many were
-// saved/cleared.
+// the room's for a room's list, then remove the ticked items, both or neither.
+// Returns how many were saved/cleared.
 export async function completeShopping(
   roomId: string | null = null,
 ): Promise<{ saved: number; cleared: number }> {
@@ -137,7 +137,7 @@ export async function completeShopping(
 
   // Dedupe food names (case-insensitively) so the saved count is accurate.
   const foods = [...new Set(rows.filter((r) => r.is_food).map((r) => normalizeIng(r.name)))]
-  const { data: cleared, error: doneError } = await supabase.rpc('complete_shopping', { p_items: rows.map((r) => r.id), p_foods: foods })
+  const { data: cleared, error: doneError } = await supabase.rpc('complete_shopping', { p_items: rows.map((r) => r.id), p_foods: foods, p_room: roomId })
   if (doneError) throw doneError
   return { saved: foods.length, cleared: cleared as number }
 }

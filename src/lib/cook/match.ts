@@ -1,3 +1,5 @@
+import type { Locale } from '@/lib/i18n'
+
 export interface RecipeIngredients {
   id: string
   title: string
@@ -13,7 +15,12 @@ export interface CookMatch {
   missing: string[]
 }
 
-// How much is left of something, in the words of whoever has it.
+// Something there is at home, under its normalized name, and how much is left of
+// it, in the words of whoever has it.
+export interface AtHome {
+  name: string
+  amount: string | null
+}
 export const MAX_AMOUNT = 100
 
 /** Normalize an ingredient name for matching (case/whitespace-insensitive). */
@@ -21,8 +28,12 @@ export function normalizeIng(name: string): string {
   return name.trim().toLowerCase()
 }
 
+// These sort by the language of the page. Left to itself, sorting goes by that of
+// the machine: a page drawn by the server came out in another order in a Chinese
+// browser, which then drew it all over again.
+
 /** Distinct ingredient names across all recipes, with a display label (first-seen casing), sorted. */
-export function ingredientUniverse(recipes: RecipeIngredients[]): string[] {
+export function ingredientUniverse(recipes: RecipeIngredients[], locale: Locale): string[] {
   const seen = new Map<string, string>() // normalized -> display
   for (const r of recipes) {
     for (const raw of r.ingredients) {
@@ -30,7 +41,7 @@ export function ingredientUniverse(recipes: RecipeIngredients[]): string[] {
       if (n && !seen.has(n)) seen.set(n, raw.trim())
     }
   }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b))
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, locale))
 }
 
 /**
@@ -42,6 +53,7 @@ export function ingredientUniverse(recipes: RecipeIngredients[]): string[] {
 export function matchRecipes(
   recipes: RecipeIngredients[],
   have: string[],
+  locale: Locale,
 ): { ready: CookMatch[]; almost: CookMatch[] } {
   const haveSet = new Set(have.map(normalizeIng))
   const ready: CookMatch[] = []
@@ -57,7 +69,7 @@ export function matchRecipes(
     else if (missing.length <= 3 && missing.length < unique.length) almost.push(match)
   }
 
-  ready.sort((a, b) => a.title.localeCompare(b.title))
-  almost.sort((a, b) => a.missing.length - b.missing.length || a.title.localeCompare(b.title))
+  ready.sort((a, b) => a.title.localeCompare(b.title, locale))
+  almost.sort((a, b) => a.missing.length - b.missing.length || a.title.localeCompare(b.title, locale))
   return { ready, almost }
 }

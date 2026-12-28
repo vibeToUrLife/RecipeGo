@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
-import { Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
+import { House, Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
 import { AppleIcon, BasketIcon } from '@/components/icons'
@@ -14,11 +14,14 @@ import { attempt } from '@/lib/attempt'
 import { isComposing } from '@/lib/ime'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
+import { normalizeIng, type AtHome } from '@/lib/cook/match'
 import { forgetTick, keepForOffline, rememberTick, sendUnsentTicks, unsentTicks, useOnline, useUnsentTicks } from '@/lib/offline-list'
 import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
 import { refreshPageAction } from '@/app/actions'
+import { setPantryItemAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -42,8 +45,12 @@ function stackInto(rows: ShoppingListRow[], added: ShoppingListRow): ShoppingLis
 // browser brought back from earlier), not one fresh from the server.
 const STALE_MS = 60_000
 
-export function ShoppingListView({ items, roomId, userId, renderedAt }: {
+const NOTHING: AtHome[] = []
+
+export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
+  // What there is at home already: the room's ingredients for a room's list.
+  atHome?: AtHome[]
   roomId?: string | null
   // Whose phone it is: ticks made with no signal are kept for them.
   userId?: string
@@ -62,6 +69,10 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
   const unsent = items.filter((i) => i.id in waiting).length
   const anyWaiting = Object.keys(waiting).length > 0
   const [optimistic, setOptimistic] = useOptimistic(shown)
+  const [stocked, usedUp] = useOptimistic(
+    useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount])), [atHome]),
+    (now, key: string) => new Map([...now].filter(([k]) => k !== key)),
+  )
   const [, start] = useTransition()
   const rid = roomId ?? null
 
@@ -119,15 +130,14 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
   }, [online])
 
   // Add-item form state
-  const [name, setName] = useState('')
-  const [qty, setQty] = useState('')
+  const [typed, setTyped] = useState({ name: '', qty: '' })
   const [unit, setUnit] = useState('')
   const [kind, setKind] = useState<'food' | 'other'>('food')
   const [adding, setAdding] = useState(false)
   const addingRef = useRef(false) // synchronous guard against double-submit
 
   function submitAdd() {
-    const v = name.trim()
+    const v = typed.name.trim()
     if (!v) return // empty: nothing to add (silent)
     if (addingRef.current) {
       // re-entrant (e.g. Enter mashed while the previous add is in flight)
@@ -138,7 +148,7 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
       toast.error(t('shop.nameTooLong'))
       return
     }
-    const q = qty.trim() === '' ? null : Number(qty)
+    const q = typed.qty.trim() === '' ? null : Number(typed.qty)
     if (q !== null && (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) {
       toast.error(t('shop.badQty'))
       return
@@ -148,8 +158,7 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
     const u = (unit === '' ? null : unit) as Unit
     const isFood = kind === 'food'
     // clear the text fields right away so the next item can be typed immediately
-    setName('')
-    setQty('')
+    setTyped({ name: '', qty: '' })
     const optimisticRow: ShoppingListRow = {
       id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       name: v,
@@ -167,10 +176,7 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
       addingRef.current = false
       setAdding(false)
       // Put back what was typed, unless the next item is being typed already.
-      if (!added) {
-        setName((now) => now || v)
-        setQty((now) => now || qty)
-      }
+      if (!added) setTyped((now) => (now.name || now.qty ? now : typed))
     })
   }
 
@@ -203,7 +209,7 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
         await sendUnsentTicks(userId, toggleItemAction)
         if (items.some((i) => i.id in unsentTicks(userId))) throw new Error('Ticks not sent yet')
         const { saved = 0, cleared = 0 } = await completeShoppingAction(rid)
-        toast.success(saved > 0 ? t('shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
+        toast.success(saved > 0 ? t(rid ? 'shop.doneSavedRoom' : 'shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
       } catch {
         toast.error(t('shop.completeFailed'))
       }
@@ -221,6 +227,13 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
     start(async () => {
       setOptimistic((prev) => prev.filter((i) => i.id !== id))
       await attempt(() => removeItemAction(id), t('shop.removeFailed'))
+    })
+  }
+
+  function takeFromHome(key: string) {
+    start(async () => {
+      usedUp(key)
+      await attempt(() => setPantryItemAction(rid, key, false), t('cook.saveFailed'))
     })
   }
 
@@ -265,8 +278,9 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
   }
 
   function renderRow(row: ShoppingListRow) {
+    const key = normalizeIng(row.name)
     return (
-      <li key={row.id} className="flex items-center gap-3 border-b py-2 text-sm">
+      <li key={row.id} className="flex flex-wrap items-center gap-x-3 border-b py-2 text-sm">
         <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
         <div className="min-w-0 flex-1">
           <NameEditor row={row} onCommit={renameRow} />
@@ -276,6 +290,12 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
         </div>
         <QtyEditor row={row} unitLabel={row.unit ? t('unit.' + row.unit) : ''} onCommit={setQuantity} />
         <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="text-muted-foreground hover:text-destructive">✕</button>
+        {/* On a line of its own: on a phone there's little room beside the amount. */}
+        {row.is_food && stocked.has(key) && (
+          <div className="basis-full pt-1 pl-7">
+            <AtHomeMark row={row} amount={stocked.get(key)} onSkip={() => removeRow(row.id)} onUsedUp={() => takeFromHome(key)} />
+          </div>
+        )}
       </li>
     )
   }
@@ -302,8 +322,8 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
       <div className="rounded-xl border border-dashed p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            value={typed.name}
+            onChange={(e) => setTyped({ ...typed, name: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !isComposing(e)) {
                 e.preventDefault()
@@ -319,8 +339,8 @@ export function ShoppingListView({ items, roomId, userId, renderedAt }: {
             inputMode="decimal"
             min="0"
             step="any"
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
+            value={typed.qty}
+            onChange={(e) => setTyped({ ...typed, qty: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !isComposing(e)) {
                 e.preventDefault()
@@ -440,6 +460,35 @@ function ClearAllButton({ count, inRoom, onConfirm }: { count: number; inRoom: b
         onConfirm={onConfirm}
       />
     </>
+  )
+}
+
+// Says there's some of an item at home already, and how much if that's noted. A
+// tap offers what follows from it: not to buy it, or that it's used up after all.
+function AtHomeMark({ row, amount, onSkip, onUsedUp }: {
+  row: ShoppingListRow
+  amount?: string | null
+  onSkip: () => void
+  onUsedUp: () => void
+}) {
+  const t = useT()
+  const says = amount ? t('shop.atHomeAmount', { amount }) : t('shop.atHome')
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${row.name}: ${says}`}
+        className={cn(
+          'flex max-w-full items-center gap-1 rounded-2xl bg-accent/25 px-2 py-1 text-left text-xs font-medium wrap-anywhere text-foreground hover:bg-accent/40',
+          row.checked && 'bg-muted text-muted-foreground',
+        )}
+      >
+        <House className="size-3 shrink-0" /> {says}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-auto max-w-(--available-width)">
+        <DropdownMenuItem className="py-2" onClick={onSkip}>{t('shop.dontBuy')}</DropdownMenuItem>
+        <DropdownMenuItem className="py-2" onClick={onUsedUp}>{t('shop.usedUp')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

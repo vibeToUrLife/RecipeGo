@@ -3,12 +3,12 @@ import { listRecipesWithIngredients } from '@/lib/data/recipes'
 import { listPantry } from '@/lib/data/pantry'
 import { ingredientUniverse } from '@/lib/cook/match'
 import { CookPlanner } from '@/components/cook-planner'
-import { getT } from '@/lib/i18n-server'
+import { getLocale, getT } from '@/lib/i18n-server'
 
 export default async function CookPage() {
   const t = await getT()
-  const [recipes, pantry] = await Promise.all([listRecipesWithIngredients(), listPantry()])
-  const universe = ingredientUniverse(recipes)
+  const [recipes, atHome] = await Promise.all([listRecipesWithIngredients(), listPantry()])
+  const universe = ingredientUniverse(recipes, await getLocale())
   return (
     <>
       <AppNav />
@@ -20,7 +20,7 @@ export default async function CookPage() {
             {t('cook.intro')}
           </p>
         </section>
-        <CookPlanner recipes={recipes} universe={universe} initialHave={pantry} />
+        <CookPlanner recipes={recipes} universe={universe} atHome={atHome} />
       </main>
     </>
   )

@@ -407,6 +407,23 @@ create policy "pantry select" on public.pantry_items for select to authenticated
 create policy "pantry insert" on public.pantry_items for insert to authenticated with check ( user_id = (select auth.uid()) );
 create policy "pantry update" on public.pantry_items for update to authenticated using ( user_id = (select auth.uid()) ) with check ( user_id = (select auth.uid()) );
 create policy "pantry delete" on public.pantry_items for delete to authenticated using ( user_id = (select auth.uid()) );
+-- And what a room's members have, shared by all of them.
+create table public.room_pantry_items (
+  room_id uuid not null references public.rooms(id) on delete cascade,
+  name text not null,
+  amount text,
+  created_at timestamptz not null default now(),
+  primary key (room_id, name)
+);
+alter table public.room_pantry_items enable row level security;
+create policy "room pantry select" on public.room_pantry_items for select to authenticated
+  using ( public.is_room_member(room_id) );
+create policy "room pantry insert" on public.room_pantry_items for insert to authenticated
+  with check ( public.is_room_member(room_id) );
+create policy "room pantry update" on public.room_pantry_items for update to authenticated
+  using ( public.is_room_member(room_id) ) with check ( public.is_room_member(room_id) );
+create policy "room pantry delete" on public.room_pantry_items for delete to authenticated
+  using ( public.is_room_member(room_id) );
 
 -- ========== 4c. MEAL PLANNER ==========
 -- Folds in 20260630190000_meal_plan.sql + 20260806120000_meal_plan_note.sql
@@ -616,6 +633,7 @@ begin
     ('room_invites',        '''room:'' || room_id'),
     ('recipes',             '''room:'' || room_id'),
     ('shopping_list_items', '''room:'' || room_id'),
+    ('room_pantry_items',   '''room:'' || room_id'),
     ('meal_plan_entries',   'coalesce(''room:'' || room_id, ''plan:'' || user_id)')
   ) as t(table_name, channel) loop
     execute format('create trigger tell_open_pages_insert after insert on public.%I referencing new table as new_rows
@@ -827,16 +845,22 @@ begin
 end; $$;
 
 -- ============ finishing a shop ============
--- Files the food that was bought under your ingredients and takes the ticked
--- items off the list: those given, so one ticked since isn't lost. Answers how
--- many came off.
-create or replace function public.complete_shopping(p_items uuid[], p_foods text[])
+-- Files the food that was bought under the room's ingredients, or without a room
+-- your own, and takes the ticked items off the list: those given, so one ticked
+-- since isn't lost. Answers how many came off.
+create function public.complete_shopping(p_items uuid[], p_foods text[], p_room uuid default null)
 returns integer language plpgsql security invoker set search_path = '' as $$
 declare n integer;
 begin
-  insert into public.pantry_items (name)
-  select distinct f from unnest(p_foods) as f where f <> ''
-  on conflict do nothing;
+  if p_room is null then
+    insert into public.pantry_items (name)
+    select distinct f from unnest(p_foods) as f where f <> ''
+    on conflict do nothing;
+  else
+    insert into public.room_pantry_items (room_id, name)
+    select distinct p_room, f from unnest(p_foods) as f where f <> ''
+    on conflict do nothing;
+  end if;
   delete from public.shopping_list_items s where s.id = any(p_items) and s.checked;
   get diagnostics n = row_count;
   return n;
@@ -870,6 +894,8 @@ begin
     ('shopping_list_items', 'category', 100),
     ('pantry_items', 'name', 2000),
     ('pantry_items', 'amount', 1000),
+    ('room_pantry_items', 'name', 2000),
+    ('room_pantry_items', 'amount', 1000),
     ('meal_plan_entries', 'note', 2000)
   ) as t(table_name, column_name, longest) loop
     execute format('alter table public.%I add constraint %I check ( char_length(%I) <= %s )',
@@ -925,7 +951,7 @@ grant execute on function
   public.my_pending_invites(), public.room_link(uuid), public.room_of_link(uuid), public.join_by_link(uuid),
   public.get_shareable_recipe(uuid),
   public.save_recipe(uuid, jsonb, jsonb, jsonb, timestamptz), public.add_to_shopping_list(uuid, jsonb),
-  public.complete_shopping(uuid[], text[]), public.take_import_turn()
+  public.complete_shopping(uuid[], text[], uuid), public.take_import_turn()
   to authenticated, service_role;
 -- These only ever run from their triggers, which don't ask who may call them.
 revoke execute on function

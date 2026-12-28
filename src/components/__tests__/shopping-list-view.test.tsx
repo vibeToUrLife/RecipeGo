@@ -12,18 +12,21 @@ import {
   addShoppingItemAction,
 } from '@/app/shopping-list/actions'
 import { refreshPageAction } from '@/app/actions'
+import { setPantryItemAction } from '@/app/cook/actions'
 import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
 
 vi.mock('@/components/i18n-provider', () => ({
-  useT: () => (k: string, values?: { n?: number }) => (k === 'shop.clearBody' ? `${values?.n} to go` : k),
+  useT: () => (k: string, values?: { n?: number; amount?: string }) =>
+    (k === 'shop.clearBody' ? `${values?.n} to go` : k === 'shop.atHomeAmount' ? `${k} ${values?.amount}` : k),
 }))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/app/actions', () => ({ refreshPageAction: vi.fn() }))
+vi.mock('@/app/cook/actions', () => ({ setPantryItemAction: vi.fn() }))
 vi.mock('@/app/shopping-list/actions', () => ({
   toggleItemAction: vi.fn(),
   removeItemAction: vi.fn(),
@@ -527,10 +530,12 @@ describe('ShoppingListView with no signal', () => {
       let fail!: () => void
       vi.mocked(addShoppingItemAction).mockImplementation(() => new Promise((_, rej) => { fail = () => rej(noSignal()) }))
       render(<ShoppingListView userId="alex" items={[row()]} />)
+      await userEvent.type(screen.getByLabelText('shop.quantityAria'), '12')
       await userEvent.type(name(), 'eggs{Enter}')
       await userEvent.type(name(), 'mil')
       await act(async () => fail())
       expect(name()).toHaveValue('mil')
+      expect(screen.getByLabelText('shop.quantityAria')).toHaveValue(null) // twelve of the eggs, not of this
     })
 
     // Enter picks the word being spelled in Chinese; it isn't the end of the name.
@@ -616,5 +621,79 @@ describe('ShoppingListView with no signal', () => {
       expect(box()).toBeInTheDocument()
       expect(toast.error).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('what’s at home already', () => {
+  const eggs = row({ id: 'eggs', name: ' Eggs' })
+  const list = (items: ShoppingListRow[], atHome: Record<string, string | null>, roomId?: string) => (
+    <ShoppingListView items={items} roomId={roomId} atHome={Object.entries(atHome).map(([name, amount]) => ({ name, amount }))} />
+  )
+  const marks = () => screen.queryAllByRole('button', { name: /shop\.atHome/ }).map((b) => b.getAttribute('aria-label')!.trim())
+  const choose = async (what: string) => {
+    await userEvent.click(screen.getByRole('button', { name: /shop\.atHome/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: what }))
+  }
+
+  beforeEach(() => {
+    vi.mocked(removeItemAction).mockReset().mockResolvedValue({})
+    vi.mocked(setPantryItemAction).mockReset().mockResolvedValue({})
+    vi.mocked(completeShoppingAction).mockReset()
+    vi.mocked(toast.success).mockClear()
+  })
+
+  it('is marked, with how much there is of it', () => {
+    const { rerender } = render(list([eggs, row()], { eggs: null }))
+    expect(marks()).toEqual(['Eggs: shop.atHome'])
+    rerender(list([eggs, row()], { eggs: '2 left', carrot: null }))
+    expect(marks().sort()).toEqual(['Eggs: shop.atHomeAmount 2 left', 'carrot: shop.atHome'])
+    rerender(list([eggs, row()], {}))
+    expect(marks()).toEqual([])
+  })
+
+  it('is food: a daily thing by the same name isn’t', () => {
+    render(list([row({ name: 'Mint', is_food: false })], { mint: null }))
+    expect(marks()).toEqual([])
+  })
+
+  it('needn’t be bought: off the list it goes', async () => {
+    let done!: () => void
+    vi.mocked(removeItemAction).mockImplementation(() => new Promise((ok) => { done = () => ok({}) }))
+    render(list([eggs], { eggs: null }, 'room-1'))
+    await choose('shop.dontBuy')
+    expect(removeItemAction).toHaveBeenCalledExactlyOnceWith('eggs')
+    expect(setPantryItemAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Eggs')).toBeNull())
+    await act(async () => done())
+  })
+
+  it('or is used up after all: it stays to be bought, and off the ingredients it goes', async () => {
+    let done!: () => void
+    vi.mocked(setPantryItemAction).mockImplementation(() => new Promise((ok) => { done = () => ok({}) }))
+    render(list([eggs], { eggs: '2 left' }, 'room-1'))
+    await choose('shop.usedUp')
+    expect(setPantryItemAction).toHaveBeenCalledExactlyOnceWith('room-1', 'eggs', false)
+    expect(removeItemAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(marks()).toEqual([]))
+    expect(nameButton('Eggs')).toBeInTheDocument()
+    await act(async () => done())
+  })
+
+  it('stays marked when that couldn’t be saved', async () => {
+    vi.mocked(setPantryItemAction).mockRejectedValue(new TypeError('Load failed'))
+    render(list([eggs], { eggs: null }))
+    await choose('shop.usedUp')
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('cook.saveFailed'))
+    expect(marks()).toEqual(['Eggs: shop.atHome'])
+  })
+
+  it.each([
+    ['the room’s, from a room’s list', 'room-1', 'shop.doneSavedRoom'],
+    ['your own, from yours', undefined, 'shop.doneSavedFood'],
+  ])('says whose ingredients the food went to on finishing: %s', async (_whose, roomId, says) => {
+    vi.mocked(completeShoppingAction).mockResolvedValue({ saved: 1, cleared: 1 })
+    render(list([row({ checked: true })], {}, roomId))
+    await userEvent.click(screen.getByRole('button', { name: 'shop.done' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(says))
   })
 })

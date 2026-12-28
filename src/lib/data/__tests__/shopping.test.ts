@@ -161,7 +161,13 @@ describe('finishing the shop', () => {
       ],
     }))
     expect(await completeShopping('room-1')).toEqual({ saved: 1, cleared: 3 })
-    expect(calls('complete_shopping')).toEqual([{ p_items: ['a', 'b', 'c'], p_foods: ['tofu'] }])
+    expect(calls('complete_shopping')).toEqual([{ p_items: ['a', 'b', 'c'], p_foods: ['tofu'], p_room: 'room-1' }])
+  })
+
+  it('files the food where the list belongs: the room’s ingredients, or your own', async () => {
+    await completeShopping('room-1')
+    await completeShopping()
+    expect(calls('complete_shopping').map((c) => c.p_room)).toEqual(['room-1', null])
   })
 })
 

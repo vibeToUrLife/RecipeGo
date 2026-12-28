@@ -1,15 +1,16 @@
 'use client'
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useOptimistic, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { toast } from 'sonner'
 import { Plus, X, Check, ChevronRight } from 'lucide-react'
 import { setPantryItemAction, setPantryAmountAction } from '@/app/cook/actions'
-import { matchRecipes, MAX_AMOUNT, normalizeIng, type RecipeIngredients } from '@/lib/cook/match'
+import { matchRecipes, MAX_AMOUNT, normalizeIng, type AtHome, type RecipeIngredients } from '@/lib/cook/match'
+import { attempt, type Answer } from '@/lib/attempt'
 import { isComposing } from '@/lib/ime'
+import { BringMine } from '@/components/bring-mine'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { useT } from '@/components/i18n-provider'
+import { useLocale, useT } from '@/components/i18n-provider'
 import { AlmostIcon, BasketIcon, InfoIcon } from '@/components/icons'
 
 function titleCase(s: string) {
@@ -28,21 +29,33 @@ function CountBadge({ children, tone = 'primary' }: { children: React.ReactNode;
 export function CookPlanner({
   recipes,
   universe,
-  initialHave,
+  atHome,
+  roomId = null,
+  mine = [],
 }: {
   recipes: RecipeIngredients[]
   universe: string[]
-  initialHave: { name: string; amount: string | null }[]
+  // What there is at home: in a room, what its members share; else your own.
+  atHome: AtHome[]
+  roomId?: string | null
+  // In a room, what's on your own list, to put in with the room's.
+  mine?: AtHome[]
 }) {
   const t = useT()
+  const locale = useLocale()
   // normalized name -> free-text amount ('' = no amount noted)
-  const [have, setHave] = useState<Map<string, string>>(() => {
-    const m = new Map<string, string>()
-    for (const it of initialHave) m.set(normalizeIng(it.name), it.amount ?? '')
-    return m
+  const saved = useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount ?? ''])), [atHome])
+  // A change shows at once, over what the server last said, till it says so too:
+  // in a room, what the others change comes in meanwhile. (null: it's gone.)
+  const [have, change] = useOptimistic(saved, (now, changes: [key: string, amount: string | null][]) => {
+    const next = new Map(now)
+    for (const [key, amount] of changes) {
+      if (amount === null) next.delete(key)
+      else next.set(key, amount)
+    }
+    return next
   })
-  const [draft, setDraft] = useState('')
-  const [draftAmount, setDraftAmount] = useState('')
+  const [typed, setTyped] = useState({ name: '', amount: '' })
   const [, startTransition] = useTransition()
 
   // normalized name -> nice display label (recipe casing if known, else title-cased)
@@ -56,72 +69,37 @@ export function CookPlanner({
   // editing an amount doesn't re-run the match.
   const haveKeysStr = useMemo(() => [...have.keys()].sort().join('\n'), [have])
   const { ready, almost } = useMemo(
-    () => matchRecipes(recipes, haveKeysStr ? haveKeysStr.split('\n') : []),
-    [recipes, haveKeysStr],
+    () => matchRecipes(recipes, haveKeysStr ? haveKeysStr.split('\n') : [], locale),
+    [recipes, haveKeysStr, locale],
   )
 
-  function persistPresence(key: string, present: boolean, revert: () => void) {
+  function save(changes: [key: string, amount: string | null][], run: () => Promise<Answer>, failed?: () => void) {
     startTransition(async () => {
-      try {
-        await setPantryItemAction(key, present)
-      } catch {
-        toast.error(t('cook.saveFailed'))
-        revert()
-      }
+      change(changes)
+      if (!(await attempt(run, t('cook.saveFailed')))) failed?.()
     })
   }
 
-  function persistAmount(key: string, amount: string, revert?: () => void) {
-    startTransition(async () => {
-      try {
-        await setPantryAmountAction(key, amount)
-      } catch {
-        toast.error(t('cook.saveFailed'))
-        revert?.()
-      }
-    })
+  function setAmount(key: string, amount: string, failed?: () => void) {
+    save([[key, amount]], () => setPantryAmountAction(roomId, key, amount), failed)
   }
 
-  function add(name: string, amount = '') {
+  function add(name: string, amount = '', failed?: () => void) {
     const key = normalizeIng(name)
-    if (!key) return
-    if (have.has(key)) {
-      if (amount) {
-        setHave((prev) => new Map(prev).set(key, amount))
-        persistAmount(key, amount)
-      }
-      return
-    }
-    setHave((prev) => new Map(prev).set(key, amount))
-    const revert = () => setHave((prev) => { const m = new Map(prev); m.delete(key); return m })
-    if (amount) persistAmount(key, amount, revert)
-    else persistPresence(key, true, revert)
-  }
-
-  function remove(key: string) {
-    if (!have.has(key)) return
-    const prevAmount = have.get(key) ?? ''
-    setHave((prev) => { const m = new Map(prev); m.delete(key); return m })
-    persistPresence(key, false, () => setHave((prev) => new Map(prev).set(key, prevAmount)))
-  }
-
-  // controlled amount field: update locally on type, save on blur/Enter
-  function editAmount(key: string, amount: string) {
-    setHave((prev) => new Map(prev).set(key, amount))
-  }
-  function commitAmount(key: string) {
-    persistAmount(key, have.get(key) ?? '')
+    if (amount) setAmount(key, amount, failed)
+    // What's there already stays, with the amount noted.
+    else if (!have.has(key)) save([[key, '']], () => setPantryItemAction(roomId, key, true), failed)
   }
 
   function onAdd() {
-    const v = draft.trim()
-    if (!v) return
-    add(v, draftAmount.trim())
-    setDraft('')
-    setDraftAmount('')
+    const name = typed.name.trim()
+    if (!name) return
+    setTyped({ name: '', amount: '' })
+    // Put back if it couldn't be saved, unless the next is being typed already.
+    add(name, typed.amount.trim(), () => setTyped((now) => (now.name || now.amount ? now : typed)))
   }
 
-  const haveList = [...have.keys()].sort((a, b) => displayOf(a).localeCompare(displayOf(b)))
+  const haveList = [...have.keys()].sort((a, b) => displayOf(a).localeCompare(displayOf(b), locale))
   const suggestions = universe.filter((label) => !have.has(normalizeIng(label)))
 
   return (
@@ -132,14 +110,14 @@ export function CookPlanner({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 font-serif text-lg text-primary">
-            <BasketIcon className="size-5" /> {t('cook.myIngredients')} <CountBadge>{have.size}</CountBadge>
+            <BasketIcon className="size-5" /> {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{have.size}</CountBadge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              value={typed.name}
+              onChange={(e) => setTyped({ ...typed, name: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isComposing(e)) {
                   e.preventDefault()
@@ -150,8 +128,8 @@ export function CookPlanner({
               className="min-w-[10rem] flex-1"
             />
             <Input
-              value={draftAmount}
-              onChange={(e) => setDraftAmount(e.target.value)}
+              value={typed.amount}
+              onChange={(e) => setTyped({ ...typed, amount: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isComposing(e)) {
                   e.preventDefault()
@@ -168,6 +146,7 @@ export function CookPlanner({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground"><InfoIcon className="mr-1" />{t('cook.amountNote')}</p>
+          {roomId && <BringMine roomId={roomId} mine={mine.filter((i) => !have.has(normalizeIng(i.name)))} displayOf={displayOf} save={save} />}
           {haveList.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t('cook.haveHint')}
@@ -177,24 +156,10 @@ export function CookPlanner({
               {haveList.map((key) => (
                 <div key={key} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5">
                   <span className="flex-1 truncate text-sm font-medium">{displayOf(key)}</span>
-                  <Input
-                    value={have.get(key) ?? ''}
-                    onChange={(e) => editAmount(key, e.target.value)}
-                    onBlur={() => commitAmount(key)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isComposing(e)) {
-                        e.preventDefault()
-                        e.currentTarget.blur()
-                      }
-                    }}
-                    placeholder={t('cook.amountPlaceholder')}
-                    maxLength={MAX_AMOUNT}
-                    aria-label={t('cook.amountAria', { name: displayOf(key) })}
-                    className="h-8 w-28 text-sm"
-                  />
+                  <AmountField amount={have.get(key)!} label={t('cook.amountAria', { name: displayOf(key) })} onSave={(amount, failed) => setAmount(key, amount, failed)} />
                   <button
                     type="button"
-                    onClick={() => remove(key)}
+                    onClick={() => save([[key, null]], () => setPantryItemAction(roomId, key, false))}
                     aria-label={t('cook.removeAria', { name: displayOf(key) })}
                     className="shrink-0 text-muted-foreground transition hover:text-destructive"
                   >
@@ -313,5 +278,38 @@ export function CookPlanner({
       )}
       </div>
     </div>
+  )
+}
+
+// How much there is of something, written over in place, and saved on leaving the
+// field or with Enter. Till then it keeps what's typed, whatever others note.
+function AmountField({ amount, label, onSave }: { amount: string; label: string; onSave: (amount: string, failed: () => void) => void }) {
+  const t = useT()
+  const [typed, setTyped] = useState<string | null>(null)
+
+  function done() {
+    if (typed === null) return
+    setTyped(null)
+    const clean = typed.trim()
+    // One that couldn't be saved is still there to try again.
+    if (clean !== amount) onSave(clean, () => setTyped((now) => now ?? typed))
+  }
+
+  return (
+    <Input
+      value={typed ?? amount}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !isComposing(e)) {
+          e.preventDefault()
+          e.currentTarget.blur()
+        }
+      }}
+      placeholder={t('cook.amountPlaceholder')}
+      maxLength={MAX_AMOUNT}
+      aria-label={label}
+      className="h-8 w-28 text-sm"
+    />
   )
 }
