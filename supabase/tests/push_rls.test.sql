@@ -58,16 +58,20 @@ select throws_ok(
   '42501', null,
   'B cannot save a subscription directly, even their own: only the server does, after checking it'
 );
-select is_empty($$ select 1 from public.push_notices $$, 'B cannot read the notice log');
+select throws_ok($$ select 1 from public.push_notices $$, '42501', null, 'B cannot read the notice log');
 select throws_ok(
   $$ insert into public.push_notices (room_id, actor_id, kind)
      values ('d1000000-0000-0000-0000-000000000004', 'b1000000-0000-0000-0000-000000000002', 'plan') $$,
   '42501', null,
   'B cannot write the notice log'
 );
--- These go nowhere (RLS hides the rows); checked below as postgres.
-update public.push_subscriptions set endpoint = 'https://evil.example/b'
-  where endpoint = 'https://fcm.googleapis.com/fcm/send/b';
+select throws_ok(
+  $$ update public.push_subscriptions set endpoint = 'https://evil.example/b'
+     where endpoint = 'https://fcm.googleapis.com/fcm/send/b' $$,
+  '42501', null,
+  'B cannot point their own phone''s subscription at another address'
+);
+-- This goes nowhere (RLS hides the row); checked below as postgres.
 delete from public.push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/a';
 
 reset role;
@@ -75,11 +79,6 @@ select is(
   (select count(*) from public.push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/a'),
   1::bigint,
   'B cannot delete fellow member A''s phone'
-);
-select is(
-  (select count(*) from public.push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/b'),
-  1::bigint,
-  'B cannot point their own phone''s subscription at another address'
 );
 
 -- B turns notifications off.

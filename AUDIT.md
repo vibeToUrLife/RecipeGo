@@ -503,7 +503,7 @@ nothing from then on, until December: now it joins again, with a new token.
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
 - **1,654 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 272 checks on a real database (who may do what, saves, limits,
+  and the service worker, and 275 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -543,6 +543,7 @@ unless it only shows on a real screen.
 | Area | What was wrong | What it does now |
 |---|---|---|
 | **Access rules** | An owner could put anyone in their room, or hand it to them, unasked, and so send them notifications; every signed-in user could read every name and list every photo's address; an invite could be moved to another room; a visitor without an account could call the database's functions | Joining takes a yes; names show to people you share a room with; photos can't be listed; visitors get nothing (`20261227120000_access_fixes.sql`) |
+| **New tables** | Since 30 October 2026 Supabase lets the app in at a new table only if the migration that makes it says so, and none did: wherever that's in force, a room's shopping list, ingredients and members pages failed | Every table says who may use it, and one that doesn't fails the database tests (`20261228133000_table_grants.sql`) |
 | **Live sync** | Every account that asked was told of each deletion anywhere, and could find out by guessing what had been deleted; a page left in a background tab for over an hour stopped following along | Only a room's members hear that something in it has changed, and nobody hears what (§3); the page joins again |
 | **Limits** | With a request made by hand, a member could put an endless amount or a text of megabytes in a room, and nobody in it could open the page any more; every member could read the addresses of people invited; imports were counted by each server for itself | The database refuses them, whatever they come from; only the owner sees an invite; it counts the imports too (`20261227155000_small_limits.sql`) |
 | **Saving** | A recipe was saved one request at a time: a connection lost half-way left it without ingredients, and of two people saving at once, one lost their changes. The same went for adding to the shopping list and finishing a shop | One database function each, all or nothing; whoever saves second is told (`20261227130000_atomic_saves.sql`) |

@@ -3,6 +3,10 @@
 -- (Dashboard -> SQL Editor -> New query.) Equivalent to applying every file
 -- in supabase/migrations/ in order. Safe to run once on a fresh project.
 
+-- Nobody signed in may use a table until it says so (grant), as on any new
+-- Supabase project. Its rules (policies) then say which rows.
+alter default privileges in schema public revoke all on tables from authenticated;
+
 -- ========== 1. PROFILES ==========
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -16,6 +20,7 @@ create policy "Users can update own profile"
 on public.profiles for update to authenticated
 using ( (select auth.uid()) = id )
 with check ( (select auth.uid()) = id );
+grant select, update on public.profiles to authenticated;
 -- Someone signing up by a room's link brings it along: the email that confirms
 -- an address is often opened in another browser, which knows nothing of the
 -- link. So the room's invite is there wherever they log in.
@@ -169,12 +174,14 @@ create policy "rooms select" on public.rooms for select to authenticated using (
 create policy "rooms insert" on public.rooms for insert to authenticated with check ( owner_id = (select auth.uid()) );
 create policy "rooms update" on public.rooms for update to authenticated using ( public.is_room_owner(id) ) with check ( owner_id = (select auth.uid()) );
 create policy "rooms delete" on public.rooms for delete to authenticated using ( public.is_room_owner(id) );
+grant select, insert, update, delete on public.rooms to authenticated;
 
 alter table public.room_members enable row level security;
 create policy "members select" on public.room_members for select to authenticated using ( public.is_room_member(room_id) );
 -- No policy to add a member: only handle_new_room and accept_room_invite do, so
 -- nobody is put in a room without saying yes.
 create policy "members delete" on public.room_members for delete to authenticated using ( public.is_room_owner(room_id) or user_id = (select auth.uid()) );
+grant select, delete on public.room_members to authenticated;
 
 alter table public.room_invites enable row level security;
 -- An invite has somebody's e-mail address in it, so it's between the two of them.
@@ -182,6 +189,7 @@ create policy "invites select" on public.room_invites for select to authenticate
 create policy "invites insert" on public.room_invites for insert to authenticated with check ( public.is_room_owner(room_id) and invited_by = (select auth.uid()) and status = 'pending' );
 create policy "invites update" on public.room_invites for update to authenticated using ( lower(email) = lower((select auth.email())) and status = 'pending' ) with check ( lower(email) = lower((select auth.email())) and status = 'declined' );
 create policy "invites delete" on public.room_invites for delete to authenticated using ( public.is_room_owner(room_id) );
+grant select, insert, update, delete on public.room_invites to authenticated;
 
 -- A room's link. Whoever has it can join, for a week from when it was last
 -- sent. It's the owner's to make and to stop, like every other invite.
@@ -193,6 +201,7 @@ create table public.room_links (
 alter table public.room_links enable row level security;
 create policy "links select" on public.room_links for select to authenticated using ( public.is_room_owner(room_id) );
 create policy "links delete" on public.room_links for delete to authenticated using ( public.is_room_owner(room_id) );
+grant select, delete on public.room_links to authenticated;
 
 -- The room's link, good for another week: the one it has, or a new one if it has
 -- none that still works.
@@ -298,6 +307,7 @@ create policy "recipes update" on public.recipes for update to authenticated
   with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
 create policy "recipes delete" on public.recipes for delete to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
+grant select, insert, update, delete on public.recipes to authenticated;
 
 -- Recipe name must be unique within a collection (room, or a user's personal
 -- list); the same name may exist in different collections. See migration
@@ -322,6 +332,7 @@ create policy "ingredients select" on public.ingredients for select to authentic
 create policy "ingredients insert" on public.ingredients for insert to authenticated with check ( public.can_access_recipe(recipe_id) );
 create policy "ingredients update" on public.ingredients for update to authenticated using ( public.can_access_recipe(recipe_id) ) with check ( public.can_access_recipe(recipe_id) );
 create policy "ingredients delete" on public.ingredients for delete to authenticated using ( public.can_access_recipe(recipe_id) );
+grant select, insert, update, delete on public.ingredients to authenticated;
 
 create table public.steps (
   id uuid primary key default gen_random_uuid(),
@@ -336,6 +347,7 @@ create policy "steps select" on public.steps for select to authenticated using (
 create policy "steps insert" on public.steps for insert to authenticated with check ( public.can_access_recipe(recipe_id) );
 create policy "steps update" on public.steps for update to authenticated using ( public.can_access_recipe(recipe_id) ) with check ( public.can_access_recipe(recipe_id) );
 create policy "steps delete" on public.steps for delete to authenticated using ( public.can_access_recipe(recipe_id) );
+grant select, insert, update, delete on public.steps to authenticated;
 
 create table public.tags (
   id uuid primary key default gen_random_uuid(),
@@ -393,6 +405,7 @@ create policy "list update" on public.shopping_list_items for update to authenti
   with check ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
 create policy "list delete" on public.shopping_list_items for delete to authenticated
   using ( (room_id is null and user_id = (select auth.uid())) or (room_id is not null and public.is_room_member(room_id)) );
+grant select, insert, update, delete on public.shopping_list_items to authenticated;
 
 -- ========== 4b. PANTRY (ingredients the user currently has) ==========
 create table public.pantry_items (
@@ -407,6 +420,7 @@ create policy "pantry select" on public.pantry_items for select to authenticated
 create policy "pantry insert" on public.pantry_items for insert to authenticated with check ( user_id = (select auth.uid()) );
 create policy "pantry update" on public.pantry_items for update to authenticated using ( user_id = (select auth.uid()) ) with check ( user_id = (select auth.uid()) );
 create policy "pantry delete" on public.pantry_items for delete to authenticated using ( user_id = (select auth.uid()) );
+grant select, insert, update, delete on public.pantry_items to authenticated;
 -- And what a room's members have, shared by all of them.
 create table public.room_pantry_items (
   room_id uuid not null references public.rooms(id) on delete cascade,
@@ -424,6 +438,7 @@ create policy "room pantry update" on public.room_pantry_items for update to aut
   using ( public.is_room_member(room_id) ) with check ( public.is_room_member(room_id) );
 create policy "room pantry delete" on public.room_pantry_items for delete to authenticated
   using ( public.is_room_member(room_id) );
+grant select, insert, update, delete on public.room_pantry_items to authenticated;
 
 -- ========== 4c. MEAL PLANNER ==========
 -- Folds in 20260630190000_meal_plan.sql + 20260806120000_meal_plan_note.sql
@@ -471,6 +486,7 @@ drop policy if exists "plan delete" on public.meal_plan_entries;
 create policy "plan delete" on public.meal_plan_entries for delete to authenticated
   using ( (room_id is null and user_id = (select auth.uid()))
           or (room_id is not null and public.is_room_member(room_id)) );
+grant select, insert, update, delete on public.meal_plan_entries to authenticated;
 
 -- ========== 5. IMAGE STORAGE ==========
 -- SETUP.md's "Image upload fails" fix points people back at this section, so it
@@ -678,6 +694,8 @@ create policy "push subscriptions select" on public.push_subscriptions for selec
   using ( user_id = (select auth.uid()) );
 create policy "push subscriptions delete" on public.push_subscriptions for delete to authenticated
   using ( user_id = (select auth.uid()) );
+grant select, delete on public.push_subscriptions to authenticated;
+grant select, insert, update, delete on public.push_subscriptions to service_role;
 
 -- Each change in a room goes to every phone of its other members. Twenty of
 -- each person's are kept: the one just saved, and the newest of the rest.
@@ -721,6 +739,7 @@ create table public.push_notices (
   primary key (room_id, actor_id, kind)
 );
 alter table public.push_notices enable row level security;
+grant select, insert, update, delete on public.push_notices to service_role;
 
 -- ========== 9. SAVES THAT ARE ALL OR NOTHING ==========
 -- Saves that take several steps, each now done by one function: either all of it
@@ -958,3 +977,10 @@ revoke execute on function
   public.handle_new_user(), public.handle_new_room(), public.keep_invite_target(), public.keep_newest_phones(),
   public.end_room_link()
   from authenticated;
+
+-- ========== 13. WHAT'S ADDED LATER ==========
+-- It's shut until it says who it's for, on every database: where that's left to
+-- Supabase, some would hide a grant forgotten that others stop the app for.
+alter default privileges in schema public revoke all on tables from service_role;
+alter default privileges in schema public revoke all on sequences from authenticated, service_role;
+alter default privileges in schema public revoke execute on functions from authenticated, service_role;

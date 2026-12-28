@@ -298,6 +298,8 @@ With migrations deploying from CI, Vercel still puts new code live the moment yo
 
 Then the old code keeps running for a minute or so after a migration lands, until the new code is live. So a migration should only add (tables, columns, policies), which the old code runs fine with; removing or renaming something waits for a later release, once nothing uses it.
 
+A migration that makes a table or a function also has to say who may use it, or the app is refused: `grant select, insert, … on public.<table> to authenticated;` (`20261228133000_table_grants.sql` has those there are). The database tests fail on a table whose policies speak of something nobody may do.
+
 ---
 
 ## 10. Shared Rooms
@@ -340,7 +342,7 @@ Members of a room can get a notification on their phone when someone else change
 
 ### A. Apply the migration
 
-A project set up with `setup_all.sql` after notifications were added already has it. Otherwise open **SQL Editor → New query**, paste all of `supabase/migrations/20261103120000_push_notifications.sql`, and click **Run**.
+A project set up with `setup_all.sql` after notifications were added already has it. Otherwise open **SQL Editor → New query**, paste all of `supabase/migrations/20261103120000_push_notifications.sql`, and click **Run**; then do the same with every later file in that folder, in order.
 
 ### B. Make a VAPID key pair
 
@@ -464,6 +466,9 @@ Your database is missing the meal-planner table (`meal_plan_entries`), or the `n
 
 **A page doesn't change by itself when someone else changes something**
 The database tells the open pages, and yours is missing what does it, which came with `20261227150000_tell_open_pages.sql`. With migrations deploying from CI it's put in by itself. Otherwise paste that file, from `supabase/migrations/`, into **SQL Editor → New query** and **Run**: it's safe to re-run.
+
+**"permission denied for table …" in the server's log, and pages that say something went wrong**
+Supabase used to let the app in at every new table by itself. Since 30 October 2026 (30 May for new projects) [it no longer does](https://github.com/orgs/supabase/discussions/45329), and your database is missing the migration that lets it in, `20261228133000_table_grants.sql`. With migrations deploying from CI it's put in by itself. Otherwise paste that file, from `supabase/migrations/`, into **SQL Editor → New query** and **Run**: it's safe to re-run.
 
 **"Could not update your plan" when you tick a meal as eaten (✓)**
 Your database is missing the `eaten_at` column on `meal_plan_entries`, which came with the ✓ button (`20261006120000_meal_plan_eaten.sql`). The rest of the plan keeps working without it. Fix: `npx supabase db push` (Method B), or re-run the `-- 4c. MEAL PLANNER` section of `supabase/setup_all.sql` as above.

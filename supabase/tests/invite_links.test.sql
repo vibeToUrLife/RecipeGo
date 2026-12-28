@@ -48,8 +48,7 @@ select throws_ok( $$ insert into public.room_links (room_id) values ('e6000000-0
 select isnt( public.room_link('e6000000-0000-0000-0000-000000000001'), null, 'the owner can make one' );
 select is( public.room_link('e6000000-0000-0000-0000-000000000001'), pg_temp.the_link(), 'and is given the same one the next time' );
 select results_eq( $$ select token from public.room_links $$, $$ select pg_temp.the_link() $$, 'the owner sees it' );
-update public.room_links set expires_at = now() + interval '10 years';
-select ok( (select expires_at < now() + interval '8 days' from public.room_links), 'but can''t make it last' );
+select throws_ok( $$ update public.room_links set expires_at = now() + interval '10 years' $$, '42501', null, 'but can''t make it last' );
 select pg_temp.act_as('b');
 select is_empty( $$ select * from public.room_links $$, 'a member doesn''t see it' );
 delete from public.room_links;

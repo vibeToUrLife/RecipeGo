@@ -4,7 +4,7 @@
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(36);
+select plan(35);
 
 --   A  owner of the room     B  invited to it     X  a stranger with an account
 insert into auth.users (
@@ -47,7 +47,6 @@ create table public.zz_made_later (id int);
 create function public.zz_made_later() returns int language sql as 'select 1';
 select ok(not has_table_privilege('anon', 'public.zz_made_later', 'select'), 'nor will they a table made later');
 select ok(not has_function_privilege('anon', 'public.zz_made_later()', 'execute'), 'nor call a function made later');
-select ok(has_function_privilege('authenticated', 'public.zz_made_later()', 'execute'), 'which someone signed in still can');
 
 -- ============ a stranger ============
 set local role authenticated;
