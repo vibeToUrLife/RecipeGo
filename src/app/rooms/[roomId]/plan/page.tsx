@@ -6,7 +6,7 @@ import { WeekPlanner } from '@/components/week-planner'
 import { RememberPlanWeek } from '@/components/remember-plan-week'
 import { getRoom } from '@/lib/data/rooms'
 import { getWeekPlan } from '@/lib/data/meal-plan'
-import { listRecipes } from '@/lib/data/recipes'
+import { listLibraryRecipes } from '@/lib/data/recipes'
 import { getWeekStartsOn } from '@/lib/data/profile'
 import { weekToOpen } from '@/lib/plan/last-week'
 import { thisWeekISO } from '@/lib/today'
@@ -30,7 +30,7 @@ export default async function RoomPlanPage({
   if (!week && weekStartISO !== todayWeekISO) redirect(`/rooms/${roomId}/plan?week=${weekStartISO}`)
 
   const [room, entries, recipes, t] = await Promise.all([
-    getRoom(roomId), getWeekPlan(weekStartISO, roomId), listRecipes(roomId), getT(),
+    getRoom(roomId), getWeekPlan(weekStartISO, roomId), listLibraryRecipes(roomId), getT(),
   ])
   if (!room) notFound()
   return (

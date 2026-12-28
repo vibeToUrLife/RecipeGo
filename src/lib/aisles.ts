@@ -1,3 +1,4 @@
+import { lastOf, plainly } from '@/lib/food-words'
 import type { Aisle } from '@/lib/types'
 
 export const AISLE_ORDER: Aisle[] = [
@@ -5,12 +6,9 @@ export const AISLE_ORDER: Aisle[] = [
   'Frozen', 'Pantry', 'Spices', 'Beverages', 'Other',
 ]
 
-// The foods people buy, by the aisle they're found in. A name is filed by the
-// last of these in it, as that's what the thing is: chicken stock is stock, and
-// 番茄酱 is 酱. Of those that end together it's the longest: ice cream isn't
-// cream, nor 玉米 米. So a general word (酱, sauce) covers most of its kind, and
-// only the exceptions need listing.
-const FOODS: Record<Exclude<Aisle, 'Other'>, string> = {
+// The foods people buy, by the aisle they're found in (see lastOf for how a name
+// is told from them).
+const FOODS = {
   'Produce': `
     tomato, tomatillo, garlic, garlic clove, onion, scallion, shallot, leek, chive, potato, yam, taro, cassava,
     carrot, parsnip, turnip, swede, beetroot, beet, radish, daikon, celery, celery rib, celeriac, fennel, cucumber,
@@ -85,26 +83,7 @@ const FOODS: Record<Exclude<Aisle, 'Other'>, string> = {
     水, 汁, 酒, 威士忌, 茶, 茶叶, 咖啡, 咖啡豆, 可乐, 豆浆, 豆奶, 饮料`,
 }
 
-const AISLE_OF = new Map<string, Aisle>()
-for (const [aisle, foods] of Object.entries(FOODS)) {
-  for (const food of foods.split(',')) AISLE_OF.set(food.trim(), aisle as Aisle)
-}
-// Their plurals too, but for one listed as something else: pepper is a spice,
-// peppers are vegetables.
-for (const [food, aisle] of [...AISLE_OF]) {
-  for (const plural of [food + 's', food + 'es', food.replace(/y$/, 'ies'), food.replace(/f$/, 'ves')]) {
-    if (!AISLE_OF.has(plural)) AISLE_OF.set(plural, aisle)
-  }
-}
-const LONGEST = Math.max(...[...AISLE_OF.keys()].map((food) => food.length))
-
-// The words above are in simplified characters: each with its traditional one before it.
-const SIMPLIFIED = new Map((
-  '絲丝 優优 蘭兰 興兴 凍冻 鳳凤 葉叶 薑姜 塊块 堅坚 頭头 帶带 乾干 開开 條条 棗枣 梘枧 鹼碱 檸柠 歐欧 漢汉 ' +
-  '湯汤 滷卤 鹵卤 漿浆 煉炼 豬猪 瑤瑶 鹽盐 筍笋 薺荠 紅红 紹绍 羅罗 腸肠 膠胶 蘆芦 蘇苏 莢荚 薈荟 藥药 蓮莲 ' +
-  '蒔莳 蘿萝 蔔卜 蔥葱 蝦虾 蠶蚕 蠔蚝 蠣蛎 蟶蛏 裝装 調调 貝贝 車车 醬酱 銀银 陳陈 張张 麵面 餛馄 飩饨 飯饭 ' +
-  '飲饮 餃饺 餅饼 饅馒 馬马 撻挞 魚鱼 鮮鲜 雞鸡 鴨鸭 鵝鹅 麥麦 黃黄 龍龙 雲云 圓圆 極极'
-).split(' ').map((pair) => [pair[0], pair[1]]))
+const lastFood = lastOf(FOODS)
 
 const FROZEN = /\bfrozen\b|冷冻|速冻|急冻|冰冻|^冻/
 const TINNED = /\b(?:canned|tinned|(?:can|tin)s? of|in (?:\w+ ){0,2}(?:oil|water|brine|syrup))\b|罐装/
@@ -114,28 +93,11 @@ const NOTES = /[,;(（，；、]| for | to /
 const HERB = /\b(?:basil|parsley|cilantro|coriander|mint|dill|chives?|thyme|rosemary|oregano|sage|marjoram|tarragon|bay|ginger|galangal|turmeric|lemongrass|garlic|onions?|shallots?|chil(?:li|i|e)(?:e?s)?)\b/
 
 export function categorizeIngredient(name: string): Aisle {
-  const text = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[\s/-]+/g, ' ').replace(/[\u4e00-\u9fff]/g, (c) => SIMPLIFIED.get(c) ?? c).trim()
+  const text = plainly(name)
   if (FROZEN.test(text)) return 'Frozen'
   if (TINNED.test(text)) return 'Pantry'
-  const aisle = lastFood(text.split(NOTES)[0]) ?? lastFood(text) ?? 'Other'
+  const aisle = (lastFood(text.split(NOTES)[0]) ?? lastFood(text))?.kind ?? 'Other'
   if (aisle === 'Produce' && /\b(?:dried|ground|powdered)\b/.test(text)) return HERB.test(text) ? 'Spices' : 'Pantry'
   if (aisle === 'Spices' && /\b(?:fresh|sprigs?|bunch)\b/.test(text) && HERB.test(text)) return 'Produce'
   return aisle
-}
-
-function lastFood(text: string): Aisle | undefined {
-  for (let end = text.length; end > 0; end--) {
-    if (insideWord(text, end)) continue
-    for (let start = Math.max(0, end - LONGEST); start < end; start++) {
-      const aisle = AISLE_OF.get(text.slice(start, end))
-      if (aisle && !insideWord(text, start)) return aisle
-    }
-  }
-}
-
-// Whether the text is between two letters of one word there: an eggplant is no
-// egg. (Chinese has no spaces to go by, and needs none.)
-function insideWord(text: string, at: number): boolean {
-  return /^[a-z]{2}$/.test(text.slice(Math.max(0, at - 1), at + 1))
 }

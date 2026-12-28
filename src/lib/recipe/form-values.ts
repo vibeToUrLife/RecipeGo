@@ -13,6 +13,8 @@ export interface RecipeFormValues {
   cook: string
   room: string
   difficulty: string
+  // Empty: to be told from the recipe.
+  category: string
   source: string
   photo: string
   // The photo it was opened with. One that's still that isn't sent, so it can't
@@ -31,7 +33,7 @@ const text = (n: number | null | undefined) => n?.toString() ?? ''
 
 export function blankValues(room: string | null | undefined): RecipeFormValues {
   return {
-    title: '', description: '', servings: '', prep: '', cook: '', room: room ?? '', difficulty: '', source: '', photo: '', photoWas: '',
+    title: '', description: '', servings: '', prep: '', cook: '', room: room ?? '', difficulty: '', category: '', source: '', photo: '', photoWas: '',
     ingredients: [NO_INGREDIENT], steps: [NO_STEP], seen: '',
   }
 }
@@ -45,6 +47,7 @@ export function recipeValues(recipe: RecipeWithChildren): RecipeFormValues {
     cook: text(recipe.cook_minutes),
     room: recipe.room_id ?? '',
     difficulty: recipe.difficulty ?? '',
+    category: recipe.category ?? '',
     source: recipe.source_url ?? '',
     photo: recipe.image_path ?? '',
     photoWas: recipe.image_path ?? '',
@@ -55,9 +58,10 @@ export function recipeValues(recipe: RecipeWithChildren): RecipeFormValues {
 }
 
 // An import takes the place of everything a recipe page can tell; what it can't
-// (the collection, the difficulty, a photo already added) stays as chosen, and
-// so does the title, when a pasted text has none. From a page that couldn't be
-// read there's only the link and its title, and nothing already typed is touched.
+// (where it's kept, the difficulty, the kind of dish, a photo already added)
+// stays as chosen, and so does the title, when a pasted text has none. From a
+// page that couldn't be read there's only the link and its title, and nothing
+// already typed is touched.
 export function importedValues(imported: ImportedRecipe, typed: RecipeFormValues): RecipeFormValues {
   if (imported.needsManualEntry) {
     return { ...typed, title: typed.title || imported.name, source: imported.sourceUrl }
@@ -91,6 +95,7 @@ export function typedValues(form: FormData): RecipeFormValues {
     cook: one('cook_minutes'),
     room: one('room_id'),
     difficulty: one('difficulty'),
+    category: one('category'),
     source: one('source_url'),
     photo: one('image_path'),
     photoWas: one('image_path_was'),

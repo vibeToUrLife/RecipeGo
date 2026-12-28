@@ -24,6 +24,9 @@ const recipe = (names: string[]): RecipeWithChildren => ({
   created_at: '2026-07-18T00:00:00Z',
   updated_at: '2026-07-18T00:00:00Z',
   room_id: null,
+  category: null,
+  kind: 'other',
+  favourite: false,
   ingredients: names.map((name, i) => ({
     id: `i${i}`, recipe_id: 'r1', name, quantity: null, unit: null, category: 'Other' as const, position: i,
   })),

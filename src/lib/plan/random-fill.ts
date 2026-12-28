@@ -1,4 +1,6 @@
-import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
+import { MEAL_SLOTS, fromISODate, type MealSlot } from '@/lib/plan/week'
+import { matches, type RecipeFilter } from '@/lib/recipe/filter'
+import type { LibraryRecipe } from '@/lib/db-types'
 
 // Filling the plan at random: each chosen meal of each chosen day is topped up
 // to so many dishes with recipes picked by chance. Pure — no I/O, unit-tested;
@@ -22,12 +24,37 @@ export interface FillOptions {
   // Dishes lately taken off a meal, which aren't to go straight back on it:
   // someone who takes a dish off and fills again wants another one.
   avoid?: FillPick[]
+  // What was eaten in the weeks before (see weeksSince).
+  lately?: Map<string, number>
 }
 
 // The most of those worth keeping track of.
 export const MAX_AVOID = 200
 
+// How many weeks back it looks at, for what was eaten lately.
+export const WEEKS_BACK = 3
+
 type Planned = { plan_date: string; meal_slot: MealSlot; recipe_id: string }
+
+// How many weeks before the week that starts then each recipe was last on the
+// plan: 1 is the week before. One that's on it counts as eaten, ticked or not.
+export function weeksSince(weekStartISO: string, before: Pick<Planned, 'plan_date' | 'recipe_id'>[]): Map<string, number> {
+  const since = new Map<string, number>()
+  const start = fromISODate(weekStartISO).getTime()
+  for (const { plan_date, recipe_id } of before) {
+    const days = Math.round((start - fromISODate(plan_date).getTime()) / 86_400_000)
+    since.set(recipe_id, Math.min(since.get(recipe_id) ?? Infinity, Math.ceil(days / 7)))
+  }
+  return since
+}
+
+// The recipes to pick from. Unless a kind of dish is asked for, one that's no
+// meal (a dessert, a drink, a sauce) is left out, as long as there are others.
+export function toPickFrom<Recipe extends LibraryRecipe>(recipes: Recipe[], filter: RecipeFilter): Recipe[] {
+  const some = recipes.filter((recipe) => matches(recipe, filter))
+  const meals = some.filter(({ kind }) => kind !== 'dessert' && kind !== 'drink' && kind !== 'sauce')
+  return filter.category || meals.length === 0 ? some : meals
+}
 
 // The meals of `before` that aren't where they were in `after`: taken off, or
 // moved to another day or meal. What the planner keeps as `avoid`.
@@ -49,11 +76,12 @@ export function goneFrom<T extends Planned & { id: string }>(before: T[], after:
 // has (with fewer recipes than perMeal, it gets as many as there are), nor one
 // just taken off it while there's another to give; the recipes least used on
 // the week go first, so nothing repeats until every recipe has had its turn,
-// and of those a dish not on that day yet is taken over one that is.
+// and of those a dish not on that day yet is taken over one that is, then one
+// not eaten lately over one that was, and that over one eaten more lately.
 export function planRandomFill(
   existing: Planned[],
   recipeIds: string[],
-  { perMeal, slots, days, avoid = [] }: FillOptions,
+  { perMeal, slots, days, avoid = [], lately = new Map() }: FillOptions,
   random: () => number = Math.random,
 ): FillPick[] {
   const pool = [...new Set(recipeIds)]
@@ -83,7 +111,9 @@ export function planRandomFill(
         const fewest = Math.min(...free.map((id) => uses.get(id)!))
         const leastUsed = free.filter((id) => uses.get(id) === fewest)
         const newToday = leastUsed.filter((id) => !onDay.get(date)?.has(id))
-        const from = newToday.length ? newToday : leastUsed
+        const either = newToday.length ? newToday : leastUsed
+        const longest = Math.max(...either.map((id) => lately.get(id) ?? Infinity))
+        const from = either.filter((id) => (lately.get(id) ?? Infinity) === longest)
         // A random() of exactly 1 would be one past the end.
         const recipeId = from[Math.min(from.length - 1, Math.floor(random() * from.length))]
         picks.push({ planDate: date, slot, recipeId })

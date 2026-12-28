@@ -27,6 +27,9 @@ const recipe = (roomId: string | null = null): RecipeWithChildren => ({
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   room_id: roomId,
+  category: null,
+  kind: 'other',
+  favourite: false,
   ingredients: [
     { id: 'i1', recipe_id: 'r1', name: 'miso paste', quantity: 2, unit: 'tbsp', category: 'Pantry', position: 0 },
   ],

@@ -3,9 +3,9 @@
 -- (Dashboard -> SQL Editor -> New query.) Equivalent to applying every file
 -- in supabase/migrations/ in order. Safe to run once on a fresh project.
 
--- Nobody signed in may use a table until it says so (grant), as on any new
--- Supabase project. Its rules (policies) then say which rows.
-alter default privileges in schema public revoke all on tables from authenticated;
+-- Nobody may use a table until it says so (grant), as on any new Supabase
+-- project. Its rules (policies) then say which rows.
+alter default privileges in schema public revoke all on tables from authenticated, service_role;
 
 -- ========== 1. PROFILES ==========
 create table public.profiles (
@@ -285,7 +285,10 @@ create table public.recipes (
   source_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  room_id uuid references public.rooms(id) on delete cascade
+  room_id uuid references public.rooms(id) on delete cascade,
+  -- What kind of dish it is, once someone has picked one. Until then it's null,
+  -- and the app tells from the name and ingredients (src/lib/recipe/guess-category.ts).
+  category text check ( category in ('meat', 'seafood', 'egg', 'vegetable', 'soup', 'staple', 'dessert', 'drink', 'sauce', 'other') )
 );
 create index recipes_user_id_idx on public.recipes (user_id);
 create index recipes_room_id_idx on public.recipes (room_id);
@@ -316,6 +319,24 @@ create unique index if not exists recipes_unique_room_title
   on public.recipes (room_id, lower(btrim(title))) where room_id is not null;
 create unique index if not exists recipes_unique_personal_title
   on public.recipes (user_id, lower(btrim(title))) where room_id is null;
+
+-- The recipes you like best. In a room too each marks their own, and sees only
+-- those.
+create table public.recipe_favourites (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  recipe_id uuid not null references public.recipes(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, recipe_id)
+);
+create index recipe_favourites_recipe_id_idx on public.recipe_favourites (recipe_id);
+alter table public.recipe_favourites enable row level security;
+create policy "favourites select" on public.recipe_favourites for select to authenticated
+  using ( user_id = (select auth.uid()) );
+create policy "favourites insert" on public.recipe_favourites for insert to authenticated
+  with check ( user_id = (select auth.uid()) and public.can_access_recipe(recipe_id) );
+create policy "favourites delete" on public.recipe_favourites for delete to authenticated
+  using ( user_id = (select auth.uid()) );
+grant select, insert, delete on public.recipe_favourites to authenticated;
 
 create table public.ingredients (
   id uuid primary key default gen_random_uuid(),
@@ -755,7 +776,7 @@ grant select, insert, update, delete on public.push_notices to service_role;
 --   'changed'  someone else saved it since you opened it: p_seen is the
 --              updated_at you were shown, and what it is now comes back, to send
 --              if it's to be saved over all the same
--- Leaving image_path out of p_recipe keeps the photo the recipe has.
+-- Leaving image_path or category out of p_recipe keeps the one the recipe has.
 create or replace function public.save_recipe(
   p_id uuid,
   p_recipe jsonb,
@@ -770,11 +791,11 @@ declare
 begin
   if v_id is null then
     insert into public.recipes
-      (title, description, servings, prep_minutes, cook_minutes, difficulty, source_url, image_path, room_id)
+      (title, description, servings, prep_minutes, cook_minutes, difficulty, category, source_url, image_path, room_id)
     values (
       p_recipe ->> 'title', p_recipe ->> 'description', (p_recipe ->> 'servings')::int,
       (p_recipe ->> 'prep_minutes')::int, (p_recipe ->> 'cook_minutes')::int, p_recipe ->> 'difficulty',
-      p_recipe ->> 'source_url', p_recipe ->> 'image_path', v_room)
+      p_recipe ->> 'category', p_recipe ->> 'source_url', p_recipe ->> 'image_path', v_room)
     returning id into v_id;
   else
     -- Held until the end, so two saves at once go one after the other.
@@ -792,6 +813,7 @@ begin
       prep_minutes = (p_recipe ->> 'prep_minutes')::int,
       cook_minutes = (p_recipe ->> 'cook_minutes')::int,
       difficulty = p_recipe ->> 'difficulty',
+      category = case when p_recipe ? 'category' then p_recipe ->> 'category' else r.category end,
       source_url = p_recipe ->> 'source_url',
       image_path = case when p_recipe ? 'image_path' then p_recipe ->> 'image_path' else r.image_path end,
       room_id = v_room,
@@ -970,8 +992,9 @@ grant execute on function
   public.my_pending_invites(), public.room_link(uuid), public.room_of_link(uuid), public.join_by_link(uuid),
   public.get_shareable_recipe(uuid),
   public.save_recipe(uuid, jsonb, jsonb, jsonb, timestamptz), public.add_to_shopping_list(uuid, jsonb),
-  public.complete_shopping(uuid[], text[], uuid), public.take_import_turn()
+  public.complete_shopping(uuid[], text[], uuid)
   to authenticated, service_role;
+grant execute on function public.take_import_turn() to authenticated;
 -- These only ever run from their triggers, which don't ask who may call them.
 revoke execute on function
   public.handle_new_user(), public.handle_new_room(), public.keep_invite_target(), public.keep_newest_phones(),
@@ -981,6 +1004,5 @@ revoke execute on function
 -- ========== 13. WHAT'S ADDED LATER ==========
 -- It's shut until it says who it's for, on every database: where that's left to
 -- Supabase, some would hide a grant forgotten that others stop the app for.
-alter default privileges in schema public revoke all on tables from service_role;
 alter default privileges in schema public revoke all on sequences from authenticated, service_role;
 alter default privileges in schema public revoke execute on functions from authenticated, service_role;

@@ -1,0 +1,41 @@
+'use client'
+import { startTransition, useOptimistic } from 'react'
+import { toast } from 'sonner'
+import { setFavouriteAction } from '@/app/recipes/actions'
+import { HeartIcon } from '@/components/icons'
+import { useT } from '@/components/i18n-provider'
+import { attempt } from '@/lib/attempt'
+import type { LibraryRecipe } from '@/lib/db-types'
+import { cn } from '@/lib/utils'
+
+// A recipe's heart: tapped, it's one of your favourites, and tapped again it
+// isn't. `undo`: where only favourites are shown, one that's no longer any goes
+// from the list, so there it can be put back.
+export function FavouriteButton({ recipe, undo = false, className }: {
+  recipe: Pick<LibraryRecipe, 'id' | 'title' | 'favourite'>
+  undo?: boolean
+  className?: string
+}) {
+  const t = useT()
+  const [on, setOn] = useOptimistic(recipe.favourite)
+
+  const mark = (next: boolean) => startTransition(async () => {
+    setOn(next)
+    const done = await attempt(() => setFavouriteAction(recipe.id, next), t('common.errorRetry'))
+    if (done && !next && undo) {
+      toast(t('fav.removed', { name: recipe.title }), { action: { label: t('common.undo'), onClick: () => mark(true) } })
+    }
+  })
+
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={t('fav.mark', { name: recipe.title })}
+      onClick={() => mark(!on)}
+      className={cn('flex size-9 shrink-0 items-center justify-center rounded-full transition active:scale-90', className)}
+    >
+      <HeartIcon fill={on ? 'currentColor' : 'none'} className={cn('size-5', on && 'text-primary')} />
+    </button>
+  )
+}

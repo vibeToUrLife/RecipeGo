@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { goneFrom, planRandomFill, type FillPick } from '@/lib/plan/random-fill'
+import { goneFrom, planRandomFill, toPickFrom, weeksSince, type FillPick } from '@/lib/plan/random-fill'
+import { NO_FILTER } from '@/lib/recipe/filter'
+import { aRecipe } from '@/lib/__tests__/a-recipe'
 import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
 
 const MON = '2026-06-29'
@@ -142,6 +144,73 @@ describe('planRandomFill', () => {
     const picks = planRandomFill([], recipes(4), { perMeal: 1, slots: ['dinner'], days: [MON] }, () => 1)
     expect(picks).toHaveLength(1)
     expect(recipes(4)).toContain(picks[0].recipeId)
+  })
+})
+
+describe('planRandomFill, by what was eaten lately', () => {
+  const dinners = (n: number) => ({ perMeal: 1, slots: ['dinner' as const], days: WEEK.slice(0, n) })
+  const ids = (picks: FillPick[]) => picks.map((p) => p.recipeId)
+
+  it('takes the ones not eaten lately first, then the one longest ago', () => {
+    const lately = new Map([['r1', 1], ['r2', 3], ['r3', 2]])
+    for (let seed = 1; seed < 20; seed++) {
+      const picks = ids(planRandomFill([], recipes(5), { ...dinners(5), lately }, seeded(seed)))
+      expect(new Set(picks.slice(0, 2))).toEqual(new Set(['r4', 'r5']))
+      expect(picks.slice(2)).toEqual(['r2', 'r3', 'r1'])
+    }
+  })
+
+  it('rather has one of last week than the same dish twice this week', () => {
+    const lately = new Map([['r1', 1]])
+    expect(ids(planRandomFill([meal(MON, 'lunch', 'r2')], recipes(2), { perMeal: 1, slots: ['dinner'], days: [MON], lately }, seeded()))).toEqual(['r1'])
+    expect(ids(planRandomFill([meal(TUE, 'lunch', 'r2')], recipes(2), { perMeal: 1, slots: ['dinner'], days: [MON], lately }, seeded()))).toEqual(['r1'])
+  })
+
+  it('and one of last week than the dish just taken off that meal', () => {
+    const avoid = [{ planDate: MON, slot: 'dinner' as const, recipeId: 'r1' }]
+    expect(ids(planRandomFill([], recipes(2), { ...dinners(1), avoid, lately: new Map([['r2', 1]]) }, seeded()))).toEqual(['r2'])
+  })
+})
+
+describe('weeksSince', () => {
+  const on = (plan_date: string, recipe_id: string) => ({ plan_date, recipe_id })
+
+  it('tells how many weeks before the week each recipe was last on the plan', () => {
+    // The week starts on Monday the 29th: from the 22nd to the 28th is one week before.
+    expect(weeksSince(MON, [on('2026-06-28', 'a'), on('2026-06-22', 'b'), on('2026-06-21', 'c'), on('2026-06-08', 'd')]))
+      .toEqual(new Map([['a', 1], ['b', 1], ['c', 2], ['d', 3]]))
+  })
+
+  it('goes by the last time, in whichever order they come', () => {
+    expect(weeksSince(MON, [on('2026-06-10', 'a'), on('2026-06-24', 'a')])).toEqual(new Map([['a', 1]]))
+    expect(weeksSince(MON, [on('2026-06-24', 'a'), on('2026-06-10', 'a')])).toEqual(new Map([['a', 1]]))
+  })
+
+  it('isn’t put out by the clocks going forward or back in between', () => {
+    // Where they change, the last Sundays of March and October are an hour off.
+    expect(weeksSince('2026-03-30', [on('2026-03-23', 'a'), on('2026-03-22', 'b')])).toEqual(new Map([['a', 1], ['b', 2]]))
+    expect(weeksSince('2026-10-26', [on('2026-10-19', 'a'), on('2026-10-18', 'b')])).toEqual(new Map([['a', 1], ['b', 2]]))
+  })
+})
+
+describe('toPickFrom', () => {
+  const chicken = aRecipe({ id: 'chicken', kind: 'meat', favourite: true })
+  const soup = aRecipe({ id: 'soup', kind: 'soup', cook_minutes: 20 })
+  const cake = aRecipe({ id: 'cake', kind: 'dessert', favourite: true })
+  const tea = aRecipe({ id: 'tea', kind: 'drink' })
+  const dip = aRecipe({ id: 'dip', kind: 'sauce' })
+  const all = [chicken, soup, cake, tea, dip]
+
+  it('leaves out desserts, drinks and sauces, which are no meal', () => {
+    expect(toPickFrom(all, NO_FILTER)).toEqual([chicken, soup])
+    expect(toPickFrom(all, { ...NO_FILTER, favourite: true })).toEqual([chicken])
+    expect(toPickFrom(all, { ...NO_FILTER, quick: true })).toEqual([soup])
+  })
+
+  it('unless they’re asked for, or are all there is', () => {
+    expect(toPickFrom(all, { ...NO_FILTER, category: 'dessert' })).toEqual([cake])
+    expect(toPickFrom([cake, tea], NO_FILTER)).toEqual([cake, tea])
+    expect(toPickFrom([cake, soup], { ...NO_FILTER, favourite: true })).toEqual([cake])
   })
 })
 

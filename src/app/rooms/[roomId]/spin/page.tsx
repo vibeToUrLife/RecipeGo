@@ -2,14 +2,14 @@ import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
 import { RoomSubNav } from '@/components/room-subnav'
 import { getRoom } from '@/lib/data/rooms'
-import { listRecipes } from '@/lib/data/recipes'
+import { listLibraryRecipes } from '@/lib/data/recipes'
 import { SpinWheel } from '@/components/spin-wheel'
 import { getT } from '@/lib/i18n-server'
 import { DiceIcon } from '@/components/icons'
 
 export default async function RoomSpinPage({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = await params
-  const [room, recipes, t] = await Promise.all([getRoom(roomId), listRecipes(roomId), getT()])
+  const [room, recipes, t] = await Promise.all([getRoom(roomId), listLibraryRecipes(roomId), getT()])
   if (!room) notFound()
   return (
     <>
@@ -21,7 +21,7 @@ export default async function RoomSpinPage({ params }: { params: Promise<{ roomI
           <p className="mt-2 text-sm">{t('spin.subtitle')}</p>
         </section>
         <RoomSubNav roomId={roomId} />
-        <SpinWheel recipes={recipes} />
+        <SpinWheel recipes={recipes} roomId={roomId} />
       </main>
     </>
   )

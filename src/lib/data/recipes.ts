@@ -2,6 +2,7 @@ import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import type { Recipe, LibraryRecipe, RecipeWithChildren, RecipeFormData } from '@/lib/db-types'
 import type { ImportedRecipe } from '@/lib/recipe/types'
+import { guessCategory } from '@/lib/recipe/guess-category'
 import { isUuid } from '@/lib/is-uuid'
 
 // The database hands over at most 1000 rows a request and leaves the rest out
@@ -19,26 +20,29 @@ async function everyRow<T>(
   }
 }
 
-export async function listRecipes(roomId: string | null = null): Promise<Recipe[]> {
-  const supabase = await createClient()
-  return everyRow<Recipe>((from, to) => {
-    const q = supabase.from('recipes').select('*').order('created_at', { ascending: false }).order('id').range(from, to)
-    return roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
-  })
-}
+// Marks are read back only by whoever made them, so any there is is yours.
+type Mark = { user_id: string }
 
-// listRecipes for the library, each with its ingredients' names for the search,
-// in the same request: PostgREST embeds them through ingredients.recipe_id.
+// Your own recipes, or a room's, the newest first, with what they're searched
+// and filtered by. It's all one request: PostgREST embeds the ingredients and
+// the favourite mark through their recipe_id.
 export async function listLibraryRecipes(roomId: string | null = null): Promise<LibraryRecipe[]> {
   const supabase = await createClient()
-  const rows = await everyRow<Recipe & { ingredients: { name: string }[] | null }>((from, to) => {
-    const q = supabase.from('recipes').select('*, ingredients(name)').order('created_at', { ascending: false }).order('id').range(from, to)
+  type Row = Omit<LibraryRecipe, 'ingredient_names' | 'kind' | 'favourite'> & Pick<Recipe, 'category'>
+    & { ingredients: { name: string }[] | null; recipe_favourites: Mark[] | null }
+  const rows = await everyRow<Row>((from, to) => {
+    const q = supabase
+      .from('recipes')
+      .select('id, title, image_path, servings, prep_minutes, cook_minutes, category, ingredients(name), recipe_favourites(user_id)')
+      .order('created_at', { ascending: false }).order('id')
+      .order('position', { referencedTable: 'ingredients' })
+      .range(from, to)
     return roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
   })
-  return rows.map(({ ingredients, ...recipe }) => ({
-    ...recipe,
-    ingredient_names: (ingredients ?? []).map((i) => i.name),
-  }))
+  return rows.map(({ category, ingredients, recipe_favourites: marks, ...recipe }) => {
+    const names = (ingredients ?? []).map((i) => i.name)
+    return { ...recipe, kind: category ?? guessCategory(recipe.title, names), favourite: !!marks?.length, ingredient_names: names }
+  })
 }
 
 // Recipes (with just their ingredient names) for the "What can I cook?" planner,
@@ -62,15 +66,31 @@ export async function getRecipe(id: string): Promise<RecipeWithChildren | null> 
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('recipes')
-    .select('*, ingredients(*), steps(*)')
+    .select('*, ingredients(*), steps(*), recipe_favourites(user_id)')
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
   if (!data) return null
-  const r = data as RecipeWithChildren
-  r.ingredients = (r.ingredients ?? []).sort((a, b) => a.position - b.position)
-  r.steps = (r.steps ?? []).sort((a, b) => a.step_number - b.step_number)
-  return r
+  const { recipe_favourites: marks, ...recipe } = data as Omit<RecipeWithChildren, 'kind' | 'favourite'> & { recipe_favourites: Mark[] | null }
+  const ingredients = (recipe.ingredients ?? []).sort((a, b) => a.position - b.position)
+  return {
+    ...recipe,
+    ingredients,
+    steps: (recipe.steps ?? []).sort((a, b) => a.step_number - b.step_number),
+    kind: recipe.category ?? guessCategory(recipe.title, ingredients.map((i) => i.name)),
+    favourite: !!marks?.length,
+  }
+}
+
+// Marks a recipe as one of your favourites, or takes the mark off. Either way
+// it's the same however often it's asked.
+export async function setFavourite(recipeId: string, on: boolean): Promise<void> {
+  const supabase = await createClient()
+  const marks = supabase.from('recipe_favourites')
+  const { error } = on
+    ? await marks.upsert({ recipe_id: recipeId }, { onConflict: 'user_id,recipe_id', ignoreDuplicates: true })
+    : await marks.delete().eq('recipe_id', recipeId)
+  if (error) throw error
 }
 
 // A recipe as its Share link gives it out: for anyone signed in who has the

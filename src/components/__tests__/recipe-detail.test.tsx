@@ -10,6 +10,7 @@ vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('@/components/add-to-list-button', () => ({ AddToListButton: () => null }))
 vi.mock('@/components/delete-recipe-button', () => ({ DeleteRecipeButton: () => null }))
 vi.mock('@/components/share-recipe-button', () => ({ ShareRecipeButton: () => null }))
+vi.mock('@/components/favourite-button', () => ({ FavouriteButton: () => null }))
 
 const recipe: RecipeWithChildren = {
   id: 'r1',
@@ -25,6 +26,9 @@ const recipe: RecipeWithChildren = {
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   room_id: null,
+  category: null,
+  kind: 'other',
+  favourite: false,
   ingredients: [
     { id: 'i1', recipe_id: 'r1', name: 'miso paste', quantity: 2, unit: 'tbsp', category: 'Pantry', position: 0 },
   ],
@@ -63,6 +67,13 @@ describe('RecipeDetail text', () => {
   it('names the difficulty in the reader’s language', () => {
     render(<RecipeDetail recipe={recipe} />)
     expect(screen.getByText(/form\.diffEasy/)).toBeVisible()
+  })
+
+  it('says what kind of dish it is, unless that’s none of them', () => {
+    const { rerender } = render(<RecipeDetail recipe={{ ...recipe, kind: 'soup' }} />)
+    expect(screen.getByText('form.diffEasy · kind.soup', { exact: false })).toBeVisible()
+    rerender(<RecipeDetail recipe={{ ...recipe, kind: 'other' }} />)
+    expect(screen.queryByText(/kind\./)).toBeNull()
   })
 
   it('keeps the lines a description and a step were typed in', () => {

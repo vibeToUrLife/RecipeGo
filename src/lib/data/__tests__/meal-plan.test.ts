@@ -13,13 +13,14 @@ const holder = vi.hoisted(() => ({
 }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => holder.db.client }))
 vi.mock('@/lib/data/shopping', async (original) => ({ ...(await original<object>()), addToList: vi.fn() }))
-vi.mock('@/lib/data/recipes', () => ({ listRecipes: vi.fn(), getRecipe: vi.fn() }))
+vi.mock('@/lib/data/recipes', () => ({ listLibraryRecipes: vi.fn(), getRecipe: vi.fn() }))
 import {
   getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, removePlanEntries, setPlanEntryEaten, updatePlanEntry,
 } from '@/lib/data/meal-plan'
 import { addToList } from '@/lib/data/shopping'
-import { listRecipes } from '@/lib/data/recipes'
-import type { Recipe } from '@/lib/db-types'
+import { listLibraryRecipes } from '@/lib/data/recipes'
+import { NO_FILTER } from '@/lib/recipe/filter'
+import { aRecipe } from '@/lib/__tests__/a-recipe'
 import { argsOf, asked, fakeDb, type Query } from './fake-db'
 
 const queries = () => holder.db.queries as Query[]
@@ -95,27 +96,29 @@ describe('copyPreviousWeek', () => {
 })
 
 describe('fillWeekAtRandom', () => {
-  const recipe = (id: string, servings: number) => ({ id, servings }) as Recipe
+  const recipe = (id: string, servings: number) => aRecipe({ id, servings })
   beforeEach(() => {
-    vi.mocked(listRecipes).mockReset()
-    vi.mocked(listRecipes).mockResolvedValue([recipe('r1', 2), recipe('r2', 4)])
+    vi.mocked(listLibraryRecipes).mockReset()
+    vi.mocked(listLibraryRecipes).mockResolvedValue([recipe('r1', 2), recipe('r2', 4)])
+    // Nothing planned in the weeks before, unless a test says so.
+    holder.weeks = { '2026-06-08': [] }
   })
 
   it('adds what a meal is short of, from the plan’s own recipes, each for as many as it serves', async () => {
     // Monday's breakfast has one of the two dishes asked for; r2 is all that's left to give it.
     holder.rows = [row({ plan_date: '2026-06-29', meal_slot: 'breakfast', recipe_id: 'r1' })]
-    const result = await fillWeekAtRandom('2026-06-29', 'room-1', { perMeal: 2, slots: ['breakfast'], days: ['2026-06-29'] })
+    const result = await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, { perMeal: 2, slots: ['breakfast'], days: ['2026-06-29'] })
     expect(result).toEqual({ ids: ['new0'], recipes: 2 })
-    expect(listRecipes).toHaveBeenCalledWith('room-1')
+    expect(listLibraryRecipes).toHaveBeenCalledWith('room-1')
     expect(inserted()).toEqual([
       { recipe_id: 'r2', plan_date: '2026-06-29', meal_slot: 'breakfast', servings: 4, room_id: 'room-1', note: null },
     ])
   })
 
   it('fills your own plan from your own recipes', async () => {
-    const result = await fillWeekAtRandom('2026-06-29', null, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29', '2026-06-30'] })
+    const result = await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29', '2026-06-30'] })
     expect(result.ids).toHaveLength(2)
-    expect(listRecipes).toHaveBeenCalledWith(null)
+    expect(listLibraryRecipes).toHaveBeenCalledWith(null)
     expect(inserted().map((r) => [r.plan_date, r.meal_slot, r.room_id])).toEqual([
       ['2026-06-29', 'dinner', null],
       ['2026-06-30', 'dinner', null],
@@ -126,14 +129,63 @@ describe('fillWeekAtRandom', () => {
 
   it('saves nothing when every meal chosen has enough already', async () => {
     holder.rows = [row({ plan_date: '2026-06-29', meal_slot: 'dinner', recipe_id: 'r1' })]
-    expect(await fillWeekAtRandom('2026-06-29', null, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 2 })
+    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 2 })
     expect(inserted()).toEqual([])
   })
 
   it('says there was nothing to pick from, with no recipes', async () => {
-    vi.mocked(listRecipes).mockResolvedValue([])
-    expect(await fillWeekAtRandom('2026-06-29', null, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0 })
+    vi.mocked(listLibraryRecipes).mockResolvedValue([])
+    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0 })
     expect(inserted()).toEqual([])
+  })
+})
+
+describe('fillWeekAtRandom, by what was eaten lately', () => {
+  const dinner = { perMeal: 1, slots: ['dinner' as const], days: ['2026-06-29'] }
+  const before = (plan_date: string, recipe_id: string) => ({ plan_date, recipe_id })
+  beforeEach(() => {
+    vi.mocked(listLibraryRecipes).mockReset()
+    vi.mocked(listLibraryRecipes).mockResolvedValue(['r1', 'r2', 'r3'].map((id) => aRecipe({ id })))
+  })
+
+  it('looks at the three weeks before, on the same plan', async () => {
+    holder.weeks = { '2026-06-08': [before('2026-06-27', 'r1'), before('2026-06-10', 'r3')] }
+    for (let i = 0; i < 10; i++) await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, dinner)
+    // r2 wasn't on any of them.
+    expect(new Set(inserted().map((r) => r.recipe_id))).toEqual(new Set(['r2']))
+
+    const looked = queries().find((q) => asked(q, 'gte', 'plan_date', '2026-06-08'))!
+    expect(asked(looked, 'lt', 'plan_date', '2026-06-29')).toBe(true)
+    expect(asked(looked, 'eq', 'room_id', 'room-1')).toBe(true)
+  })
+
+  it('looks at your own plan for your own', async () => {
+    holder.weeks = { '2026-06-08': [before('2026-06-27', 'r1'), before('2026-06-10', 'r2')] }
+    await fillWeekAtRandom('2026-06-29', null, NO_FILTER, dinner)
+    expect(inserted().map((r) => r.recipe_id)).toEqual(['r3'])
+    expect(asked(queries().find((q) => asked(q, 'gte', 'plan_date', '2026-06-08'))!, 'is', 'room_id', null)).toBe(true)
+  })
+})
+
+describe('fillWeekAtRandom, from some of the recipes', () => {
+  const dinner = { perMeal: 2, slots: ['dinner' as const], days: ['2026-06-29'] }
+  beforeEach(() => {
+    holder.weeks = { '2026-06-08': [] }
+    vi.mocked(listLibraryRecipes).mockReset()
+    vi.mocked(listLibraryRecipes).mockResolvedValue([
+      aRecipe({ id: 'soup', kind: 'soup' }), aRecipe({ id: 'fish', kind: 'seafood', favourite: true }), aRecipe({ id: 'cake', kind: 'dessert', favourite: true }),
+    ])
+  })
+
+  it('picks from those asked for, and says how many there were', async () => {
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'soup' }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
+    expect(inserted().map((r) => r.recipe_id)).toEqual(['soup'])
+  })
+
+  it('leaves out what’s no meal, unless it’s asked for', async () => {
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, favourite: true }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'dessert' }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
+    expect(inserted().map((r) => r.recipe_id)).toEqual(['fish', 'cake'])
   })
 })
 

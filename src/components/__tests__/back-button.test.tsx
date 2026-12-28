@@ -9,6 +9,23 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ back, push }),
   useSearchParams: () => new URLSearchParams(),
 }))
+// A link that goes nowhere: just whether it was stopped from going.
+const followed = vi.fn()
+vi.mock('next/link', () => ({
+  default: ({ href, onNavigate, children }: { href: string; onNavigate?: (e: { preventDefault: () => void }) => void; children: React.ReactNode }) => (
+    <a
+      href={href}
+      onClick={(e) => {
+        e.preventDefault()
+        let stopped = false
+        onNavigate?.({ preventDefault: () => { stopped = true } })
+        if (!stopped) followed(href)
+      }}
+    >
+      {children}
+    </a>
+  ),
+}))
 import { BackButton } from '@/components/back-button'
 
 const pagesOpened = (n: number) => vi.spyOn(window.history, 'length', 'get').mockReturnValue(n)
@@ -41,6 +58,49 @@ describe('BackButton', () => {
     cleanup()
     tapBack('/plan')
     expect(push).toHaveBeenLastCalledWith('/?home=1')
+  })
+
+  describe('on a recipe’s page', () => {
+    // The pages of this tab, the last of them this one.
+    const pages = (...urls: string[]) => {
+      const entries = urls.map((url) => ({ url: `https://recipego.example${url}` }))
+      ;(window as { navigation?: unknown }).navigation = { canGoBack: true, currentEntry: { index: urls.length - 1 }, entries: () => entries }
+    }
+    const tapArrow = (at: string, roomId: string | null) => {
+      path = at
+      render(<BackButton roomId={roomId} />)
+      fireEvent.click(screen.getByRole('link', { name: '← Back' }))
+    }
+
+    it('goes back to the list it was opened from, as it was left', () => {
+      pages('/rooms/r1', '/recipes/soup')
+      tapArrow('/recipes/soup', 'r1')
+      expect(back).toHaveBeenCalledTimes(1)
+      expect(followed).not.toHaveBeenCalled()
+      cleanup()
+      pages('/', '/recipes/soup')
+      tapArrow('/recipes/soup', null)
+      expect(back).toHaveBeenCalledTimes(2)
+      cleanup()
+      // And from the form to the recipe it's of.
+      pages('/', '/recipes/soup', '/recipes/soup/edit')
+      tapArrow('/recipes/soup/edit', null)
+      expect(back).toHaveBeenCalledTimes(3)
+    })
+
+    it('opens the list where the page before was another', () => {
+      pages('/rooms/r2', '/recipes/soup')
+      tapArrow('/recipes/soup', 'r1')
+      cleanup()
+      pages('/recipes/soup')
+      tapArrow('/recipes/soup', null)
+      cleanup()
+      // No word from the browser.
+      delete (window as { navigation?: unknown }).navigation
+      tapArrow('/recipes/soup', 'r1')
+      expect(back).not.toHaveBeenCalled()
+      expect(followed.mock.calls).toEqual([['/rooms/r1'], ['/?home=1'], ['/rooms/r1']])
+    })
   })
 
   it('goes by the browser’s word for it where it gives one', () => {

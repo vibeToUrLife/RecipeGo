@@ -1,28 +1,31 @@
 'use client'
-import { useId, useState, useTransition, type ReactNode } from 'react'
+import { useId, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Dices } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Chip } from '@/components/chip'
+import { RecipeFilterChips } from '@/components/recipe-filter-chips'
 import { Stepper } from '@/components/stepper'
 import { attempt } from '@/lib/attempt'
 import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
 import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
-import { MAX_PER_MEAL, type FillPick } from '@/lib/plan/random-fill'
+import { MAX_PER_MEAL, toPickFrom, WEEKS_BACK, type FillPick } from '@/lib/plan/random-fill'
+import { asFilter, matches, NO_FILTER, type RecipeFilter } from '@/lib/recipe/filter'
+import type { LibraryRecipe } from '@/lib/db-types'
 import { useLocale, useT } from '@/components/i18n-provider'
-import { cn } from '@/lib/utils'
 
-// How many dishes a meal, which meals and which days, as last chosen on this
-// device, each kept as it's chosen, so the dialog opens as it was left: someone
-// who plans two dishes for the weekdays' lunches and dinners does so every
-// week. The days are kept as days of the week (0 = Sunday), for whichever week
-// is in view, and only once they've been changed: until then they start from
-// the week itself (see openDialog).
+// How many dishes a meal, which meals and which days, and from which recipes,
+// as last chosen on this device, each kept as it's chosen, so the dialog opens
+// as it was left: someone who plans two dishes for the weekdays' lunches and
+// dinners does so every week. The days are kept as days of the week (0 =
+// Sunday), for whichever week is in view, and only once they've been changed:
+// until then they start from the week itself (see openDialog).
 const KEY = 'recipego:random-fill'
-type Remembered = { perMeal: number; slots: MealSlot[]; weekdays?: number[] }
+type Remembered = { perMeal: number; slots: MealSlot[]; weekdays?: number[]; filter: RecipeFilter }
 
 function remembered(): Remembered {
-  const fresh: Remembered = { perMeal: 1, slots: [...MEAL_SLOTS] }
+  const fresh: Remembered = { perMeal: 1, slots: [...MEAL_SLOTS], filter: NO_FILTER }
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Remembered> | null
     if (!saved) return fresh
@@ -33,6 +36,7 @@ function remembered(): Remembered {
       // No meal, or no day, is nothing to open on: as if never chosen.
       slots: slots.length ? slots : fresh.slots,
       ...(weekdays.length ? { weekdays } : {}),
+      filter: asFilter(saved.filter),
     }
   } catch {
     return fresh
@@ -47,36 +51,18 @@ function remember(choice: Remembered) {
   }
 }
 
-// One choice of several that can each be on or off. Small: "All", beside the
-// name of the choices it turns on or off together.
-function Chip({ on, onClick, small = false, children }: { on: boolean; onClick: () => void; small?: boolean; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn(
-        'rounded-full border transition-colors',
-        small ? 'h-7 px-2.5 text-xs' : 'h-9 px-3 text-sm',
-        on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-muted',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
 // "Random fill" on the plan: its button, and the dialog that asks how many
-// dishes a meal, which meals and which days of the week in view, then tops each
-// of those meals up to that many with recipes picked at random. A meal that has
+// dishes a meal, which meals and which days of the week in view, and from which
+// recipes, then tops each of those meals up to that many, picked at random
+// among those (what was eaten in the weeks before goes last). A meal that has
 // that many already is left alone, so taking a dish off and filling again puts
 // one back, and no more: another one, not the dish just taken off (`avoid`,
 // which the planner keeps; lib/plan/random-fill.ts). What came can be undone
 // from the toast.
-export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = [] }: {
+export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: {
   weekStartISO: string
-  // How many recipes there are to pick from: the plan's own.
-  recipeCount: number
+  // The plan's own.
+  recipes: LibraryRecipe[]
   roomId: string | null
   // Dishes lately taken off a meal of this week.
   avoid?: FillPick[]
@@ -87,8 +73,9 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
   const [perMeal, setPerMeal] = useState(1)
   const [slots, setSlots] = useState<MealSlot[]>([...MEAL_SLOTS])
   const [days, setDays] = useState<string[]>([])
+  const [filter, setFilter] = useState(NO_FILTER)
   // What's remembered, as it was read on opening and as it's chosen since.
-  const [kept, setKept] = useState<Remembered>({ perMeal: 1, slots: [...MEAL_SLOTS] })
+  const [kept, setKept] = useState<Remembered>({ perMeal: 1, slots: [...MEAL_SLOTS], filter: NO_FILTER })
   // Whether days already past were left unticked when the dialog opened.
   const [somePast, setSomePast] = useState(false)
   const [pending, start] = useTransition()
@@ -97,8 +84,12 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
 
   const week = weekDays(fromISODate(weekStartISO))
   const weekISO = week.map(toISODate)
+  const pickFrom = toPickFrom(recipes, filter)
   // A meal never gets the same recipe twice, so no more than there are.
-  const most = Math.max(1, Math.min(MAX_PER_MEAL, recipeCount))
+  const most = Math.max(1, Math.min(MAX_PER_MEAL, pickFrom.length))
+  const dishes = Math.min(most, perMeal)
+  // Desserts and the like are left out (see toPickFrom), and there are some.
+  const skipped = !filter.category && recipes.some((recipe) => matches(recipe, filter) && !pickFrom.includes(recipe))
   const dayName = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short' })
   const slotLabel: Record<MealSlot, string> = {
     breakfast: t('plan.breakfast'), lunch: t('plan.lunch'), dinner: t('plan.dinner'),
@@ -107,8 +98,9 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
   function openDialog() {
     const last = remembered()
     setKept(last)
-    setPerMeal(Math.max(1, Math.min(most, last.perMeal)))
+    setPerMeal(Math.max(1, last.perMeal))
     setSlots(last.slots)
+    setFilter(last.filter)
     // The days of the week last chosen, whichever week this is, past days and
     // all. Never chosen: today and after, on the week that has today in it
     // (nobody plans yesterday's dinner, though a past day can still be ticked),
@@ -139,6 +131,10 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
     setDays(next)
     keep({ weekdays: week.filter((_, i) => next.includes(weekISO[i])).map((date) => date.getDay()) })
   }
+  const chooseFrom = (next: RecipeFilter) => {
+    setFilter(next)
+    keep({ filter: next })
+  }
   const toggleSlot = (slot: MealSlot) =>
     chooseSlots(MEAL_SLOTS.filter((s) => (s === slot ? !slots.includes(s) : slots.includes(s))))
   const toggleDay = (day: string) =>
@@ -149,12 +145,12 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
   function fill() {
     start(async () => {
       const res = await attempt(
-        () => randomFillAction(weekStartISO, roomId, { perMeal, slots, days, avoid }), t('plan.randomFailed'),
+        () => randomFillAction(weekStartISO, roomId, { perMeal: dishes, slots, days, avoid, filter }), t('plan.randomFailed'),
       )
       if (!res) return
       const ids = res.ids ?? []
       if (ids.length === 0) {
-        toast.info(t(res.recipes === 0 ? 'plan.randomNoRecipes' : 'plan.randomNothing'))
+        toast.info(t(res.recipes === 0 ? 'filter.none' : 'plan.randomNothing'))
         return
       }
       setOpen(false)
@@ -178,20 +174,20 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
         <DialogContent sheet>
           <DialogHeader>
             <DialogTitle>{t('plan.randomTitle')}</DialogTitle>
-            <DialogDescription>{t(recipeCount === 0 ? 'plan.randomNoRecipes' : 'plan.randomHint')}</DialogDescription>
+            <DialogDescription>{recipes.length === 0 ? t('plan.randomNoRecipes') : t('plan.randomHint', { n: WEEKS_BACK })}</DialogDescription>
           </DialogHeader>
-          {recipeCount > 0 && (
+          {recipes.length > 0 && (
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-3">
                   <span id={`${id}-per-meal`} className="text-muted-foreground">{t('plan.randomPerMeal')}</span>
                   <div role="group" aria-labelledby={`${id}-per-meal`} className="flex items-center gap-3">
-                    <Stepper value={perMeal} onChange={choosePerMeal} max={most} fewer={t('plan.randomFewer')} more={t('plan.randomMore')} />
+                    <Stepper value={dishes} onChange={choosePerMeal} max={most} fewer={t('plan.randomFewer')} more={t('plan.randomMore')} />
                   </div>
                 </div>
                 {/* Why it stops short of MAX_PER_MEAL, when it does. */}
-                {perMeal >= most && most < MAX_PER_MEAL && (
-                  <p className="text-xs text-muted-foreground">{t('plan.randomFew', { n: recipeCount })}</p>
+                {pickFrom.length > 0 && dishes >= most && most < MAX_PER_MEAL && (
+                  <p className="text-xs text-muted-foreground">{t('plan.randomFew', { n: pickFrom.length })}</p>
                 )}
               </div>
 
@@ -222,8 +218,19 @@ export function RandomFillDialog({ weekStartISO, recipeCount, roomId, avoid = []
                 {somePast && <p className="text-xs text-muted-foreground">{t('plan.randomPast')}</p>}
               </div>
 
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span id={`${id}-from`} className="text-muted-foreground">{t('plan.randomFrom')}</span>
+                  <Chip small on={!filter.favourite && !filter.quick && !filter.category} onClick={() => chooseFrom(NO_FILTER)}>{t('plan.randomAll')}</Chip>
+                </div>
+                <RecipeFilterChips recipes={recipes} filter={filter} onChange={chooseFrom} labelledBy={`${id}-from`} />
+                {pickFrom.length === 0
+                  ? <p className="text-xs text-destructive">{t('filter.none')}</p>
+                  : skipped && <p className="text-xs text-muted-foreground">{t('plan.randomSkips')}</p>}
+              </div>
+
               <div className="flex justify-end">
-                <Button disabled={pending || slots.length === 0 || days.length === 0} onClick={fill}>
+                <Button disabled={pending || slots.length === 0 || days.length === 0 || pickFrom.length === 0} onClick={fill}>
                   <Dices className="size-4" /> {t('plan.randomGo')}
                 </Button>
               </div>

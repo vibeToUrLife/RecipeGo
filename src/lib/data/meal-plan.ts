@@ -1,9 +1,10 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import { addToList, additionsFor, type MealToShopFor } from '@/lib/data/shopping'
-import { listRecipes } from '@/lib/data/recipes'
+import { listLibraryRecipes } from '@/lib/data/recipes'
 import { weekDays, fromISODate, toISODate, addWeeks, type MealSlot } from '@/lib/plan/week'
-import { planRandomFill, type FillOptions } from '@/lib/plan/random-fill'
+import { planRandomFill, toPickFrom, weeksSince, WEEKS_BACK, type FillOptions } from '@/lib/plan/random-fill'
+import type { RecipeFilter } from '@/lib/recipe/filter'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 export async function getWeekPlan(
@@ -162,20 +163,38 @@ export async function copyPreviousWeek(
   return { found: before.length, ids: (data ?? []).map((r: { id: string }) => r.id) }
 }
 
+// What was on the plan in the weeks before this one: which recipe, which day.
+async function plannedBefore(weekStartISO: string, roomId: string | null): Promise<{ plan_date: string; recipe_id: string }[]> {
+  const supabase = await createClient()
+  const q = supabase
+    .from('meal_plan_entries')
+    .select('plan_date, recipe_id')
+    .gte('plan_date', toISODate(addWeeks(fromISODate(weekStartISO), -WEEKS_BACK)))
+    .lt('plan_date', weekStartISO)
+    .order('plan_date', { ascending: false })
+  const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null))
+  if (error) throw error
+  return data ?? []
+}
+
 // Tops each chosen meal of the week up to so many dishes with recipes picked
-// at random (see planRandomFill): from the plan's own recipes, the ones its
-// "add" offers, each for as many people as the recipe serves. It reads the week
-// as it is now, so a meal someone else just filled isn't filled twice over.
-// `ids` are the new meals, for an Undo; `recipes` is how many there were to
-// pick from.
+// at random (see planRandomFill): from the plan's own recipes, or those of them
+// the filter lets through (see toPickFrom), each for as many people as the
+// recipe serves. It reads the week as it is now, so a meal someone else just
+// filled isn't filled twice over. `ids` are the new meals, for an Undo;
+// `recipes` is how many there were to pick from.
 export async function fillWeekAtRandom(
   weekStartISO: string,
   roomId: string | null,
-  options: FillOptions,
+  filter: RecipeFilter,
+  options: Omit<FillOptions, 'lately'>,
 ): Promise<{ ids: string[]; recipes: number }> {
-  const [current, recipes] = await Promise.all([getWeekPlan(weekStartISO, roomId), listRecipes(roomId)])
+  const [current, before, all] = await Promise.all([
+    getWeekPlan(weekStartISO, roomId), plannedBefore(weekStartISO, roomId), listLibraryRecipes(roomId),
+  ])
+  const recipes = toPickFrom(all, filter)
   const serves = new Map(recipes.map((r) => [r.id, r.servings]))
-  const rows = planRandomFill(current, [...serves.keys()], options).map((pick) => ({
+  const rows = planRandomFill(current, [...serves.keys()], { ...options, lately: weeksSince(weekStartISO, before) }).map((pick) => ({
     recipe_id: pick.recipeId,
     plan_date: pick.planDate,
     meal_slot: pick.slot,

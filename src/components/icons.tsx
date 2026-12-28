@@ -72,6 +72,15 @@ export function CartIcon(props: IconProps) {
   )
 }
 
+// One of your favourites, once it's filled.
+export function HeartIcon(props: IconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M12 20c-3.4-2.1-8.8-6.3-8.8-11A4.7 4.7 0 0 1 12 6.7 4.7 4.7 0 0 1 20.8 9c0 4.7-5.4 8.9-8.8 11Z" />
+    </LineIcon>
+  )
+}
+
 export function LinkIcon(props: IconProps) {
   return (
     <LineIcon {...props}>

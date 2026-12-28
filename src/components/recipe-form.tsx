@@ -20,6 +20,7 @@ import { ImageUpload } from '@/components/image-upload'
 import { ImportBar } from '@/components/import-bar'
 import { UNIT_GROUPS } from '@/lib/unit-options'
 import { MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
+import { CATEGORIES, type Category } from '@/lib/recipe/category'
 import { isComposing } from '@/lib/ime'
 import { useT } from '@/components/i18n-provider'
 
@@ -156,7 +157,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
           onUploaded={recipe ? async (path) => (await saveRecipeImageAction(recipe.id, path)).ok : undefined}
           onBusy={onBusy}
         />
-        <RecipeFields key={filled.times} values={filled.values} rooms={rooms} onBusy={onBusy} />
+        <RecipeFields key={filled.times} values={filled.values} rooms={rooms} told={recipe?.category ? null : recipe?.kind} onBusy={onBusy} />
 
         {error && (
           <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
@@ -181,10 +182,12 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
 type Row = { id: string; name: string; qty: string; unit: string }
 type StepRow = { id: string; text: string; image: string }
 
-// Everything but the recipe's own photo.
-function RecipeFields({ values, rooms, onBusy }: {
+// Everything but the recipe's own photo. told: the kind it's told to be, if
+// nobody has picked one.
+function RecipeFields({ values, rooms, told, onBusy }: {
   values: RecipeFormValues
   rooms: Room[]
+  told?: Category | null
   onBusy: (busy: boolean) => void
 }) {
   const t = useT()
@@ -274,15 +277,25 @@ function RecipeFields({ values, rooms, onBusy }: {
         </select>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="difficulty">{t('form.difficulty')}</Label>
-        <select id="difficulty" name="difficulty" defaultValue={values.difficulty}
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-          <option value="">{t('form.diffNone')}</option>
-          <option value="easy">{t('form.diffEasy')}</option>
-          <option value="medium">{t('form.diffMedium')}</option>
-          <option value="hard">{t('form.diffHard')}</option>
-        </select>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <Label htmlFor="category">{t('form.category')}</Label>
+          <select id="category" name="category" defaultValue={values.category}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+            <option value="">{told ? t('form.categoryTold', { kind: t('kind.' + told) }) : t('form.categoryAuto')}</option>
+            {CATEGORIES.map((kind) => <option key={kind} value={kind}>{t('kind.' + kind)}</option>)}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="difficulty">{t('form.difficulty')}</Label>
+          <select id="difficulty" name="difficulty" defaultValue={values.difficulty}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+            <option value="">{t('form.diffNone')}</option>
+            <option value="easy">{t('form.diffEasy')}</option>
+            <option value="medium">{t('form.diffMedium')}</option>
+            <option value="hard">{t('form.diffHard')}</option>
+          </select>
+        </div>
       </div>
 
       <fieldset className="min-w-0 space-y-2">

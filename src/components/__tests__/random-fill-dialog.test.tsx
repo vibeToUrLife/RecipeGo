@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
+import { aRecipe } from '@/lib/__tests__/a-recipe'
 import { toast } from 'sonner'
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
@@ -13,9 +14,11 @@ vi.mock('@/app/plan/actions', () => ({ randomFillAction: vi.fn(), removePlanEntr
 const WEEK = '2026-06-29'
 const DAYS = ['2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04', '2026-07-05']
 const MEALS = ['breakfast', 'lunch', 'dinner']
+const ANY = { favourite: false, quick: false, category: null }
+const recipes = (n: number) => Array.from({ length: n }, (_, i) => aRecipe({ id: `r${i}` }))
 
 function open(props: Partial<Parameters<typeof RandomFillDialog>[0]> = {}) {
-  const view = render(<RandomFillDialog weekStartISO={WEEK} recipeCount={20} roomId="room-1" {...props} />)
+  const view = render(<RandomFillDialog weekStartISO={WEEK} recipes={recipes(20)} roomId="room-1" {...props} />)
   fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
   return view
 }
@@ -54,7 +57,7 @@ describe('RandomFillDialog', () => {
     expect(screen.queryByText('plan.randomPast')).toBeNull()
 
     await fill()
-    expect(asked()).toEqual([WEEK, 'room-1', { perMeal: 1, slots: MEALS, days: DAYS, avoid: [] }])
+    expect(asked()).toEqual([WEEK, 'room-1', { perMeal: 1, slots: MEALS, days: DAYS, avoid: [], filter: ANY }])
   })
 
   it('fills what was chosen: how many dishes, which meals, which days', async () => {
@@ -68,7 +71,7 @@ describe('RandomFillDialog', () => {
 
     await fill()
     // In the week's order, whatever order they were ticked in.
-    expect(asked()).toEqual([WEEK, null, { perMeal: 2, slots: ['lunch', 'dinner'], days: ['2026-06-30', '2026-07-04'], avoid: [] }])
+    expect(asked()).toEqual([WEEK, null, { perMeal: 2, slots: ['lunch', 'dinner'], days: ['2026-06-30', '2026-07-04'], avoid: [], filter: ANY }])
   })
 
   it('passes on the dishes lately taken off a meal, for another to be picked there', async () => {
@@ -221,7 +224,7 @@ describe('RandomFillDialog', () => {
     fireEvent.click(more()) // the days left as they came
     await fill()
     first.unmount()
-    expect(JSON.parse(localStorage.getItem('recipego:random-fill')!)).toEqual({ perMeal: 2, slots: MEALS })
+    expect(JSON.parse(localStorage.getItem('recipego:random-fill')!)).toEqual({ perMeal: 2, slots: MEALS, filter: ANY })
 
     // The week after: not Wednesday to Sunday, but all of it.
     open({ weekStartISO: '2026-07-06' })
@@ -241,7 +244,7 @@ describe('RandomFillDialog', () => {
 
   it('keeps how many dishes were wanted when a plan with few recipes can’t offer as many', () => {
     localStorage.setItem('recipego:random-fill', '{"perMeal":5,"slots":["lunch","dinner"]}')
-    const few = open({ recipeCount: 2 })
+    const few = open({ recipes: recipes(2) })
     expect(perMeal()).toBe('2')
     fireEvent.click(chip('plan.randomMeals', 'plan.lunch')) // off: another choice, not the number
     few.unmount()
@@ -281,7 +284,7 @@ describe('RandomFillDialog', () => {
 
   it('never offers more dishes a meal than there are recipes, and says why', () => {
     localStorage.setItem('recipego:random-fill', '{"perMeal":5,"slots":["dinner"]}')
-    open({ recipeCount: 2 })
+    open({ recipes: recipes(2) })
     expect(perMeal()).toBe('2')
     expect(more()).toBeDisabled()
     expect(screen.getByText('plan.randomFew')).toBeInTheDocument()
@@ -289,8 +292,62 @@ describe('RandomFillDialog', () => {
     expect(screen.queryByText('plan.randomFew')).toBeNull()
   })
 
+  describe('from some of the recipes', () => {
+    const mixed = [
+      aRecipe({ id: 'roast', kind: 'meat', favourite: true }), aRecipe({ id: 'miso', kind: 'soup' }), aRecipe({ id: 'laksa', kind: 'soup' }),
+      aRecipe({ id: 'cake', kind: 'dessert', favourite: true }),
+    ]
+    const from = () => on('plan.randomFrom').map((name) => name!.trim())
+    const all = () => screen.getAllByRole('button', { name: 'plan.randomAll' }).at(-1)!
+
+    it('picks from all of them until something is chosen, puddings aside, and says so', async () => {
+      open({ recipes: mixed })
+      expect(from()).toEqual([])
+      expect(all()).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('plan.randomSkips')).toBeInTheDocument()
+      for (let i = 0; i < 5; i++) fireEvent.click(more())
+      expect(perMeal()).toBe('3') // the cake isn't counted
+      await fill()
+      expect(asked()[2].filter).toEqual(ANY)
+    })
+
+    it('picks from what’s chosen, and opens with it the next time', async () => {
+      const first = open({ recipes: mixed })
+      fireEvent.click(chip('plan.randomFrom', 'filter.favourites'))
+      expect(all()).toHaveAttribute('aria-pressed', 'false')
+      await fill()
+      expect(asked()[2].filter).toEqual({ ...ANY, favourite: true })
+      first.unmount()
+
+      open({ recipes: mixed })
+      expect(from()).toEqual(['filter.favourites'])
+      fireEvent.click(all())
+      expect(from()).toEqual([])
+      expect(JSON.parse(localStorage.getItem('recipego:random-fill')!).filter).toEqual(ANY)
+    })
+
+    it('has puddings to give when they’re asked for', () => {
+      open({ recipes: mixed })
+      fireEvent.click(chip('plan.randomFrom', 'kind.dessert'))
+      expect(screen.queryByText('plan.randomSkips')).toBeNull()
+      expect(screen.getByText('plan.randomFew')).toBeInTheDocument()
+      expect(fillButton()).toBeEnabled()
+    })
+
+    it('has nothing to give where none is like that, and says so', () => {
+      localStorage.setItem('recipego:random-fill', '{"perMeal":2,"slots":["dinner"],"filter":{"category":"drink"}}')
+      open({ recipes: mixed })
+      expect(from()).toEqual(['kind.drink'])
+      expect(screen.getByText('filter.none')).toBeInTheDocument()
+      expect(fillButton()).toBeDisabled()
+      fireEvent.click(all())
+      expect(perMeal()).toBe('2')
+      expect(fillButton()).toBeEnabled()
+    })
+  })
+
   it('with no recipes yet, says so and has nothing to fill', () => {
-    open({ recipeCount: 0 })
+    open({ recipes: [] })
     expect(screen.getByText('plan.randomNoRecipes')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'plan.randomGo' })).toBeNull()
   })

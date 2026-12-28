@@ -28,6 +28,8 @@ import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 const WEEK = '2026-06-29'
 const days = ['2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04', '2026-07-05']
 const all = { perMeal: 2, slots: ['breakfast', 'lunch', 'dinner'], days }
+const ANY = { favourite: false, quick: false, category: null }
+const options = (nth: number) => vi.mocked(fillWeekAtRandom).mock.calls[nth][3]
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -37,7 +39,7 @@ beforeEach(() => {
 describe('randomFillAction', () => {
   it('fills the week as chosen, and hands back what was added for the Undo', async () => {
     expect(await randomFillAction(WEEK, 'room-1', all)).toEqual({ ids: ['n1', 'n2'], recipes: 5 })
-    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, 'room-1', { ...all, avoid: [] })
+    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, 'room-1', ANY, { ...all, avoid: [] })
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
   })
 
@@ -47,7 +49,7 @@ describe('randomFillAction', () => {
       slots: ['dinner', 'brunch', 'lunch', 'dinner'],
       days: ['2026-07-04', '2026-06-28', '2026-06-30', '2026-07-06', '2026-06-30', 'nonsense'],
     })
-    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, null, {
+    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, null, ANY, {
       perMeal: 1,
       slots: ['lunch', 'dinner'],
       days: ['2026-06-30', '2026-07-04'],
@@ -69,18 +71,26 @@ describe('randomFillAction', () => {
         { ...off, extra: 'ignored' } as typeof off,
       ],
     })
-    expect(vi.mocked(fillWeekAtRandom).mock.calls[0][2].avoid).toEqual([off, off])
+    expect(options(0).avoid).toEqual([off, off])
   })
 
   it('keeps only the latest of a very long list of those, and shrugs off one that isn’t a list', async () => {
     const many = Array.from({ length: MAX_AVOID + 50 }, (_, i) => ({ planDate: '2026-06-29', slot: 'dinner', recipeId: `r${i}` }))
     await randomFillAction(WEEK, null, { ...all, avoid: many })
-    const kept = vi.mocked(fillWeekAtRandom).mock.calls[0][2].avoid!
+    const kept = options(0).avoid!
     expect(kept).toHaveLength(MAX_AVOID)
     expect(kept.at(-1)!.recipeId).toBe(`r${MAX_AVOID + 49}`)
 
     await randomFillAction(WEEK, null, { ...all, avoid: 'r1' as unknown as typeof many })
-    expect(vi.mocked(fillWeekAtRandom).mock.calls[1][2].avoid).toEqual([])
+    expect(options(1).avoid).toEqual([])
+  })
+
+  it('picks from the recipes asked for, and from all of them where that makes no sense', async () => {
+    const filter = { favourite: true, quick: false, category: 'soup' as const }
+    await randomFillAction(WEEK, null, { ...all, filter })
+    await randomFillAction(WEEK, null, { ...all, filter: { favourite: 'yes', category: 'pudding' } as unknown as typeof filter })
+    await randomFillAction(WEEK, null, { ...all, filter: 'soup' as unknown as typeof filter })
+    expect(vi.mocked(fillWeekAtRandom).mock.calls.map((call) => call[2])).toEqual([filter, ANY, ANY])
   })
 
   it.each([

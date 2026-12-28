@@ -19,6 +19,7 @@ import { getRecipe } from '@/lib/data/recipes'
 import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
+import { asFilter, type RecipeFilter } from '@/lib/recipe/filter'
 import { MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
@@ -127,10 +128,10 @@ export async function removePlanEntriesAction(ids: string[]): Promise<Answer> {
 }
 
 // Fill the week at random: each of the chosen meals, on each of the chosen days
-// of this week, topped up to perMeal dishes (see fillWeekAtRandom). `avoid` is
-// what the page saw taken off which meal, so the same dish doesn't go straight
-// back. `ids` are what was added, for the Undo, which is
-// removePlanEntriesAction.
+// of this week, topped up to perMeal dishes from the recipes the filter lets
+// through (see fillWeekAtRandom). `avoid` is what the page saw taken off which
+// meal, so the same dish doesn't go straight back. `ids` are what was added, for
+// the Undo, which is removePlanEntriesAction.
 export async function randomFillAction(
   weekStartISO: string,
   roomId: string | null,
@@ -139,6 +140,7 @@ export async function randomFillAction(
     slots: string[]
     days: string[]
     avoid?: { planDate: string; slot: string; recipeId: string }[]
+    filter?: RecipeFilter
   },
 ): Promise<Answer<{ ids: string[]; recipes: number }>> {
   const { perMeal } = options
@@ -153,7 +155,7 @@ export async function randomFillAction(
     .filter((a) => ISO_DATE.test(a?.planDate ?? '') && isSlot(a.slot) && typeof a.recipeId === 'string' && a.recipeId.length <= 64)
     .slice(-MAX_AVOID)
     .map((a) => ({ planDate: a.planDate, slot: a.slot as MealSlot, recipeId: a.recipeId }))
-  const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, { perMeal, slots, days, avoid })
+  const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, asFilter(options.filter), { perMeal, slots, days, avoid })
   revalidatePath('/', 'layout')
   if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planFilled', n: result.ids.length, week: weekStartISO } })
   return result

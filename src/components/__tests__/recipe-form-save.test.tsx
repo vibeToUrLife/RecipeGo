@@ -32,6 +32,7 @@ vi.mock('@/components/import-bar', () => ({
 const recipe: RecipeWithChildren = {
   id: 'r1', user_id: 'u1', room_id: null, title: 'Roast Chicken', description: 'Sunday', image_path: 'u1/old.jpg',
   servings: 4, prep_minutes: 10, cook_minutes: 60, difficulty: 'easy', source_url: null,
+  category: null, kind: 'meat', favourite: false,
   created_at: '2026-07-18T00:00:00Z', updated_at: '2026-07-18T00:00:00.123456+00:00',
   ingredients: [{ id: 'i1', recipe_id: 'r1', name: 'chicken', quantity: 1, unit: null, category: 'Meat & Seafood', position: 0 }],
   steps: [{ id: 's1', recipe_id: 'r1', step_number: 1, text: 'Roast it', image_path: null }],
@@ -74,6 +75,42 @@ describe('a new recipe', () => {
     await screen.findByRole('alert')
     expect(sent().get('servings')).toBe('4')
     expect(box('form.servings')).toHaveValue(4)
+  })
+})
+
+describe('the kind of dish', () => {
+  const chosen = () => box('form.category') as unknown as HTMLSelectElement
+  const label = () => chosen().selectedOptions[0].textContent
+
+  it('is told from the recipe unless one is picked, and says what it’s told to be', () => {
+    const { unmount } = render(<RecipeForm recipe={recipe} rooms={[]} />)
+    expect([chosen().value, label()]).toEqual(['', 'form.categoryTold'])
+    unmount()
+    // Nothing to tell it from yet.
+    render(<RecipeForm rooms={[]} />)
+    expect([chosen().value, label()]).toEqual(['', 'form.categoryAuto'])
+  })
+
+  it('stays as it was picked through a save that’s refused', async () => {
+    vi.mocked(saveRecipe).mockResolvedValue({ error: 'That name is taken' })
+    render(<RecipeForm recipe={{ ...recipe, category: 'soup', kind: 'soup' }} rooms={[]} />)
+    expect([chosen().value, label()]).toEqual(['soup', 'kind.soup'])
+    // What it would be told to be isn't known here.
+    expect(chosen().options[0]).toHaveTextContent('form.categoryAuto')
+    await userEvent.selectOptions(chosen(), 'staple')
+    await userEvent.click(saveButton())
+    await screen.findByRole('alert')
+    expect(sent().get('category')).toBe('staple')
+    expect(chosen().value).toBe('staple')
+  })
+
+  it('is kept when a recipe is read into the form', async () => {
+    holder.imported = imported
+    render(<RecipeForm rooms={[]} />)
+    await userEvent.selectOptions(chosen(), 'dessert')
+    await userEvent.click(screen.getByRole('button', { name: 'import' }))
+    await waitFor(() => expect(box('form.title')).toHaveValue('Pancakes'))
+    expect(chosen().value).toBe('dessert')
   })
 })
 

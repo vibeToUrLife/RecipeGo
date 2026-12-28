@@ -5,6 +5,7 @@ import type { RecipeWithChildren } from '@/lib/db-types'
 import type { IngredientInput } from '@/lib/types'
 import { AddToListButton } from '@/components/add-to-list-button'
 import { DeleteRecipeButton } from '@/components/delete-recipe-button'
+import { FavouriteButton } from '@/components/favourite-button'
 import { ShareRecipeButton } from '@/components/share-recipe-button'
 import { PrintButton } from '@/components/print-button'
 import { scaleIngredients } from '@/lib/scaling'
@@ -27,6 +28,10 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
   }))
   const scaled = scaleIngredients(baseIngredients, recipe.servings, servings)
   const total = (recipe.prep_minutes ?? 0) + (recipe.cook_minutes ?? 0)
+  const facts = [
+    ...(recipe.difficulty ? [t(DIFFICULTY[recipe.difficulty])] : []),
+    ...(recipe.kind === 'other' ? [] : [t('kind.' + recipe.kind)]),
+  ]
 
   return (
     <article>
@@ -42,9 +47,11 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
           : 'mb-4 h-48 rounded-2xl print:hidden'}
       />
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-        <h1 className="min-w-0 font-serif text-3xl text-primary">{recipe.title}</h1>
-        <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
+      {/* On a phone the heart stays beside the title, and the buttons go below. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3">
+        <h1 className="font-serif text-3xl text-primary">{recipe.title}</h1>
+        <FavouriteButton recipe={recipe} className="border border-input hover:bg-muted print:hidden" />
+        <div className="flex flex-wrap gap-2 max-sm:col-span-2 sm:min-h-9 sm:items-center print:hidden">
           <PrintButton label={t('print.recipe')} hint={t('print.hint')} />
           <ShareRecipeButton recipeId={recipe.id} />
           <Button asChild variant="outline" size="sm"><Link href={`/recipes/${recipe.id}/edit`}>{t('common.edit')}</Link></Button>
@@ -53,7 +60,8 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
       </div>
       {recipe.description && <p className="mt-1 whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
-        {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}</>} {recipe.difficulty ? `· ${t(DIFFICULTY[recipe.difficulty])}` : ''}
+        {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}{facts.length > 0 && ' · '}</>}
+        {facts.join(' · ')}
       </p>
 
       <div className="my-4">

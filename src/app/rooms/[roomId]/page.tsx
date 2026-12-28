@@ -26,7 +26,7 @@ export default async function RoomPage({
 
         <RoomSubNav roomId={roomId} />
 
-        <RecipeLibrary recipes={recipes} addHref={`/recipes/new?room=${roomId}`} spinHref={`/rooms/${roomId}/spin`} />
+        <RecipeLibrary recipes={recipes} roomId={roomId} />
       </main>
     </>
   )

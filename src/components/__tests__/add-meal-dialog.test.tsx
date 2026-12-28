@@ -3,24 +3,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { toast } from 'sonner'
 import { AddMealDialog } from '@/components/add-meal-dialog'
 import { addPlanEntryAction } from '@/app/plan/actions'
-import type { Recipe } from '@/lib/db-types'
+import { aRecipe } from '@/lib/__tests__/a-recipe'
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
-vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
+vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string, v?: { name?: string }) => (v?.name ? `${k}:${v.name}` : k) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({ addPlanEntryAction: vi.fn() }))
 // Just which photo it would show.
 vi.mock('next/image', () => ({ default: ({ src }: { src: string }) => <span data-testid="photo" data-src={src} /> }))
 
-const recipe = (over: Partial<Recipe>): Recipe => ({
-  id: 'r1', user_id: 'u1', title: 'Roast Chicken', description: null, image_path: null, servings: 4,
-  prep_minutes: null, cook_minutes: null, difficulty: null, source_url: null,
-  created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', room_id: null,
-  ...over,
-})
 const recipes = [
-  recipe({ id: 'r1', title: 'Roast Chicken', image_path: 'u1/chicken.jpg' }),
-  recipe({ id: 'r2', title: 'Lemon Soup', servings: 2 }),
+  aRecipe({ id: 'r1', title: 'Roast Chicken', image_path: 'u1/chicken.jpg', kind: 'meat', ingredient_names: ['chicken', 'lemon'] }),
+  aRecipe({ id: 'r2', title: 'Lemon Soup', servings: 2, kind: 'soup', ingredient_names: ['lemon', 'Chicken stock'] }),
 ]
 
 function openPicker() {
@@ -49,11 +43,36 @@ describe('AddMealDialog', () => {
 
   it('narrows the list as you search, and takes a pick on to its servings', () => {
     openPicker()
-    fireEvent.change(screen.getByPlaceholderText('common.search'), { target: { value: 'soup' } })
+    fireEvent.change(screen.getByPlaceholderText('home.searchPlaceholder'), { target: { value: 'soup' } })
     expect(screen.queryByText('Roast Chicken')).toBeNull()
     fireEvent.click(row('Lemon Soup'))
     expect(screen.getByText('plan.forPeople')).toBeInTheDocument()
     expect(screen.getByText('2')).toBeInTheDocument()
+  })
+
+  it('finds a recipe by one of its ingredients, saying which', () => {
+    openPicker()
+    fireEvent.change(screen.getByPlaceholderText('home.searchPlaceholder'), { target: { value: 'chicken' } })
+    expect(row('Lemon Soup')).toHaveTextContent('home.usesIngredient:Chicken stock')
+    expect(row('Roast Chicken')).toHaveTextContent(/^Roast Chicken$/) // by its name
+  })
+
+  it('narrows the list to a kind of dish, and starts afresh the next time', () => {
+    openPicker()
+    fireEvent.click(screen.getByRole('button', { name: 'kind.soup' }))
+    expect(screen.queryByText('Roast Chicken')).toBeNull()
+    // Nothing found, though there is one: it's what's chosen that hides it.
+    const search = screen.getByPlaceholderText('home.searchPlaceholder')
+    fireEvent.change(search, { target: { value: 'roast' } })
+    expect(screen.getByText('filter.none')).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'beef' } })
+    expect(screen.getByText('home.noMatch')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'plan.addMeal' }))
+    expect(row('Roast Chicken')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('home.searchPlaceholder')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'kind.soup' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   const plan = () => {

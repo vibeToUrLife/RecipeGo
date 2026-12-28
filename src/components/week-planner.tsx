@@ -21,7 +21,7 @@ import {
 } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
 import { WeekStartSelector } from '@/components/week-start-selector'
-import type { Recipe, MealPlanEntryView } from '@/lib/db-types'
+import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
 import { useT, useLocale } from '@/components/i18n-provider'
 import { cn } from '@/lib/utils'
 
@@ -42,7 +42,7 @@ export function WeekPlanner({
   weekStartISO: string
   todayWeekISO: string
   entries: MealPlanEntryView[]
-  recipes: Recipe[]
+  recipes: LibraryRecipe[]
   roomId: string | null
   weekStartsOn: number
 }) {
@@ -214,7 +214,7 @@ export function WeekPlanner({
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
-          <RandomFillDialog weekStartISO={weekStartISO} recipeCount={recipes.length} roomId={roomId} avoid={seen.gone} />
+          <RandomFillDialog weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} avoid={seen.gone} />
           <ClearWeekButton key={weekStartISO} count={optimistic.length} inRoom={!!roomId} disabled={clearing} onConfirm={clearWeek} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or

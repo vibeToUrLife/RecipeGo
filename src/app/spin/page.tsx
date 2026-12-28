@@ -1,11 +1,11 @@
-import { listRecipes } from '@/lib/data/recipes'
+import { listLibraryRecipes } from '@/lib/data/recipes'
 import { AppNav } from '@/components/app-nav'
 import { SpinWheel } from '@/components/spin-wheel'
 import { getT } from '@/lib/i18n-server'
 import { DiceIcon } from '@/components/icons'
 
 export default async function SpinPage() {
-  const [recipes, t] = await Promise.all([listRecipes(), getT()])
+  const [recipes, t] = await Promise.all([listLibraryRecipes(), getT()])
   return (
     <>
       <AppNav />
@@ -15,7 +15,7 @@ export default async function SpinPage() {
           <h1 className="mt-1 font-serif text-3xl">{t('spin.title')}</h1>
           <p className="mt-2 text-sm">{t('spin.subtitle')}</p>
         </section>
-        <SpinWheel recipes={recipes} />
+        <SpinWheel recipes={recipes} roomId={null} />
       </main>
     </>
   )

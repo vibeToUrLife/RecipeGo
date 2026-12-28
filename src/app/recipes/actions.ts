@@ -1,11 +1,12 @@
 'use server'
 import { redirect, RedirectType } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setRecipeImage } from '@/lib/data/recipes'
+import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setFavourite, setRecipeImage } from '@/lib/data/recipes'
 import { clearUnusedPhotos, photosIn, photosOf, withoutLostPhotos } from '@/lib/data/photos'
 import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
 import { MAX_INGREDIENT, MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS, MAX_TEXT, MAX_TITLE } from '@/lib/recipe/limits'
+import { CATEGORIES } from '@/lib/recipe/category'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
 import type { RecipeFormData } from '@/lib/db-types'
@@ -68,6 +69,7 @@ function parseForm(formData: FormData): RecipeFormData {
     prep_minutes: number(formData.get('prep_minutes'), { max: MAX_MINUTES }),
     cook_minutes: number(formData.get('cook_minutes'), { max: MAX_MINUTES }),
     difficulty: DIFFICULTIES.find((d) => d === one('difficulty')) ?? null,
+    category: CATEGORIES.find((kind) => kind === one('category')) ?? null,
     source_url: one('source_url') || null,
     ...(untouched ? {} : { image_path: photo || null }),
     room_id: one('room_id') || null,
@@ -133,6 +135,20 @@ export async function saveRecipeImageAction(recipeId: string, imagePath: string)
     revalidatePath(`/recipes/${recipeId}`)
   }
   return { ok }
+}
+
+// The heart on a recipe: one of your favourites, or not any more.
+export async function setFavouriteAction(recipeId: string, on: boolean): Promise<Answer> {
+  try {
+    await setFavourite(recipeId, on === true)
+  } catch (e) {
+    // Deleted, or moved out of the room, since the page was opened.
+    if (!['23503', '42501'].includes((e as { code?: string }).code ?? '')) throw e
+    revalidatePath('/', 'layout')
+    return { error: (await getT())('plan.recipeGone') }
+  }
+  revalidatePath('/', 'layout')
+  return {}
 }
 
 export async function removeRecipe(id: string): Promise<Answer> {

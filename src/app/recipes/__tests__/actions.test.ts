@@ -7,15 +7,16 @@ vi.mock('next/navigation', async (importOriginal) => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string, vars?: object) => (vars ? `${k} ${JSON.stringify(vars)}` : k) }))
 vi.mock('@/lib/data/recipes', () => ({
-  createRecipe: vi.fn(), updateRecipe: vi.fn(), deleteRecipe: vi.fn(), getRecipe: vi.fn(), setRecipeImage: vi.fn(),
+  createRecipe: vi.fn(), updateRecipe: vi.fn(), deleteRecipe: vi.fn(), getRecipe: vi.fn(), setFavourite: vi.fn(), setRecipeImage: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/data/photos', async (importOriginal) => ({
   photosIn: (await importOriginal<typeof import('@/lib/data/photos')>()).photosIn,
   photosOf: vi.fn(), clearUnusedPhotos: vi.fn(), withoutLostPhotos: vi.fn(),
 }))
-import { removeRecipe, saveRecipe, saveRecipeImageAction } from '@/app/recipes/actions'
-import { createRecipe, deleteRecipe, getRecipe, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import { revalidatePath } from 'next/cache'
+import { removeRecipe, saveRecipe, saveRecipeImageAction, setFavouriteAction } from '@/app/recipes/actions'
+import { createRecipe, deleteRecipe, getRecipe, setFavourite, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
 import { clearUnusedPhotos, photosOf, withoutLostPhotos } from '@/lib/data/photos'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
@@ -42,13 +43,13 @@ beforeEach(() => {
 describe('saveRecipe', () => {
   it('saves what the form holds and moves on to the recipe', async () => {
     await expect(saving({
-      description: ' Warm ', servings: '2', prep_minutes: '', cook_minutes: '0', difficulty: 'easy', room_id: 'room-1',
+      description: ' Warm ', servings: '2', prep_minutes: '', cook_minutes: '0', difficulty: 'easy', category: 'soup', room_id: 'room-1',
       source_url: '', image_path: 'u1/a.jpg', image_path_was: '',
       ing_qty: ['1.5', '', '3'], ing_unit: ['kg', 'bucket', ''], ing_name: [' leeks ', 'salt', '  '],
       step_text: ['Chop', ''], step_image: ['', ''],
     })).rejects.toThrow('to /recipes/r9')
     expect(created()).toEqual({
-      title: 'Soup', description: 'Warm', servings: 2, prep_minutes: null, cook_minutes: 0, difficulty: 'easy', room_id: 'room-1',
+      title: 'Soup', description: 'Warm', servings: 2, prep_minutes: null, cook_minutes: 0, difficulty: 'easy', category: 'soup', room_id: 'room-1',
       source_url: null, image_path: 'u1/a.jpg',
       ingredients: [
         { name: 'leeks', quantity: 1.5, unit: 'kg', category: expect.any(String), position: 0 },
@@ -65,6 +66,12 @@ describe('saveRecipe', () => {
       { step_number: 1, text: '', image_path: 'u1/a.jpg' },
       { step_number: 2, text: 'Eat', image_path: null },
     ])
+  })
+
+  it('leaves the kind of dish to be told from the recipe, unless one there is was picked', async () => {
+    await expect(saving({ category: '' })).rejects.toThrow('to ')
+    await expect(saving({ category: 'pudding' })).rejects.toThrow('to ')
+    expect(vi.mocked(createRecipe).mock.calls.map(([input]) => input.category)).toEqual([null, null])
   })
 
   it('asks for a title when there are only spaces', async () => {
@@ -190,6 +197,31 @@ describe('a photo saved on its own', () => {
     vi.mocked(setRecipeImage).mockResolvedValue(false)
     expect(await saveRecipeImageAction('r1', 'u1/b.jpg')).toEqual({ ok: false })
     expect(clearUnusedPhotos).not.toHaveBeenCalled()
+  })
+})
+
+describe('setFavouriteAction', () => {
+  beforeEach(() => {
+    vi.mocked(setFavourite).mockReset().mockResolvedValue()
+    vi.mocked(revalidatePath).mockClear()
+  })
+
+  it('marks it, or takes the mark off, and has every list show so', async () => {
+    expect(await setFavouriteAction('r1', true)).toEqual({})
+    expect(await setFavouriteAction('r1', false)).toEqual({})
+    expect(vi.mocked(setFavourite).mock.calls).toEqual([['r1', true], ['r1', false]])
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/', 'layout'], ['/', 'layout']])
+  })
+
+  it.each([['deleted', '23503'], ['in a room you’ve left', '42501']])('says so when the recipe has been %s, and takes it off the page', async (_, code) => {
+    vi.mocked(setFavourite).mockRejectedValue({ code })
+    expect(await setFavouriteAction('r1', true)).toEqual({ error: 'plan.recipeGone' })
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
+
+  it('passes on what else goes wrong', async () => {
+    vi.mocked(setFavourite).mockRejectedValue(new Error('down'))
+    await expect(setFavouriteAction('r1', true)).rejects.toThrow('down')
   })
 })
 

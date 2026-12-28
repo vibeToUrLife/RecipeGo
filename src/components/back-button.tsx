@@ -12,6 +12,14 @@ function canGoBack(): boolean {
   return (window as { navigation?: { canGoBack: boolean } }).navigation?.canGoBack ?? window.history.length > 1
 }
 
+// Whether the page before this one, in this tab, was that. Browsers without the
+// Navigation API don't tell.
+function cameFrom(path: string): boolean {
+  const { navigation } = window as { navigation?: { entries(): { url: string | null }[]; currentEntry: { index: number } | null } }
+  const before = navigation?.entries()[(navigation.currentEntry?.index ?? 0) - 1]?.url
+  return !!before && new URL(before).pathname === path
+}
+
 // Pages that know their recipe's room (detail/edit) pass roomId so "back" lands
 // on the right recipe list.
 export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = {}) {
@@ -27,9 +35,20 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
 
   // On a narrow phone the arrow alone, to leave room for the app's name.
   const label = <>← <span className="max-[411px]:sr-only">{t('common.back')}</span></>
+  // Where the page before this one is the one it leads to, it goes back there,
+  // which finds the list scrolled to where it was. A new page starts at its top.
   const back = (href: string) => (
     <Button asChild variant="ghost" size="sm">
-      <Link href={href}>{label}</Link>
+      <Link
+        href={href}
+        onNavigate={(e) => {
+          if (!cameFrom(href.split('?')[0])) return
+          e.preventDefault()
+          router.back()
+        }}
+      >
+        {label}
+      </Link>
     </Button>
   )
 

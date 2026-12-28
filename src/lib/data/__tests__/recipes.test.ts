@@ -7,7 +7,7 @@ vi.mock('server-only', () => ({}))
 
 const db = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => db.client }))
-import { createRecipe, getRecipe, getSharedRecipe, listLibraryRecipes, listRecipes, listRecipesWithIngredients, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
+import { createRecipe, getRecipe, getSharedRecipe, listLibraryRecipes, listRecipesWithIngredients, setFavourite, setRecipeImage, updateRecipe } from '@/lib/data/recipes'
 import type { RecipeFormData } from '@/lib/db-types'
 
 const ME = '11111111-2222-4333-8444-555555555555'
@@ -26,6 +26,35 @@ describe('getRecipe', () => {
     answering(() => ({ error: { code: '22P02', message: 'invalid input syntax for type uuid' } }))
     for (const id of [ME.slice(0, -1), 'soup', `${ME} `]) expect(await getRecipe(id)).toBeNull()
     await expect(getRecipe(ME)).rejects.toMatchObject({ code: '22P02' })
+  })
+
+  const soup = { id: 'r1', title: 'Miso Soup', category: null, ingredients: [], steps: [], recipe_favourites: [] }
+  it('says what kind of dish it is: the one picked, or else what it’s told to be', async () => {
+    answering(() => ({ data: { ...soup } }))
+    expect(await getRecipe(ME)).toEqual({ id: 'r1', title: 'Miso Soup', category: null, ingredients: [], steps: [], kind: 'soup', favourite: false })
+    answering(() => ({ data: { ...soup, category: 'drink' } }))
+    expect(await getRecipe(ME)).toMatchObject({ category: 'drink', kind: 'drink' })
+  })
+
+  it('says whether it’s one of your favourites', async () => {
+    answering(() => ({ data: { ...soup, recipe_favourites: [{ user_id: ME }] } }))
+    expect(await getRecipe(ME)).toMatchObject({ favourite: true })
+  })
+})
+
+describe('setFavourite', () => {
+  it('marks a recipe, however often it’s asked, and takes the mark off again', async () => {
+    await setFavourite('r1', true)
+    await setFavourite('r1', false)
+    expect(queries.map((q) => q.on)).toEqual(['recipe_favourites', 'recipe_favourites'])
+    expect(argsOf(queries[0], 'upsert')).toEqual([{ recipe_id: 'r1' }, { onConflict: 'user_id,recipe_id', ignoreDuplicates: true }])
+    expect(argsOf(queries[1], 'delete')).toBeDefined()
+    expect(asked(queries[1], 'eq', 'recipe_id', 'r1')).toBe(true)
+  })
+
+  it('passes an error on', async () => {
+    answering(() => ({ error: { code: '23503' } }))
+    await expect(setFavourite('r1', true)).rejects.toMatchObject({ code: '23503' })
   })
 })
 
@@ -85,7 +114,7 @@ describe('setRecipeImage', () => {
 
 describe('saving a recipe', () => {
   const input: RecipeFormData = {
-    title: 'Soup', description: null, servings: 2, prep_minutes: null, cook_minutes: 20, difficulty: null, source_url: null, room_id: 'room-1',
+    title: 'Soup', description: null, servings: 2, prep_minutes: null, cook_minutes: 20, difficulty: null, category: 'soup', source_url: null, room_id: 'room-1',
     ingredients: [{ name: 'leek', quantity: 2, unit: null, category: 'Produce', position: 0 }],
     steps: [{ step_number: 1, text: 'Boil', image_path: null }],
   }
@@ -127,20 +156,21 @@ describe('saving a recipe', () => {
 })
 
 describe('listLibraryRecipes', () => {
-  it('fetches each recipe with its ingredients in one request, as their names', async () => {
+  it('fetches each recipe in one request with all it’s found by: ingredients, kind, and whether it’s a favourite', async () => {
     answering(() => ({
       data: [
-        { id: 'r1', title: 'Roast Chicken', ingredients: [{ name: 'chicken' }, { name: 'lemon' }] },
-        { id: 'r2', title: 'Toast', ingredients: null },
+        { id: 'r1', title: 'Roast Chicken', category: null, ingredients: [{ name: 'chicken' }, { name: 'lemon' }], recipe_favourites: [{ user_id: ME }] },
+        { id: 'r2', title: 'Toast', category: 'other', ingredients: null, recipe_favourites: [] },
       ],
     }))
     const recipes = await listLibraryRecipes('room-1')
     expect(queries).toHaveLength(1)
-    expect(asked(queries[0], 'select', '*, ingredients(name)')).toBe(true)
+    expect(argsOf(queries[0], 'select')![0]).toMatch(/ingredients\(name\), recipe_favourites\(user_id\)$/)
     expect(asked(queries[0], 'eq', 'room_id', 'room-1')).toBe(true)
     expect(recipes).toEqual([
-      { id: 'r1', title: 'Roast Chicken', ingredient_names: ['chicken', 'lemon'] },
-      { id: 'r2', title: 'Toast', ingredient_names: [] },
+      { id: 'r1', title: 'Roast Chicken', ingredient_names: ['chicken', 'lemon'], kind: 'meat', favourite: true },
+      // Told by its name it would be a staple.
+      { id: 'r2', title: 'Toast', ingredient_names: [], kind: 'other', favourite: false },
     ])
   })
 })
@@ -159,9 +189,9 @@ describe('listRecipesWithIngredients', () => {
 
 describe('a collection of more than 1000 recipes', () => {
   // The database hands over 1000 rows at most.
-  it.each([['listRecipes', listRecipes], ['listLibraryRecipes', listLibraryRecipes], ['listRecipesWithIngredients', listRecipesWithIngredients]] as const)(
+  it.each([['listLibraryRecipes', listLibraryRecipes], ['listRecipesWithIngredients', listRecipesWithIngredients]] as const)(
     'is fetched to the end by %s', async (_, list) => {
-      const all = Array.from({ length: 2300 }, (_, i) => ({ id: `r${i}` }))
+      const all = Array.from({ length: 2300 }, (_, i) => ({ id: `r${i}`, title: 'Soup' }))
       answering((q) => {
         const [from, to] = argsOf(q, 'range') as [number, number]
         return { data: all.slice(from, Math.min(to + 1, from + 1000)) }

@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
 import { addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, updatePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
 import { toast } from 'sonner'
+import { aRecipe } from '@/lib/__tests__/a-recipe'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 // WeekPlanner pulls in a router, toast, a server action, and three child
@@ -339,9 +340,9 @@ describe('WeekPlanner today', () => {
 
 describe('WeekPlanner random fill', () => {
   it('offers it beside copying last week, for the week in view and the plan’s own recipes', () => {
-    const recipes = [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] as unknown as Parameters<typeof WeekPlanner>[0]['recipes']
+    const recipes = [aRecipe({ id: 'r1' }), aRecipe({ id: 'r2' }), aRecipe({ id: 'r3' })]
     render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipeCount: 3, roomId: 'room-1', avoid: [] })
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes, roomId: 'room-1', avoid: [] })
     const button = screen.getByRole('button', { name: 'random fill' })
     expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
     // With the other controls, off the printed plan.
@@ -350,7 +351,7 @@ describe('WeekPlanner random fill', () => {
 
   it('is for your own plan too', () => {
     render(<WeekPlanner {...week} />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipeCount: 0, roomId: null, avoid: [] })
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes: [], roomId: null, avoid: [] })
   })
 
   it('is told which dish has gone from which meal since the plan was opened, so another is picked there', () => {

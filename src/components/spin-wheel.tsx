@@ -1,9 +1,12 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import type { Recipe } from '@/lib/db-types'
+import type { LibraryRecipe } from '@/lib/db-types'
+import { matches } from '@/lib/recipe/filter'
+import { lastLook } from '@/lib/recipe/last-look'
 import { useT } from '@/components/i18n-provider'
 import { Button } from '@/components/ui/button'
+import { RecipeFilterChips } from '@/components/recipe-filter-chips'
 
 const COLORS = ['primary', 'accent', 'secondary']
 const CX = 110
@@ -28,17 +31,32 @@ function fit(title: string, room: number): string {
   return chars.slice(0, chars.findIndex((char) => (left -= width(char)) < 0)).join('').trimEnd() + '…'
 }
 
-export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
+// A wheel of all the recipes, or of those chosen: to start with, the ones that
+// the list it was opened from was showing.
+export function SpinWheel({ recipes, roomId }: { recipes: LibraryRecipe[]; roomId: string | null }) {
+  const t = useT()
+  const [filter, setFilter] = useState(() => lastLook(roomId).filter)
+  const [spinning, setSpinning] = useState(false)
+  const chosen = recipes.filter((recipe) => matches(recipe, filter))
+  return (
+    <>
+      <RecipeFilterChips recipes={recipes} filter={filter} onChange={setFilter} disabled={spinning} className="mb-6" />
+      {chosen.length > 0 ? (
+        <Wheel key={JSON.stringify(filter)} recipes={chosen} spinning={spinning} setSpinning={setSpinning} />
+      ) : (
+        <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+          {t(recipes.length === 0 ? 'spin.empty' : 'filter.none')}
+        </p>
+      )}
+    </>
+  )
+}
+
+function Wheel({ recipes, spinning, setSpinning }: { recipes: LibraryRecipe[]; spinning: boolean; setSpinning: (spinning: boolean) => void }) {
   const t = useT()
   const [rotation, setRotation] = useState(0)
-  const [spinning, setSpinning] = useState(false)
-  const [winner, setWinner] = useState<Recipe | null>(null)
+  const [winner, setWinner] = useState<LibraryRecipe | null>(null)
   const n = recipes.length
-
-  if (n === 0) {
-    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">{t('spin.empty')}</p>
-  }
-
   const seg = 360 / n
 
   function spin() {
@@ -84,7 +102,12 @@ export function SpinWheel({ recipes }: { recipes: Recipe[] }) {
         >
           <svg viewBox="0 0 220 220" className="h-full w-full">
             {n === 1 ? (
-              <circle cx={CX} cy={CY} r={R} fill={`var(--${COLORS[0]})`} stroke="#fff" strokeWidth="1.5" />
+              <>
+                <circle cx={CX} cy={CY} r={R} fill={`var(--${COLORS[0]})`} stroke="#fff" strokeWidth="1.5" />
+                <text x={CX} y={CY + LABEL_R} fill={`var(--${COLORS[0]}-foreground)`} fontSize={fontSize} fontWeight={600} textAnchor="middle">
+                  {fit(recipes[0].title, (across - 4) / fontSize)}
+                </text>
+              </>
             ) : (
               recipes.map((r, i) => {
                 const start = i * seg

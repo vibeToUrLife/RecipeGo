@@ -1,5 +1,6 @@
 import type { Aisle, Unit } from '@/lib/types'
 import type { MealSlot } from '@/lib/plan/week'
+import type { Category } from '@/lib/recipe/category'
 
 export interface Recipe {
   id: string
@@ -15,11 +16,21 @@ export interface Recipe {
   created_at: string
   updated_at: string
   room_id: string | null
+  // The kind of dish picked for it, if one was.
+  category: Category | null
 }
 
-// A recipe as the library lists it: with its ingredients' names, so a search
-// finds it by one.
-export interface LibraryRecipe extends Recipe {
+// What a recipe is found by, besides its name (see lib/recipe/filter.ts).
+interface Findable {
+  // The kind of dish picked for it, or else what it's told to be.
+  kind: Category
+  // One of the favourites of whoever is signed in.
+  favourite: boolean
+}
+
+// A recipe as the lists have it: with its ingredients' names, so a search finds
+// it by one.
+export interface LibraryRecipe extends Findable, Pick<Recipe, 'id' | 'title' | 'image_path' | 'servings' | 'prep_minutes' | 'cook_minutes'> {
   ingredient_names: string[]
 }
 
@@ -41,7 +52,7 @@ export interface Step {
   image_path: string | null
 }
 
-export interface RecipeWithChildren extends Recipe {
+export interface RecipeWithChildren extends Recipe, Findable {
   ingredients: Ingredient[]
   steps: Step[]
 }
@@ -53,6 +64,7 @@ export interface RecipeFormData {
   prep_minutes: number | null
   cook_minutes: number | null
   difficulty: 'easy' | 'medium' | 'hard' | null
+  category: Category | null
   source_url: string | null
   // Left out when it hasn't been touched, so a photo someone else gave the
   // recipe meanwhile stays.

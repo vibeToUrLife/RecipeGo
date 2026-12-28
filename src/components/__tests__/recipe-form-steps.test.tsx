@@ -23,6 +23,9 @@ const recipe: RecipeWithChildren = {
   created_at: '2026-07-18T00:00:00Z',
   updated_at: '2026-07-18T00:00:00Z',
   room_id: null,
+  category: null,
+  kind: 'other',
+  favourite: false,
   ingredients: [],
   steps: [
     { id: 's1', recipe_id: 'r1', step_number: 1, text: 'Step A', image_path: null },
