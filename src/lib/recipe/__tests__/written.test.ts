@@ -84,6 +84,12 @@ describe('writtenRecipe', () => {
     })
   })
 
+  it('takes ingredients in more than one list, A and B', () => {
+    expect(read(`<p>Ingredients A (blend)</p><p>10 shallots</p><p>5 cloves garlic</p><p>Ingredients B</p><p>100 g ikan bilis</p><p>Method</p>${steps}`)).toMatchObject({
+      ingredients: ['10 shallots', '5 cloves garlic', '100 g ikan bilis'], instructions: STEPS,
+    })
+  })
+
   it('leaves out what its parts are called', () => {
     expect(read(`<h3>Ingredients</h3>${things}<h3>For the sauce</h3><p>1 tbsp soy sauce</p><p><b>To serve</b></p><p>A lemon</p>
       <h3>Method</h3><p><b>The batter</b></p><p>${STEPS[0]}</p><h4>To serve</h4><p>${STEPS[1]}</p>`)).toMatchObject({

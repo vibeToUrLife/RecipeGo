@@ -38,7 +38,9 @@ describe('POST /api/import-recipe', () => {
 
   it('returns 400 for missing/invalid url', async () => {
     expect((await POST(req({}))).status).toBe(400)
+    expect((await POST(req({ text: ' \n' }))).status).toBe(400)
     expect((await POST(req({ url: { href: 'https://example.com' } }))).status).toBe(400)
+    expect((await POST(new Request('http://localhost/api/import-recipe', { method: 'POST', body: '{' }))).status).toBe(400)
   })
   it('returns 400 for non-http url (SSRF guard)', async () => {
     const res = await POST(req({ url: 'file:///etc/passwd' }))
@@ -87,6 +89,48 @@ describe('POST /api/import-recipe', () => {
     expect(await (await POST(req({ url: 'https://example.com/r' }))).json()).toMatchObject({ needsManualEntry: true, problem: 'refused' })
     vi.mocked(fetchHtml).mockRejectedValue(new Error('Response too large'))
     expect((await (await POST(req({ url: 'https://example.com/r' }))).json()).problem).toBeUndefined()
+  })
+
+  describe('with a text', () => {
+    const TEXT = '番茄炒蛋\n材料：\n鸡蛋 3个\n番茄 2个\n做法：\n1. 鸡蛋打散。\n2. 番茄切块，一起炒熟。'
+    const paste = async (text: string) => {
+      const res = await POST(req({ text }))
+      return { status: res.status, json: await res.json() }
+    }
+
+    it('reads the recipe in it, without fetching anything or counting it', async () => {
+      const { status, json } = await paste(TEXT)
+      expect(status).toBe(200)
+      expect(json).toMatchObject({ name: '番茄炒蛋', ingredients: ['鸡蛋 3个', '番茄 2个'], instructions: ['鸡蛋打散。', '番茄切块，一起炒熟。'], pasted: true, sourceUrl: '' })
+      expect((await paste(`${TEXT}\nhttps://example.com/r`)).json).toMatchObject({ name: '番茄炒蛋', sourceUrl: 'https://example.com/r' })
+      expect(turn).not.toHaveBeenCalled()
+      expect(fetchHtml).not.toHaveBeenCalled()
+    })
+    it('takes one that’s only a link as that', async () => {
+      expect((await paste(' https://example.com/r\n')).json).toMatchObject({ name: 'Pancakes', sourceUrl: 'https://example.com/r' })
+      expect((await paste('www.example.com/r')).json).toMatchObject({ name: 'Pancakes', sourceUrl: 'https://www.example.com/r' })
+      expect(fetchHtml).toHaveBeenLastCalledWith('https://www.example.com/r')
+    })
+    it('follows the link in one without a recipe', async () => {
+      expect((await paste('Look at this one! https://example.com/r. Shall we?')).json).toMatchObject({ name: 'Pancakes', sourceUrl: 'https://example.com/r' })
+      expect(turn).toHaveBeenCalledOnce()
+      expect((await paste('Look: http://localhost:3000/x')).status).toBe(400)
+      vi.mocked(fetchHtml).mockRejectedValue(new PageProblem('refused', 'Fetch failed: 403'))
+      expect((await paste('Look at this one! https://example.com/r')).json).toMatchObject({ needsManualEntry: true, problem: 'refused', sourceUrl: 'https://example.com/r' })
+    })
+    it('follows the link in one with only half of it, and keeps the half when there’s no more there', async () => {
+      const half = 'Pancakes\n200 g flour\n2 eggs\n300 ml milk\nFull recipe: https://example.com/r'
+      expect((await paste(half)).json).toMatchObject({ ingredients: ['200g flour'], instructions: ['Mix'], sourceUrl: 'https://example.com/r' })
+      const kept = { ingredients: ['200 g flour', '2 eggs', '300 ml milk'], instructions: [], pasted: true, sourceUrl: 'https://example.com/r' }
+      vi.mocked(fetchHtml).mockResolvedValue('<title>Our story</title>')
+      expect((await paste(half)).json).toMatchObject(kept)
+      turn.mockReturnValue({ data: 42, error: null })
+      expect(await paste(half)).toMatchObject({ status: 200, json: kept })
+      expect((await paste('Pancakes\n200 g flour\n2 eggs')).json).toMatchObject({ ingredients: ['200 g flour', '2 eggs'], instructions: [] })
+    })
+    it('says so when there’s no recipe in it, nor a link', async () => {
+      expect((await paste('今晚吃什么？')).status).toBe(422)
+    })
   })
 
   describe('with a link to a recipe of this app', () => {

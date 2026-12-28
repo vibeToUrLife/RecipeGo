@@ -75,7 +75,7 @@ export function FormSkeleton({ withImportBar = false }: { withImportBar?: boolea
   return (
     <>
       <Shimmer className="mb-4 h-8 w-48" />
-      {withImportBar && <Shimmer className="mb-5 h-32 rounded-xl" />}
+      {withImportBar && <Shimmer className="mb-5 h-56 rounded-xl" />}
       <div className="space-y-5">
         <Shimmer className="h-32 rounded-xl" />
         {Array.from({ length: 3 }, (_, i) => (

@@ -6,3 +6,5 @@ export const MAX_QUANTITY = 100_000
 export const MAX_TITLE = 200
 export const MAX_INGREDIENT = 500
 export const MAX_TEXT = 10_000 // what it's about, or one of its steps
+// And of a text to find a recipe in: a whole page, copied, is mostly below it.
+export const MAX_PASTED = 100_000

@@ -8,10 +8,11 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 
+const box = () => screen.getByRole('textbox', { name: 'form.importTitle' })
+const paste = (text: string) => fireEvent.change(box(), { target: { value: text } })
+
 function typeUrlAndImport() {
-  fireEvent.change(screen.getByPlaceholderText('https://example.com/best-pancakes'), {
-    target: { value: 'https://example.com/pancakes' },
-  })
+  paste('https://example.com/pancakes')
   fireEvent.click(screen.getByRole('button', { name: 'form.import' }))
 }
 
@@ -49,12 +50,50 @@ describe('ImportBar', () => {
     vi.stubGlobal('fetch', fetch)
     render(<ImportBar onImported={vi.fn()} />)
     typeUrlAndImport()
-    const box = screen.getByPlaceholderText('https://example.com/best-pancakes')
-    fireEvent.keyDown(box, { key: 'Enter' })
-    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.keyDown(box(), { key: 'Enter' })
     answer(jsonResponse({}, { status: 500 }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
     expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('sends a text as it is, and leaves it there to check the form against', async () => {
+    const text = '番茄炒蛋\n鸡蛋 3个\n番茄 2个\n炒熟即可'
+    const recipe = { name: '番茄炒蛋', servings: null, ingredients: ['鸡蛋 3个', '番茄 2个'], instructions: ['炒熟即可'], sourceUrl: '', pasted: true }
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => { void init; return jsonResponse(recipe) })
+    vi.stubGlobal('fetch', fetch)
+    const onImported = vi.fn()
+    render(<ImportBar onImported={onImported} />)
+    paste(text)
+    fireEvent.click(screen.getByRole('button', { name: 'form.import' }))
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(recipe))
+    expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({ text })
+    expect(box()).toHaveValue(text)
+  })
+
+  it('goes on Enter for a link, and in a text only with Ctrl or ⌘', async () => {
+    const fetch = vi.fn(async () => jsonResponse({}, { status: 500 }))
+    vi.stubGlobal('fetch', fetch)
+    render(<ImportBar onImported={vi.fn()} />)
+    const enter = (keys = {}) => fireEvent.keyDown(box(), { key: 'Enter', ...keys })
+    const ready = () => waitFor(() => expect(screen.getByRole('button', { name: 'form.import' })).toBeEnabled())
+
+    enter() // nothing there yet
+    paste('番茄炒蛋\n鸡蛋 3个')
+    expect(enter()).toBe(true) // a new line, as in any box
+    expect(fetch).not.toHaveBeenCalled()
+    expect(enter({ ctrlKey: true })).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await ready()
+    enter({ metaKey: true })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await ready()
+    paste('example.com/pancakes')
+    enter({ isComposing: true }) // that only picks a word
+    expect(fetch).toHaveBeenCalledTimes(2)
+    enter()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    await ready()
   })
 
   // fetch() resolves for 4xx/5xx, so an unchecked response used to be cast to a
@@ -83,6 +122,16 @@ describe('ImportBar', () => {
     typeUrlAndImport()
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('form.importBadUrl'))
+    expect(onImported).not.toHaveBeenCalled()
+  })
+
+  it('says so when there’s no recipe in the text', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'No recipe in it' }, { status: 422 })))
+    const onImported = vi.fn()
+    render(<ImportBar onImported={onImported} />)
+    paste('今晚吃什么')
+    fireEvent.click(screen.getByRole('button', { name: 'form.import' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('form.importNoRecipe'))
     expect(onImported).not.toHaveBeenCalled()
   })
 

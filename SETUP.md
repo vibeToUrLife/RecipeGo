@@ -397,7 +397,7 @@ src/
     login/                 # Login/signup page + server actions + Google OAuth
     recipes/               # Recipe list, detail, new, edit
     shopping-list/         # Shopping list page + actions
-    api/import-recipe/     # URL import endpoint (SSRF-guarded)
+    api/import-recipe/     # Imports a link (SSRF-guarded) or a pasted text
     auth/                  # Coming back from Google or a confirmation email; signing out
     icon.svg               # Browser-tab favicon
   components/              # UI components (recipe form, cards, nav, shadcn/ui)

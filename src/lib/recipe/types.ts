@@ -16,6 +16,7 @@ export interface ImportedRecipe {
   instructions: string[]
   sourceUrl: string
   fromText?: boolean // read from what the page says, with no data in it to go by
+  pasted?: boolean // read from a text that was pasted
   needsManualEntry?: boolean
   problem?: ImportProblem // with needsManualEntry
 }

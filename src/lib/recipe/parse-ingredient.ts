@@ -23,6 +23,8 @@ const SPELLINGS: Record<KnownUnit, string> = {
   piece: 'pc pcs piece pieces 个 個 只 隻 条 條 根 支 颗 顆 粒 棵 朵 尾 枚 张 張 biji ekor batang helai',
   'to taste': '适量 適量 少许 少許',
 }
+// What else they're counted in, that the app has no unit for.
+export const MEASURES = '[大小整]?(?:包|罐|盒|瓶|块|塊|段|把|碗|滴|斤|两|兩|头|頭|袋|串|份|盘|盤)'
 const UNITS = new Map((Object.entries(SPELLINGS) as [KnownUnit, string][]).flatMap(([unit, words]) => words.split(' ').map((w) => [w.replace('_', ' '), unit])))
 const unitOf = (word: string) => UNITS.get(word) ?? UNITS.get(word.toLowerCase())!
 const oneOf = (words: string[]) => `(?:${words.sort((a, b) => b.length - a.length).join('|')})`
@@ -42,17 +44,24 @@ const LEADING = new RegExp(`^${AMOUNT}`, 'iu')
 // piece of ginger, 1杯半牛奶.
 const NOT_AN_AMOUNT = new RegExp(String.raw`^\s*(?:[%°"”″]|[-–]\p{L}|${HAN}半)`, 'u')
 const LEADING_UNIT = new RegExp(String.raw`^\s*(${UNIT})`, 'iu')
+const LEADING_MEASURE = new RegExp(String.raw`^(?!${HAN})(${MEASURES})\s*(?![半子]|$)的?(\p{L}.*)$`, 'u')
 // 半杯糖, 两勺酱油. 五花肉 and 三文鱼 are names.
 const HAN_NUMBERS: Record<string, number> = { 半: 0.5, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
 const HAN_NUMBER = `[${Object.keys(HAN_NUMBERS).join('')}]`
-const SPELLED = new RegExp(String.raw`^(${HAN_NUMBER})\s*(${HAN}(?!半).+)$`, 'u')
-// And after the name: 白糖 半勺, 番茄一个半.
-const SPELLED_AFTER = new RegExp(String.raw`^(.*[^\d\s:：,，–—-])(?<!${HAN_NUMBER})[\s:：,，–—-]*(${HAN_NUMBER})\s*(${HAN})(半)?$`, 'u')
+const SPELLED = new RegExp(String.raw`^(${HAN_NUMBER})\s*((?:${HAN}|${MEASURES}(?=\D+$))(?!半).+)$`, 'u')
+// And after the name: 白糖 半勺, 番茄一个半, 蒜头一整颗, 五花肉一条（约600克）.
+const SPELLED_AFTER = new RegExp(String.raw`^(.*[^\d\s:：,，–—-])(?<!${HAN_NUMBER})[\s:：,，–—-]*(${HAN_NUMBER})\s*(?:[大小整](?=${HAN}))?(${HAN}|${MEASURES})(半)?\s*([(（][^()（）]*[)）])?$`, 'u')
+// Half an onion, two eggs, a pinch of salt. A little oil isn't one of anything.
+const WORDS: Record<string, number> = { half: 0.5, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
+const WORD = /^(half(?=\s+an?\b)|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?<=half\s+)an?\s+)?(?!(?:few|little|lot|bit|couple|good|generous|touch|splash|drizzle|dash|glug|drop)\b)(?=\p{L})/iu
 // The same again in other units: 200g/7oz, 1kg / 2lb 4oz.
 const SAME_AGAIN = new RegExp(String.raw`^\s*(?:[/|]\s*(?:${NUMBER}\s*(?:fl\.?\s?oz|pints?|${UNIT})\.?\s*)+)+`, 'iu')
 // The amount after the name, as Chinese recipes have it: 面粉 200克, 鸡蛋2个（约100克）,
-// 面粉 200克，过筛.
-const TRAILING = new RegExp(String.raw`^((?:\S*\d\S*\s+)?\D*?[^\d\s:：,，–—-])[\s:：,，–—-]*${AMOUNT}\s*(${UNIT})\.?\s*([(（][^()（）]*[)）]|[,，][^\d,，]{1,40})?$`, 'iu')
+// 面粉 200克，过筛, 水约1杯半, 鸡蛋×2个.
+const APART = String.raw`(?:[\s:：,，–—=×✕*-]|(?<=[\s\p{Script=Han}])x(?=\s*\d))*`
+const TRAILING = new RegExp(String.raw`^((?:\S*\d\S*\s+)?\D*?[^\d\s:：,，–—=×✕*-])${APART}(?:各|大?[约約]|大概)?\s*${AMOUNT}\s*(${UNIT}|${MEASURES})(半)?\.?(?:左右|上下)?\s*([(（][^()（）]*[)）]|[,，][^\d,，]{1,40})?$`, 'iu')
+// Or only a number: 番茄2, 鸡蛋 x 3, Eggs: 3.
+const HOW_MANY = new RegExp(String.raw`^(\D*[^\d\s:：,，–—=×✕*-])(?:(?<=\p{Script=Han})\s*x?|\s+x|\s*[×✕*:：=,，])\s*~?(${NUMBER})$`, 'iu')
 
 function numberIn(text: string): number {
   // "½" is "1⁄2" underneath.
@@ -75,7 +84,7 @@ export function parseIngredientLine(line: string): { name: string; quantity: num
     .replace(/^(?:[•·●\u25aa◦‣▢□☐✓]\s*|(?:[*–—-]|\d{1,2}[.)])\s+)/, '') // a list's own bullets and numbers
   const whole = { name: text, quantity: null, unit: null }
 
-  const taste = text.match(/^(?:适量|適量|少许|少許)\s*的?(.+)$|^(.+?)[\s:：,，]*(?:各?(?:适量|適量|少许|少許)|secukup(?:nya| rasa))$/i)
+  const taste = text.match(/^(?:适量|適量|少许|少許)\s*的?(.+)$|^(.+?)[\s:：,，]*(?:各?(?:适量|適量|少许|少許|少量|若干|一[点點]{1,2})|secukup(?:nya| rasa))$/i)
   if (taste) return { name: (taste[1] ?? taste[2]).trim(), quantity: null, unit: 'to taste' }
 
   const start = text.replace(/^(?:about|around|approx(?:\.|imately)?|ca\.|~|≈|大?约)\s*(?=[\d¼-¾⅐-⅞])/i, '')
@@ -87,24 +96,33 @@ export function parseIngredientLine(line: string): { name: string; quantity: num
   const spelled = text.match(SPELLED)
   if (spelled) return { quantity: HAN_NUMBERS[spelled[1]], ...unitAndName(spelled[2]) }
 
+  const word = text.match(WORD)
+  if (word) return { quantity: WORDS[word[1].toLowerCase()], ...unitAndName(text.slice(word[0].length)) }
+
   const after = text.match(SPELLED_AFTER)
-  if (after) return { name: after[1], quantity: HAN_NUMBERS[after[2]] + (after[4] ? 0.5 : 0), unit: unitOf(after[3]) }
+  if (after) return { quantity: HAN_NUMBERS[after[2]] + (after[4] ? 0.5 : 0), ...counted(after[1], after[3], after[5]) }
 
   const trailing = text.match(TRAILING)
   const last = trailing && quantityIn(trailing[2], trailing[3])
-  return last ? { name: trailing[1] + (trailing[5] ?? ''), quantity: last, unit: unitOf(trailing[4]) } : whole
+  if (last) return { quantity: last + (trailing[5] ? 0.5 : 0), ...counted(trailing[1], trailing[4], trailing[6]) }
+
+  const many = text.match(HOW_MANY)
+  const number = many && quantityIn(many[2], undefined)
+  return number ? { name: many[1], quantity: number, unit: null } : whole
 }
 
-// What else ingredients are counted in, that the app has no unit for.
-export const MEASURES = '包|罐|盒|瓶|块|塊|段|把|碗|滴|斤|两|兩'
+// With what it's counted in, when that's not a unit of the app: 可乐（罐）.
+const counted = (name: string, unit: string, more = '') => ({ name: UNITS.has(unit) || unitOf(unit) ? name + more : `${name}（${unit}）${more}`, unit: unitOf(unit) ?? null })
 // An amount, and nothing it's of: 200 g, 2, 半根, 适量.
-const ONLY_AMOUNT = new RegExp(String.raw`^(?:(?:about|约|大约|約)?\s*(?:${AMOUNT}|${HAN_NUMBER})\s*(?:${UNIT}|${MEASURES})?半?\.?|适量|適量|少许|少許)$`, 'iu')
+const ONLY_AMOUNT = new RegExp(String.raw`^(?:(?:about|约|大约|約)?\s*(?:${AMOUNT}|${HAN_NUMBER})\s*(?:${UNIT}|${MEASURES})?半?\.?|适量|適量|少许|少許|少量|若干|一[点點]{1,2})$`, 'iu')
 export const isAmount = (text: string) => ONLY_AMOUNT.test(text)
 
 // What follows the number: a unit, if it's one the app has, and what it's of.
 function unitAndName(rest: string): { name: string; unit: Unit } {
   const unit = rest.match(LEADING_UNIT)
   const name = rest.trim()
+  const [, measure, what] = name.match(LEADING_MEASURE) ?? []
+  if (measure) return counted(what, measure)
   // "2 c. à soupe" is French for two tablespoons, not two cups.
   if (!unit || /^c\.?\s?à/i.test(name)) return { unit: null, name }
   const of = rest.slice(unit[0].length).replace(/^\./, '').replace(SAME_AGAIN, '').replace(/^\s*(?:of\s+|的)?/i, '').trim()

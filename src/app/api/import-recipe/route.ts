@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { fetchHtml, PageProblem } from '@/lib/recipe/fetch-html'
 import { recipeFrom } from '@/lib/recipe/from-page'
+import { asLink, linkIn } from '@/lib/recipe/link'
+import { pastedRecipe } from '@/lib/recipe/pasted'
 import { isBlockedImportUrl } from '@/lib/recipe/url-guard'
 import { createClient } from '@/utils/supabase/server'
 import { getSharedRecipe } from '@/lib/data/recipes'
@@ -25,23 +27,14 @@ function internalRecipeId(url: string, reqHost: string | null): string | null {
 }
 
 // No recipe to give: the form says why, and that it's to be typed in.
-function byHand(url: string, { name = '', problem }: { name?: string; problem?: ImportProblem } = {}) {
-  return NextResponse.json({
-    needsManualEntry: true, problem, name, servings: null, ingredients: [], instructions: [], sourceUrl: url,
-  } satisfies ImportedRecipe)
-}
+const byHand = (url: string, { name = '', problem }: { name?: string; problem?: ImportProblem } = {}): ImportedRecipe =>
+  ({ needsManualEntry: true, problem, name, servings: null, ingredients: [], instructions: [], sourceUrl: url })
 
-export async function POST(req: Request) {
-  let url: string
-  try {
-    const body = await req.json()
-    url = body.url
-  } catch {
-    return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
-  }
-  if (!url || isBlockedImportUrl(url)) {
-    return NextResponse.json({ error: 'Invalid URL' }, { status: 400 })
-  }
+const refuse = (status: number, error: string, headers?: HeadersInit) => NextResponse.json({ error }, { status, headers })
+
+// The recipe a link leads to, or the answer that says why it wasn't looked for.
+async function atLink(req: Request, url: string): Promise<ImportedRecipe | NextResponse> {
+  if (isBlockedImportUrl(url)) return refuse(400, 'Invalid URL')
 
   // Ten a minute each, so that no account can have the server fetch page after
   // page. The database counts them, for whoever is asking, and says how many
@@ -51,28 +44,46 @@ export async function POST(req: Request) {
   const { data: wait, error } = await supabase.rpc('take_import_turn')
   if (error) {
     console.error('Could not count an import', error)
-    return NextResponse.json({ error: 'Couldn’t check who you are' }, { status: 503 })
+    return refuse(503, 'Couldn’t check who you are')
   }
-  if (wait > 0) {
-    return NextResponse.json(
-      { error: 'Too many imports — please slow down.' },
-      { status: 429, headers: { 'Retry-After': String(wait) } },
-    )
-  }
+  if (wait > 0) return refuse(429, 'Too many imports — please slow down.', { 'Retry-After': String(wait) })
 
   // A shared RecipeGo link → read the recipe directly (share-by-link).
   // Use the proxy-set host, never the client-controlled Host header.
   const rid = internalRecipeId(url, req.headers.get('x-forwarded-host') ?? req.headers.get('host'))
 
   try {
-    if (rid) {
-      const shared = await getSharedRecipe(rid, url)
-      return shared ? NextResponse.json(shared) : byHand(url, { problem: 'missing' })
-    }
+    if (rid) return (await getSharedRecipe(rid, url)) ?? byHand(url, { problem: 'missing' })
     const recipe = recipeFrom(await fetchHtml(url), url)
     // One that only says its name, or its rating, is no help either.
-    return recipe.ingredients.length || recipe.instructions.length ? NextResponse.json(recipe) : byHand(url, recipe)
+    return recipe.ingredients.length || recipe.instructions.length ? recipe : byHand(url, recipe)
   } catch (e) {
     return byHand(url, { problem: e instanceof PageProblem ? e.problem : undefined })
   }
+}
+
+const answer = (found: ImportedRecipe | NextResponse) => (found instanceof NextResponse ? found : NextResponse.json(found))
+const isWhole = (recipe: ImportedRecipe) => recipe.ingredients.length > 0 && recipe.instructions.length > 0
+
+// What was pasted into the import box: a link, or a text with the recipe in it.
+export async function POST(req: Request) {
+  let pasted: unknown
+  try {
+    const { text, url } = await req.json()
+    pasted = text ?? url // `url` from a page that was open since before there could be text
+  } catch {
+    return refuse(400, 'Invalid body')
+  }
+  if (typeof pasted !== 'string' || !pasted.trim()) return refuse(400, 'Nothing to import')
+
+  const link = asLink(pasted)
+  if (link) return answer(await atLink(req, link))
+
+  const recipe = pastedRecipe(pasted)
+  if (recipe && isWhole(recipe)) return answer(recipe)
+  // A message may have only half of it, or none, and say where the rest is.
+  const more = linkIn(pasted)
+  const page = more ? await atLink(req, more) : null
+  if (page && (!recipe || (!(page instanceof NextResponse) && isWhole(page)))) return answer(page)
+  return recipe ? answer(recipe) : refuse(422, 'No recipe in it')
 }

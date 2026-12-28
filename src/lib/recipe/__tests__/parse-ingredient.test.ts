@@ -137,9 +137,9 @@ describe('parseIngredientLine', () => {
       ['适量盐', null, 'to taste', '盐'],
       ['3根葱', 3, 'piece', '葱'],
       ['一只鸡', 1, 'piece', '鸡'],
-      ['1罐番茄', 1, null, '罐番茄'],
+      ['1罐番茄', 1, null, '番茄（罐）'],
       // How much a 斤 is depends on where you are.
-      ['1斤五花肉', 1, null, '斤五花肉'],
+      ['1斤五花肉', 1, null, '五花肉（斤）'],
       // Names that start with a number.
       ['五花肉', null, null, '五花肉'],
       ['三文鱼 200克', 200, 'g', '三文鱼'],
@@ -165,6 +165,53 @@ describe('parseIngredientLine', () => {
       ['00 flour 200g', 200, 'g', '00 flour'],
       ['100% cocoa 20 g', 20, 'g', '100% cocoa'],
       ['Juice of 2 lemons', null, null, 'Juice of 2 lemons'],
+      ['面粉200g左右', 200, 'g', '面粉'],
+      ['水 约300毫升', 300, 'ml', '水'],
+      ['米 1杯半', 1.5, 'cup', '米'],
+      ['糖=20g', 20, 'g', '糖'],
+      ['盐 各1/2茶匙', 0.5, 'tsp', '盐'],
+      ['蒜头一整颗', 1, 'piece', '蒜头'],
+      ['五花肉一条（约600克）', 1, 'piece', '五花肉（约600克）'],
+    ])
+  })
+
+  describe('reads how many there are after the name', () => {
+    reads([
+      ['番茄2', 2, null, '番茄'],
+      ['鸡蛋x2', 2, null, '鸡蛋'],
+      ['鸡蛋×2个', 2, 'piece', '鸡蛋'],
+      ['eggs x 2', 2, null, 'eggs'],
+      ['Eggs: 3', 3, null, 'Eggs'],
+      ['Onions, 1', 1, null, 'Onions'],
+      // Not every number at the end is one.
+      ['Weetabix 2', null, null, 'Weetabix 2'],
+      ['vitamin b12', null, null, 'vitamin b12'],
+    ])
+  })
+
+  // So that it's still an amount, and can be made for more people.
+  describe('keeps what it’s counted in with the name, where that’s no unit of the app', () => {
+    reads([
+      ['可乐1罐', 1, null, '可乐（罐）'],
+      ['粉丝1把', 1, null, '粉丝（把）'],
+      ['姜1小块', 1, null, '姜（小块）'],
+      ['米饭 2碗（隔夜）', 2, null, '米饭（碗）（隔夜）'],
+      ['五花肉一斤', 1, null, '五花肉（斤）'],
+      ['两包面', 2, null, '面（包）'],
+      // Names that start with one of those.
+      ['2 包子', 2, null, '包子'],
+    ])
+  })
+
+  describe('reads numbers written out', () => {
+    reads([
+      ['half an onion', 0.5, null, 'onion'],
+      ['two eggs', 2, null, 'eggs'],
+      ['a pinch of salt', 1, 'pinch', 'salt'],
+      ['one tbsp honey', 1, 'tbsp', 'honey'],
+      ['a little oil', null, null, 'a little oil'],
+      ['a few basil leaves', null, null, 'a few basil leaves'],
+      ['ten-minute noodles', null, null, 'ten-minute noodles'],
     ])
   })
 

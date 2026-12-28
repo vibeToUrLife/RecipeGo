@@ -55,9 +55,9 @@ export function recipeValues(recipe: RecipeWithChildren): RecipeFormValues {
 }
 
 // An import takes the place of everything a recipe page can tell; what it can't
-// (the collection, the difficulty, a photo already added) stays as chosen. From
-// a page that couldn't be read there's only the link and its title, and nothing
-// already typed is touched.
+// (the collection, the difficulty, a photo already added) stays as chosen, and
+// so does the title, when a pasted text has none. From a page that couldn't be
+// read there's only the link and its title, and nothing already typed is touched.
 export function importedValues(imported: ImportedRecipe, typed: RecipeFormValues): RecipeFormValues {
   if (imported.needsManualEntry) {
     return { ...typed, title: typed.title || imported.name, source: imported.sourceUrl }
@@ -67,7 +67,7 @@ export function importedValues(imported: ImportedRecipe, typed: RecipeFormValues
     : imported.ingredients.map(parseIngredientLine)
   return {
     ...typed,
-    title: imported.name,
+    title: imported.name || typed.title,
     description: imported.description ?? '',
     servings: text(imported.servings),
     prep: text(imported.prepMinutes),

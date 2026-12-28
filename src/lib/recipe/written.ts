@@ -7,9 +7,9 @@ import { isAmount, MEASURES, parseIngredientLine } from '@/lib/recipe/parse-ingr
 // to say what's what. It's found as a reader would: by its headings, and by how
 // its lines look.
 
-type Kind = 'ingredients' | 'method' | 'after'
+export type Kind = 'ingredients' | 'method' | 'after'
 
-interface Line {
+export interface Line {
   text: string
   heading: number // 1 to 6 for <h1> to <h6>, 7 for a line all in bold, 0 for any other
   list: number // which list it's an item of, or 0
@@ -32,7 +32,7 @@ const MORE = String.raw`(?:\s*[(（:：/].*|\s*\p{Script=Han}.*|\s+(?:for|you|we
 const HAN_MORE = String.raw`(?:\s*[(（:：/a-z].*)?`
 
 const INGREDIENTS = says(
-  `(?:(?:the|main|all|recipe|your)\\s+)*ingredients?${MORE}`, `(?:what |things )?you(?:['’]ll| will)? need${MORE}`,
+  `(?:(?:the|main|all|recipe|your)\\s+)*ingredients?(?:\\s+[a-d\\d])?${MORE}`, `(?:what |things )?you(?:['’]ll| will)? need${MORE}`,
   String.raw`\p{Script=Han}{0,8}(?:食材|材料|用料|配料|原料|主料|辅料|輔料|调料|調料|调味料|調味料|腌料|醃料|酱料|醬料)(?:清单|清單|准备|準備|表|明细)?${HAN_MORE}`,
   `(?:bahan(?:\\s*[-–]?\\s*bahan)?|ramuan)(?:\\s.{0,40})?${MORE}`,
   `(?:zutaten|ingrédients|ingredientes|ingredienti|ingrediënten|ingredienser|składniki|hozzávalók|ингредиенты|재료|ส่วนผสม|nguyên liệu)(?:\\s.{0,40})?${MORE}`,
@@ -44,11 +44,11 @@ const METHOD = says(
   `(?:zubereitung|préparation|preparación|elaboración|modo de prepar(?:o|ação)|preparazione|procedimento|bereiding(?:swijze)?|fremgangsmåde|gör så här|przygotowanie|elkészítés|приготовление|作り方|만드는 (?:법|방법)|วิธีทำ|cách làm)${MORE}`,
 )
 const AFTER = says(
-  `(?:(?:the|recipe|chef['’]?s?|cook['’]?s?|kitchen|helpful|storage|serving|top|pro|my|our|quick)\\s+)*(?:notes?|tips?|tips (?:and|&) tricks|equipment|video|comments?|reviews?|faqs?)`,
+  `(?:(?:the|recipe|chef['’]?s?|cook['’]?s?|kitchen|helpful|storage|serving|top|pro|my|our|quick)\\s+)*(?:notes?|tips?|tips (?:and|&) tricks|equipment|video|comments?|reviews?|faqs?|timestamps?|chapters)`,
   '\\d+ (?:comments?|replies|responses|thoughts)\\b.{0,80}', 'no comments\\b.{0,20}', '(?:leave|post|write|add) a (?:comment|reply|review)\\b.{0,30}',
   "(?:did you (?:make|try)|you (?:may|might) also|nutrition(?:al)?|related|subscribe|sign up|follow (?:us|me)|about (?:me|us|the author)|(?:filed|posted|published) (?:under|in|by|on)|(?:share|print|rate|pin|save) (?:this|it|on|recipe))\\b.{0,80}",
   'share|print|labels?(?:\\s*[:：].*)?',
-  String.raw`\p{Script=Han}{0,4}(?:小?贴士|小?貼士|小?窍门|小?竅門|小?提示|秘诀|秘訣|心得|注意事项|注意事項|备注|備註|营养成分|營養成分|评论|評論|留言|分享|标签|標籤|相关食谱|相關食譜|推荐|推薦)(?:\s*[:：(（].*)?`,
+  String.raw`\p{Script=Han}{0,4}(?:小?贴士|小?貼士|小?窍门|小?竅門|小?撇步|小?提示|秘诀|秘訣|心得|注意事项|注意事項|备注|備註|营养成分|營養成分|评论|評論|留言|分享|标签|標籤|相关食谱|相關食譜|推荐|推薦)(?:\s*[:：(（].*)?`,
   '(?:nota|petua|komen)(?:\\s*[:：].*)?',
 )
 // And what only a heading does.
@@ -57,7 +57,7 @@ const HEADINGS: [Kind, RegExp][] = [
   ['method', /^\W*(?:how to|to|let['’]s|how i) (?:make|cook|prepare|bake|assemble)\b|\b(?:method|directions|instructions)\W*$/i],
   ['after', /^\W*(?:.*\b(?:tips|notes|variations?|substitutions?|storage)|how to serve\b.*|(?:how )?to (?:store|freeze|reheat)\b.*|(?:what|why|can|is|are|more|frequently)\b.*)\W*$/i],
 ]
-function kindOf(text: string, heading: number): Kind | undefined {
+export function kindOf(text: string, heading: number): Kind | undefined {
   if (text.length > MAX_HEADING) return undefined
   if (INGREDIENTS.test(text)) return 'ingredients'
   if (METHOD.test(text)) return 'method'
@@ -70,7 +70,7 @@ const LEFT_OUT = new Set('button footer iframe nav noscript object script select
 
 const MEASURED = new RegExp(String.raw`[\d半一二两兩三四五六七八九十]\s*(?:${MEASURES})|^\d.{0,6}\b(?:inci|large|medium|small|packs?|packets?|cans?|tins?|jars?|bunch(?:es)?|sprigs?|stalks?|heads?|sticks?|handfuls?|knobs?|fillets?)\b`, 'iu')
 
-function amountIn(text: string): number {
+export function amountIn(text: string): number {
   if (text.length > MAX_ROW || text.endsWith('。')) return 0
   if (isAmount(text)) return /\p{L}/u.test(text) ? 1 : 0
   const { quantity, unit } = parseIngredientLine(text)
@@ -78,9 +78,9 @@ function amountIn(text: string): number {
 }
 
 const HAN = /\p{Script=Han}/gu // a word each
-const lengthOf = (text: string) => text.length + 2 * (text.match(HAN)?.length ?? 0)
+export const lengthOf = (text: string) => text.length + 2 * (text.match(HAN)?.length ?? 0)
 
-function lineOf(text: string, heading: number, list: number, numbered: boolean): Line {
+export function lineOf(text: string, heading: number, list: number, numbered: boolean): Line {
   const kind = list ? undefined : kindOf(text, heading)
   return { text, heading, list, numbered, kind, amount: kind ? 0 : amountIn(text) }
 }
@@ -146,12 +146,22 @@ function linesIn(html: string): Line[] {
 
 // The number a step starts with, what sets it apart, and what's after it: "1.
 // Mix", "1 Mix", "Step 1: Mix", "第一步 拌匀", or a line that's only the number.
-const NUMBERED = /^[^\p{L}\d①-⑳]*((?:step|langkah|步[骤驟])\s*|第\s*)?(\d{1,2}|[①-⑳]|[一二三四五六七八九十])(?!\d|[.,/]\d|[%°])\s*(步?\s*[-–.)）、．:：]*)\s*(.*)$/iu
+const NUMBERED = /^[^\p{L}\d①-⑳]*((?:step|langkah|[ée]tape|schritt|paso|passo|stap|步[骤驟])\s*|第\s*)?(\d{1,2}|[①-⑳]|[一二三四五六七八九十])(?!\d|[.,/]\d|[%°])\s*(步?\s*[-–.)）、．:：]*)\s*(.*)$/iu
 const HAN_NUMBERS = '一二三四五六七八九十'
 
+// How far into the numbering a line is: 2 and "Mix" for "2. Mix". It's bare
+// without so much as a full stop after it, when it may as well be an amount.
+export function numberOn(text: string): { number: number; bare: boolean; rest: string } | null {
+  const [, word = '', digits, mark, rest] = NUMBERED.exec(text) ?? []
+  if (!digits) return null
+  const circled = digits >= '①' && digits <= '⑳'
+  const number = HAN_NUMBERS.indexOf(digits) + 1 || (circled ? digits.charCodeAt(0) - '①'.charCodeAt(0) + 1 : Number(digits))
+  return { number, bare: !word && !mark && !circled && rest !== '', rest }
+}
+
 // Marks the steps whose own text numbers them, 1, 2, 3, and takes the numbers
-// off. Without so much as a full stop after it, a number may be an amount.
-function markSteps(lines: Line[]): Line[] {
+// off.
+export function markSteps(lines: Line[]): Line[] {
   const spent = new Set<Line>() // those that are only the number, which goes with the next line
   let run: { line: Line; next?: Line; text: string }[] = [], from = 0, plain = false
   const close = () => {
@@ -166,11 +176,9 @@ function markSteps(lines: Line[]): Line[] {
     run = []
   }
   lines.forEach((line, i) => {
-    const [, word = '', digits, mark, rest] = NUMBERED.exec(line.text) ?? []
-    if (!digits) return
-    const circled = digits >= '①'
-    const number = HAN_NUMBERS.indexOf(digits) + 1 || (circled ? digits.charCodeAt(0) - '①'.charCodeAt(0) + 1 : Number(digits))
-    const bare = !word && !mark && !circled && rest !== ''
+    const found = numberOn(line.text)
+    if (!found) return
+    const { number, bare, rest } = found
     if (number !== run.length + 1 || bare !== plain || i - from > (bare ? 2 : 12)) {
       if (number !== 1) return
       close()
@@ -279,13 +287,13 @@ const TIME = String.raw`((?:\d[\d.,/]*|[½¼¾])\s*(?:-\s*\d+\s*)?(?:(?:${HOURS}
 const FACTS: Record<string, RegExp[]> = {
   recipeYield: [
     /(?:\bserves|\bservings?(?! size)|\byields?|\bmakes|份量|份數|份数|分量|人数|人數|\bhidangan)\s*[:：]?\s*(?:about|approx\.?|约|約)?\s*(\d{1,3})(?!\d|\s*(?:g|ml|minutes?|mins?|k?cal)\b)/iu,
-    /(?<!\d)(\d{1,3})\s*(?:-\s*\d+\s*)?(?:servings?\b|portions?\b|people\b|persons?\b|orang\b|人份|人分)/iu,
+    /(?<!\d)(\d{1,3})\s*(?:-\s*\d+\s*)?(?:servings?\b|portions?\b|people\b|persons?\b|orang\b|人份|人分)/iu, /^\s*for (\d{1,2})\s*$/im,
   ],
   prepTime: [new RegExp(String.raw`(?:\bprep(?:aration)?(?: time)?|准备时间|準備時間|备料时间|\bpenyediaan)\s*[:：]?\s*${TIME}`, 'iu')],
   cookTime: [new RegExp(String.raw`(?:\b(?:cook(?:ing)?|bak(?:e|ing))(?: time)?|(?:烹饪|烹飪|烹调|烹調|料理|制作|製作|烘烤)(?:时间|時間)|\bmasak|\bmemasak)\s*[:：]?\s*${TIME}`, 'iu')],
 }
 
-function factsIn(lines: Line[]): Record<string, string> {
+export function factsIn(lines: { text: string }[]): Record<string, string> {
   const text = lines.map((line) => line.text.slice(0, MAX_HEADING)).join(' \n ')
   return Object.fromEntries(Object.entries(FACTS).flatMap(([fact, says]) => {
     const said = says.map((one) => one.exec(text)?.[1]).find(Boolean)
@@ -300,8 +308,9 @@ function nameIn(lines: Line[], title: string): string | undefined {
   return names.findLast((name) => !names.some((other) => other !== name && other.includes(name)))
 }
 
-export function writtenRecipe(html: string, title = ''): JsonLdNode | null {
-  const lines = markSteps(linesIn(html))
+export const writtenRecipe = (html: string, title = '') => recipeIn(markSteps(linesIn(html)), title)
+
+export function recipeIn(lines: Line[], title = ''): JsonLdNode | null {
   let best: { from: number; to: number; steps: string[] } | null = null, most = 1
   const consider = (from: number, to: number) => {
     const steps = stepsIn(lines, from, to)
@@ -339,8 +348,9 @@ export function writtenRecipe(html: string, title = ''): JsonLdNode | null {
 }
 
 // An amount on a line of its own goes with what it's of, before or after it.
-function joined(rows: string[]): string[] {
-  const amounts = rows.map(isAmount)
+// Two cloves may be an ingredient as well.
+export function joined(rows: string[]): string[] {
+  const amounts = rows.map((row, i) => isAmount(row) && !(i && /cloves?$/i.test(row) && amountIn(rows[i - 1])))
   if (!amounts.some(Boolean)) return rows
   const first = amounts[0]
   const out: string[] = []

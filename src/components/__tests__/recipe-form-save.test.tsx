@@ -251,6 +251,41 @@ describe('an import', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('says so when it was read from a text, with no page to open', () => {
+    render(<RecipeForm rooms={[]} />)
+    arrive({ ...imported, pasted: true, sourceUrl: '' })
+    expect(screen.getByRole('status')).toHaveTextContent('form.importedPasted')
+    expect(screen.queryByRole('link', { name: 'form.openPage' })).toBeNull()
+    expect(names()).toEqual(['flour'])
+  })
+
+  it('from a text without a name keeps the one that’s been typed', async () => {
+    render(<RecipeForm rooms={[]} />)
+    await type('form.title', 'Mum’s pancakes')
+    arrive({ ...imported, name: '', pasted: true, sourceUrl: '' })
+    expect(await screen.findByRole('dialog')).toHaveTextContent('form.replaceBodyUnnamed')
+    await userEvent.click(screen.getByRole('button', { name: 'form.replaceConfirm' }))
+    await waitFor(() => expect(names()).toEqual(['flour']))
+    expect(box('form.title')).toHaveValue('Mum’s pancakes')
+  })
+
+  // The link was tried first, and the message said to paste the page's text.
+  it('from the text of a page that couldn’t be read keeps that page’s link', async () => {
+    vi.mocked(saveRecipe).mockResolvedValue({ error: 'That name is taken' })
+    render(<RecipeForm rooms={[]} />)
+    const text = { ...imported, pasted: true, sourceUrl: '' }
+    arrive({ name: '', servings: null, ingredients: [], instructions: [], needsManualEntry: true, problem: 'refused', sourceUrl: 'https://example.com/x' })
+    arrive(text)
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(saveRecipe).toHaveBeenCalledOnce())
+    expect(sent().get('source_url')).toBe('https://example.com/x')
+    // The next text is of something else.
+    arrive({ ...text, name: 'Waffles' })
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(saveRecipe).toHaveBeenCalledTimes(2))
+    expect(sent().get('source_url')).toBe('')
+  })
+
   it('can be what the form opens with, as for a recipe someone shared', async () => {
     vi.mocked(saveRecipe).mockResolvedValue(null)
     render(<RecipeForm rooms={[]} imported={imported} />)

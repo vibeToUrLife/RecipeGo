@@ -1,9 +1,12 @@
 'use client'
 import { useState } from 'react'
-import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import type { ImportedRecipe } from '@/lib/recipe/types'
+import { MAX_PASTED } from '@/lib/recipe/limits'
+import { asLink } from '@/lib/recipe/link'
+import { isComposing } from '@/lib/ime'
 import { useT } from '@/components/i18n-provider'
 import { LinkIcon } from '@/components/icons'
 
@@ -16,19 +19,21 @@ function isImportedRecipe(v: unknown): v is ImportedRecipe {
   return Array.isArray(r.ingredients) && Array.isArray(r.instructions)
 }
 
-// What came back is the form's to use, and to say what came of it; what went
-// wrong on the way is said here.
+// Takes a link to a recipe, or the recipe itself as text. What came back is the
+// form's to use, and to say what came of it; what went wrong on the way is said
+// here. The text stays in the box, to check the form against.
 export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => void }) {
-  const [url, setUrl] = useState('')
+  const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const t = useT()
+  const isLink = asLink(text) !== null
 
   async function run() {
-    if (!url.trim() || busy) return
+    if (!text.trim() || busy) return
     setBusy(true)
     try {
       const res = await fetch('/api/import-recipe', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, MAX_PASTED) }),
       })
       const data: unknown = await res.json().catch(() => null)
 
@@ -41,6 +46,8 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
           toast.error(t('form.importRateLimited', { n: Number.isFinite(retry) && retry > 0 ? retry : 60 }))
         } else if (res.status === 400) {
           toast.error(t('form.importBadUrl'))
+        } else if (res.status === 422) {
+          toast.error(t('form.importNoRecipe'))
         } else if (res.status !== 401) { // signed out, which components/watch-answers.tsx says
           toast.error(t('form.importFailed'))
         }
@@ -62,21 +69,27 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
 
   return (
     <div className="mb-5 rounded-xl border-2 border-dashed border-primary/30 bg-accent/10 p-4">
-      <p className="flex items-center gap-1.5 text-sm font-semibold"><LinkIcon className="text-primary" />{t('form.importTitle')}</p>
-      <p className="mb-3 text-xs text-muted-foreground">
+      <label htmlFor="import-text" className="flex items-center gap-1.5 text-sm font-semibold"><LinkIcon className="text-primary" />{t('form.importTitle')}</label>
+      <p id="import-hint" className="mb-3 text-xs text-muted-foreground">
         {t('form.importHint')}
       </p>
-      <div className="flex gap-2">
-        <Input
-          type="url"
-          inputMode="url"
-          placeholder="https://example.com/best-pancakes"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); run() } }}
-        />
-        <Button type="button" onClick={run} disabled={busy}>{busy ? t('form.importing') : t('form.import')}</Button>
-      </div>
+      <Textarea
+        id="import-text"
+        aria-describedby="import-hint"
+        className="max-h-48"
+        placeholder={t('form.importPlaceholder')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        enterKeyHint={isLink ? 'go' : 'enter'}
+        // Enter goes for a link, as it did when there could only be one. In a
+        // text it's a new line, and with Ctrl or ⌘ it goes for that as well.
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || isComposing(e) || !(isLink || e.ctrlKey || e.metaKey)) return
+          e.preventDefault()
+          run()
+        }}
+      />
+      <Button type="button" className="mt-2 w-full sm:w-auto" onClick={run} disabled={busy}>{busy ? t('form.importing') : t('form.import')}</Button>
     </div>
   )
 }

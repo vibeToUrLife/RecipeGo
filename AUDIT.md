@@ -502,8 +502,8 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,481 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 201 checks on a real database (who may do what, saves, limits,
+- **1,654 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 272 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
