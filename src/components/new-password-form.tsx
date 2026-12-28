@@ -10,11 +10,14 @@ import { fromBase64Url } from '@/lib/base64url'
 import { forgetAllUnsaved } from '@/lib/recipe/form-values'
 import { page } from '@/lib/recover'
 
-// What the link in the email brings along after the "#". It's read once, as it's
-// taken out of the address next, so as not to be left there, nor in the browser's
-// history, for whoever uses it after them. Unknown to the server.
+// What the link in the email brings along after the "#", unknown to the server.
+// It's read once, as it's taken out of the address next, so as not to be left
+// there, nor in the browser's list of pages, for whoever uses it after them.
+// This page can still get at it for an hour: a phone often loads a page anew
+// when they come back to it from another app, and the link only works once.
+const AN_HOUR = 60 * 60 * 1000
 let brought: string | null = null
-const readOnce = () => (brought ??= location.hash)
+const readOnce = () => (brought ??= location.hash || (history.state?.until > Date.now() ? history.state.brought : ''))
 
 // The keys to their account, good for an hour. Whose it is only gets checked
 // once they're used, but it's shown from the start: it needn't be the account
@@ -39,7 +42,7 @@ export function NewPasswordForm() {
   const hash = useSyncExternalStore(() => () => {}, readOnce, () => null)
   const keys = hash === null ? null : keysIn(hash)
   useEffect(() => {
-    if (hash) history.replaceState(null, '', location.pathname)
+    if (hash && location.hash) history.replaceState({ brought: hash, until: Date.now() + AN_HOUR }, '', location.pathname)
   }, [hash])
 
   const [{ error, leaving }, submit, saving] = useActionState(async (_: State, form: FormData): Promise<State> => {
@@ -57,10 +60,13 @@ export function NewPasswordForm() {
   }, {})
 
   if (hash === null) return null
+  // Supabase says when a link is no good any more. Without a word from it, they
+  // didn't come by the link, or its keys are gone.
+  const none = keys ? null : t(/[#&]error=/.test(hash) ? 'newPassword.expired' : 'newPassword.noLink')
   return (
     <form action={submit} className="space-y-4">
-      {(error || !keys) && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error || t('newPassword.expired')}</p>
+      {(error || none) && (
+        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error || none}</p>
       )}
       {keys && (
         <>

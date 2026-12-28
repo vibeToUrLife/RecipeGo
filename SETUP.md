@@ -434,6 +434,9 @@ Supabase's own mail service only writes to the project's members, and only a cou
 **The link in an email leads to the login page, or to localhost**
 `https://<your-app>.vercel.app/auth/callback` isn't among the Redirect URLs, or the Site URL is still `http://localhost:3000`: Supabase → **Authentication → URL Configuration**.
 
+**"That link has expired, or was used already"**
+Each link works once, and for an hour. Asking for another one makes those before it useless: open the newest email's. After signing up it usually means the address is confirmed already, so just log in. Some mail services, mostly at work or school, [open every link before you do](https://supabase.com/docs/guides/auth/auth-email-templates#email-prefetching) to check it, which uses it up: a new password can't be set by email with such an address, so use another one, or continue with Google.
+
 **Image upload fails**
 The message on the toast says which limit you hit:
 

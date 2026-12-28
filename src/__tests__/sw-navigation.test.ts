@@ -222,7 +222,9 @@ describe('the welcome animation, from the service worker', () => {
     // Held: with no React here to time it, it stays until the page takes over.
     expect(welcome).toContain('<div aria-hidden="true" data-testid="splash" class="splash splash--held"><div class="splash-inner">')
     expect(welcome).toContain('<p class="splash-tagline">把菜谱变成购物清单</p></div></div>')
-    expect(welcome).toMatch(/<script>location\.replace\('\/\?launch'\)<\/script><\/body><\/html>$/)
+    // On to the page proper, with what's after the "#": the keys a link in an
+    // email brings along, if it could only lead to the site's own address.
+    expect(welcome).toMatch(/<script>location\.replace\('\/\?launch' \+ location\.hash\)<\/script><\/body><\/html>$/)
     // Nothing of the page itself, nor its scripts.
     for (const left of ['Southbay Kitchen', 'main.js', '__next_f', 'early()']) expect(welcome).not.toContain(left)
     expect(await kept(caches, 'files-v1')).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/fraunces.woff2`]))

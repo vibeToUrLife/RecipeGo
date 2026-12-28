@@ -38,10 +38,19 @@ it('else to the room used last', async () => {
   expect(await arrive('code=c1')).toBe('https://recipego.test/rooms/22222222-2222-4222-8222-222222222222')
 })
 
-// The rest of the address, which only the browser sees, goes along with it.
+// Only the browser sees what's after the "#": it's handed on by the page itself,
+// as some browsers lose it over a second redirect.
 it('goes on to set a new password when there’s nothing for the server to see', async () => {
-  expect(await arrive('')).toBe('https://recipego.test/login/new-password')
+  jar.set('after_google', '/plan')
+  const res = await GET(new Request('http://10.0.0.1:3000/auth/callback'))
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+  const script = /<script>(.*)<\/script>/.exec(await res.text())![1]
+  const replace = vi.fn()
+  new Function('location', script)({ hash: '#access_token=a1&refresh_token=r1&type=recovery', replace })
+  expect(replace).toHaveBeenCalledExactlyOnceWith('/login/new-password#access_token=a1&refresh_token=r1&type=recovery')
   expect(exchange).not.toHaveBeenCalled()
+  expect(jar.has('after_google')).toBe(false)
 })
 
 it('goes back to the login page, which says why, when it doesn’t work out', async () => {

@@ -305,7 +305,7 @@ function welcomePage(html) {
   return '<!doctype html>' + htmlTag +
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RecipeGo</title>' +
     colours.join('') + sheets.join('') + `<script>${WELCOME_SCRIPT}</script></head>` +
-    bodyTag + splash + "<script>location.replace('/?launch')</script></body></html>"
+    bodyTag + splash + "<script>location.replace('/?launch' + location.hash)</script></body></html>"
 }
 
 async function offlinePage() {

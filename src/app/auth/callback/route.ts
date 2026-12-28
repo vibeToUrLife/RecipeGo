@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       return NextResponse.redirect(site + home)
     }
   }
-  if (!code && !searchParams.has('error') && !searchParams.has('error_code')) return NextResponse.redirect(site + NEW_PASSWORD)
+  if (!code && !searchParams.has('error') && !searchParams.has('error_code')) return toNewPassword()
   // Back to the login page, which says so. The usual reasons: they changed
   // their mind at Google; the link had been used, or was too old; or it was
   // opened in another browser than the one they signed up in, in which case the
@@ -34,3 +34,10 @@ export async function GET(request: Request) {
   const notice = searchParams.get('error_code') === 'otp_expired' ? 'link-expired' : 'not-finished'
   return NextResponse.redirect(`${site}/login?notice=${notice}`)
 }
+
+// A page that goes on by itself, rather than a redirect: not every browser takes
+// what's after the "#" along over a second one, and the link is used up by then.
+const toNewPassword = () => new Response(
+  `<!doctype html><meta name="color-scheme" content="light dark"><title>RecipeGo</title><script>location.replace('${NEW_PASSWORD}' + location.hash)</script>`,
+  { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+)

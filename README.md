@@ -120,7 +120,7 @@ Google OAuth is optional — the app also supports email/password sign-in. To ad
 
 By default, Supabase sends a confirmation email on sign-up. The confirmation link routes through `/auth/callback`, which exchanges the token for a session and redirects the user into the app.
 
-**Forgot your password?** on the login page sends a link too. It leads through `/auth/callback` to `/login/new-password`, and works in any browser, not only the one it was asked for in.
+**Forgot your password?** on the login page sends a link too. It leads through `/auth/callback` to `/login/new-password`, and works once, in any browser, not only the one it was asked for in. The page it opens can be loaded anew for an hour.
 
 Supabase's own mail service only writes to the project's members, a couple of times an hour. Before sharing the app, have it send through one of your own: see [SETUP.md](SETUP.md#before-you-share-it-email).
 

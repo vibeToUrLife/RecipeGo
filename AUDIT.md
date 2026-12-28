@@ -502,7 +502,7 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,475 passing tests** (128 at the audit) over the logic, the components, the server actions
+- **1,479 passing tests** (128 at the audit) over the logic, the components, the server actions
   and the service worker, and 201 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
@@ -550,7 +550,7 @@ unless it only shows on a real screen.
 | **Import, pages without recipe data** | A page that only shows its recipe to readers gave nothing but a title | Read from its older markup (`microdata.ts`), or from its text by its headings and amounts, in English, Chinese and Malay (`written.ts`); the form then says to check it against the page |
 | **What's typed** | Lost when a save, an invite or an item was refused or found no signal, when an import came in over it, or when a new version went out | Stays in its box, a recipe's even over a reload; an import asks first |
 | **Signing in** | Didn't come back to the page asked for; an outage of the sign-in service signed people out; signing out did so on every device | Comes back; an outage asks to try again; signs out this browser |
-| **Email and passwords** | Whoever forgot their password was locked out for good; when no email could be sent, signing up didn't say so. That's how it is for anyone outside the project until it's given a mail server of its own | A link by email sets a new password, in whichever browser it's opened; the form says what's the matter and what else they can do, and SETUP.md how to set up email |
+| **Email and passwords** | Whoever forgot their password was locked out for good; when no email could be sent, signing up didn't say so. That's how it is for anyone outside the project until it's given a mail server of its own | A link by email sets a new password, in whichever browser it's opened, also after a phone has loaded the page anew; the form says what's the matter and what else they can do, and SETUP.md how to set up email |
 | **No signal** | Unlocking the phone, or someone else's change, replaced the plan with the offline page; a failed load overwrote the list kept for the shop; many buttons failed without a word; a tick waiting for a signal went out as whoever signed in next on that phone, and was lost | The page stays; the kept list too; every button says when it failed; a tick waits for whoever made it |
 | **Dates** | "Today" and "this week" went by the server's clock: last week's plan until 8 on a Monday morning in Malaysia | By the clock where the person is |
 | **On a phone** | Pop-ups taller than the screen lost their buttons; long names widened pages; the Back button did nothing on a page opened by itself; "Spin again" couldn't be tapped at some angles | All reachable |
