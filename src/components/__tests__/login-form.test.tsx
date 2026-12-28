@@ -90,9 +90,9 @@ describe('LoginForm', () => {
     const replace = vi.spyOn(page, 'replace')
     beforeEach(() => { replace.mockImplementation(() => {}) })
     afterEach(() => history.replaceState(null, '', '/'))
-    const arrive = (hash: string) => {
+    const arrive = (hash: string, notice?: string) => {
       history.replaceState(null, '', `/login${hash}`)
-      render(<LoginForm next={null} />)
+      render(<LoginForm next={null} notice={notice} />)
     }
 
     it.each(['#access_token=a1&refresh_token=r1&type=recovery', '#error=access_denied&error_code=otp_expired'])('goes on to set a new password: %s', (hash) => {
@@ -103,6 +103,14 @@ describe('LoginForm', () => {
     it('stays with nothing to go on', () => {
       arrive('#main')
       expect(replace).not.toHaveBeenCalled()
+    })
+
+    // A used link to confirm an account, or Google saying no: Supabase puts the
+    // reason after the "#" as well, and the browser takes that along to here.
+    it('stays to say what the notice says, not that a password has to be set', () => {
+      arrive('#error=access_denied&error_code=otp_expired', 'That link was used already')
+      expect(replace).not.toHaveBeenCalled()
+      expect(screen.getByRole('status')).toHaveTextContent('That link was used already')
     })
   })
 

@@ -31,10 +31,12 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
     { message: notice },
   )
   // The link to set a new password leads here if it isn't allowed to lead
-  // straight to /auth/callback (Supabase → URL Configuration).
+  // straight to /auth/callback (Supabase → URL Configuration). With a notice,
+  // what's after the "#" is about that: a link to confirm an account that had
+  // been used, or Google's refusal, ended up as a password to set.
   useEffect(() => {
-    if (/[#&](access_token|error_code)=/.test(location.hash)) page.replace(NEW_PASSWORD + location.hash)
-  }, [])
+    if (!notice && /[#&](access_token|error_code)=/.test(location.hash)) page.replace(NEW_PASSWORD + location.hash)
+  }, [notice])
   return (
     <form action={submit} className="space-y-4">
       {state.error && (
