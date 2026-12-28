@@ -41,14 +41,16 @@ function onChange(changed: () => void) {
 // Once the keyboard has gone, iOS 26 can leave what's pinned to the foot of the
 // screen up where that was, taking the page to be shown further down than it is
 // (https://bugs.webkit.org/show_bug.cgi?id=297779). Scrolling makes it look
-// again: a pixel, and back. Where nothing is wrong, nothing is done.
+// again: a pixel, and back, from wherever the page is by then, as another may
+// have been opened. Where nothing is wrong, nothing is done; nor when it's up
+// again, for another box, which the browser is bringing into view itself.
 const LOOK_AGAIN_MS = [50, 400] // as it goes, and once it has gone
 function settle() {
   const seen = window.visualViewport
-  if (!seen || seen.scale > 1.01 || (seen.offsetTop < 1 && seen.height > window.innerHeight - 1)) return
-  const { scrollX, scrollY } = window
-  window.scrollTo(scrollX, scrollY + (scrollY > 0 ? -1 : 1))
-  requestAnimationFrame(() => window.scrollTo(scrollX, scrollY))
+  if (!seen || seen.scale > 1.01 || (seen.offsetTop < 1 && seen.height > window.innerHeight - 1) || keyboardUp()) return
+  const by = window.scrollY > 0 ? -1 : 1
+  window.scrollBy(0, by)
+  requestAnimationFrame(() => window.scrollBy(0, -by))
 }
 
 export function useKeyboardUp(): boolean {

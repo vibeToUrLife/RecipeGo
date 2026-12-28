@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The part of the page that shows on a phone 390px wide, 844px tall.
@@ -18,8 +18,12 @@ beforeEach(async () => {
   // It remembers the most that has shown.
   vi.resetModules()
   useKeyboardUp = (await import('@/lib/use-keyboard-up')).useKeyboardUp
+  vi.useFakeTimers()
 })
 afterEach(() => {
+  // It looks again after the keyboard has gone, or its page has: not after the
+  // test has, too, when there's no window to look at.
+  cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -89,27 +93,54 @@ describe('useKeyboardUp', () => {
 
 // iOS 26 can leave the page shown further down than it is.
 describe('once the keyboard has gone', () => {
+  const scrolling = () => vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  const wait = () => act(() => vi.advanceTimersByTime(1000))
   const putAway = (left: Partial<Seen>) => {
-    vi.useFakeTimers()
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16))
-    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const scrolled = scrolling()
     up()
     focus('box')
     show({ height: 508, offsetTop: 100 })
     expect(scrolled).not.toHaveBeenCalled()
     show({ height: 844, offsetTop: 0, ...left })
-    act(() => vi.advanceTimersByTime(1000))
+    wait()
     return scrolled.mock.calls
   }
 
   it('nudges the page, which puts it right, and back', () => {
     vi.stubGlobal('scrollY', 300)
-    expect(putAway({ offsetTop: 24 })).toEqual([[0, 299], [0, 300], [0, 299], [0, 300]])
+    expect(putAway({ offsetTop: 24 })).toEqual([[0, -1], [0, 1], [0, -1], [0, 1]])
   })
 
   it('nudges it down when it’s at its top, where up is nowhere to go', () => {
     vi.stubGlobal('scrollY', 0)
-    expect(putAway({ offsetTop: 24 })).toEqual([[0, 1], [0, 0], [0, 1], [0, 0]])
+    expect(putAway({ offsetTop: 24 })).toEqual([[0, 1], [0, -1], [0, 1], [0, -1]])
+  })
+
+  it('nudges the page that’s there instead, when the box went with its page', () => {
+    vi.stubGlobal('scrollY', 0)
+    const scrolled = scrolling()
+    const { unmount } = renderHook(() => useKeyboardUp())
+    focus('box')
+    show({ height: 508, offsetTop: 100 })
+    unmount()
+    document.body.innerHTML = ''
+    show({ height: 844, offsetTop: 24 })
+    wait()
+    expect(scrolled).toHaveBeenCalledTimes(4)
+  })
+
+  // The browser brings that one into view by itself, and is in the middle of it.
+  it('leaves it alone when it’s up again, for another box', () => {
+    const scrolled = scrolling()
+    const now = up()
+    focus('box')
+    show({ height: 508, offsetTop: 100 })
+    act(() => document.getElementById('box')!.blur())
+    expect(now.current).toBe(false)
+    focus('long')
+    expect(now.current).toBe(true)
+    wait()
+    expect(scrolled).not.toHaveBeenCalled()
   })
 
   it('nudges it too when less shows than there’s room for', () => {
