@@ -30,19 +30,16 @@ const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name 
 const box = () => screen.getByPlaceholderText<HTMLInputElement>('home.searchPlaceholder')
 
 beforeEach(() => { for (const list of [null, 'room-1', 'room-2']) keepLook(list, EVERYTHING) })
-afterEach(() => { document.querySelectorAll('body > header, body > nav').forEach((el) => el.remove()) })
+afterEach(() => document.querySelector('body > header')?.remove())
 
 describe('RecipeLibrary search', () => {
-  it('stays pinned just under the header and the pill row pinned there', () => {
-    // What's pinned to the top: a 61px header, and a 44px pill row under it.
-    document.body.insertAdjacentHTML('afterbegin',
-      '<header style="position: sticky; top: 0px"></header><nav style="position: sticky; top: 61px"></nav>')
-    Object.defineProperty(document.querySelector('header'), 'offsetHeight', { value: 61 })
-    Object.defineProperty(document.querySelector('nav'), 'offsetHeight', { value: 44 })
+  it('stays pinned just under the header', () => {
+    document.body.insertAdjacentHTML('afterbegin', '<header></header>')
+    Object.defineProperty(document.querySelector('header'), 'offsetHeight', { value: 55 })
 
     render(<RecipeLibrary recipes={recipes} />)
     expect(toolbar()).toHaveClass('sticky')
-    expect(toolbar()).toHaveStyle({ top: '105px' })
+    expect(toolbar()).toHaveStyle({ top: '55px' })
   })
 
   it('keeps the search and its buttons to one line, so pinned it stays one row tall', () => {

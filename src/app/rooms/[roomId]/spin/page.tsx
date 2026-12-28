@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
-import { RoomSubNav } from '@/components/room-subnav'
 import { getRoom } from '@/lib/data/rooms'
 import { listLibraryRecipes } from '@/lib/data/recipes'
 import { SpinWheel } from '@/components/spin-wheel'
@@ -20,7 +19,6 @@ export default async function RoomSpinPage({ params }: { params: Promise<{ roomI
           <h1 className="mt-1 font-serif text-3xl">{t('spin.title')}</h1>
           <p className="mt-2 text-sm">{t('spin.subtitle')}</p>
         </section>
-        <RoomSubNav roomId={roomId} />
         <SpinWheel recipes={recipes} roomId={roomId} />
       </main>
     </>

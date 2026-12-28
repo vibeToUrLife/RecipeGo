@@ -5,7 +5,7 @@ import { PlannedMeal } from '@/components/planned-meal'
 import { toast } from 'sonner'
 import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
 import { DWELL_MS, DWELL_OVER_TARGET_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
-import { pinnedHeight } from '@/lib/pinned-height'
+import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 // The chip pulls in plan server actions, and the recipe-view modal —
@@ -23,9 +23,9 @@ vi.mock('@/components/recipe-view-dialog', () => ({
     <div data-testid="recipe-view">viewing {recipeId}</div>
   ),
 }))
-// How far down what's pinned to the top of the screen reaches: nothing, as
+// How much of the screen what's pinned to its top and its foot takes: nothing, as
 // jsdom lays nothing out, unless a test says otherwise.
-vi.mock('@/lib/pinned-height', () => ({ pinnedHeight: vi.fn(() => 0) }))
+vi.mock('@/lib/pinned-height', () => ({ pinnedHeight: vi.fn(() => 0), pinnedFoot: vi.fn(() => 0) }))
 
 const entry: MealPlanEntryView = {
   id: 'e1',
@@ -288,6 +288,7 @@ describe('PlannedMeal dragging', () => {
     scrolled = []
     vi.spyOn(window, 'scrollBy').mockImplementation(((_x: number, by: number) => { scrolled.push(by) }) as typeof window.scrollBy)
     vi.mocked(pinnedHeight).mockReturnValue(0)
+    vi.mocked(pinnedFoot).mockReturnValue(0)
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
     vi.stubGlobal('cancelAnimationFrame', () => {})
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => under })
@@ -394,6 +395,21 @@ describe('PlannedMeal dragging', () => {
     frames60(0, UP_TO_SPEED)
     expect(scrolled.length).toBeGreaterThan(0)
     expect(scrolled.every((by) => by < 0)).toBe(true)
+  })
+
+  it('scrolls it down while it’s held near the bottom, counting from above a phone’s bar of pages', () => {
+    render(<PlannedMeal {...props()} />)
+    const held = window.innerHeight - 130 // well inside the screen
+    carry(300, held)
+    frames60(0, UP_TO_SPEED)
+    expect(scrolled).toEqual([])
+    finger('touchend', 20, held)
+    // With a bar 91px tall, that's a little way above it.
+    vi.mocked(pinnedFoot).mockReturnValue(91)
+    carry(300, held)
+    frames60(0, UP_TO_SPEED)
+    expect(scrolled.length).toBeGreaterThan(0)
+    expect(scrolled.every((by) => by > 0)).toBe(true)
   })
 
   it('waits a moment over a slot near the edge, which the finger may be there to drop on, then gets going gently', () => {

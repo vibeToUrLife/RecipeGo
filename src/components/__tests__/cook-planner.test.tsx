@@ -59,10 +59,11 @@ describe('what there is at home', () => {
     expect(screen.getByText('cook.roomIngredients')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^butter$/ }))
     expect(setPantryItemAction).toHaveBeenCalledWith('room-1', 'butter', true)
-    await userEvent.click(screen.getByRole('button', { name: 'cook.removeAria Eggs' }))
-    expect(setPantryItemAction).toHaveBeenCalledWith('room-1', 'eggs', false)
     await userEvent.type(amountOf('Eggs'), ' left{Enter}')
     expect(setPantryAmountAction).toHaveBeenCalledWith('room-1', 'eggs', '3 left')
+    // Last, as it's gone from the page from here on.
+    await userEvent.click(screen.getByRole('button', { name: 'cook.removeAria Eggs' }))
+    expect(setPantryItemAction).toHaveBeenCalledWith('room-1', 'eggs', false)
   })
 
   // It used to keep what it had on opening: what someone else bought showed only

@@ -303,10 +303,17 @@ function welcomePage(html) {
   const splash = html.slice(start, end).replace('class="splash"', 'class="splash splash--held"')
   const colours = head.match(/<meta[^>]*name="theme-color"[^>]*>/g) ?? []
   return '<!doctype html>' + htmlTag +
-    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RecipeGo</title>' +
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>RecipeGo</title>' +
     colours.join('') + sheets.join('') + `<script>${WELCOME_SCRIPT}</script></head>` +
     bodyTag + splash + "<script>location.replace('/?launch' + location.hash)</script></body></html>"
 }
+
+// Going back from it to the page before may change only the address, and leave
+// this one showing: the app puts the address of a page it's going to in place
+// before it finds there's no signal, so the browser takes the two for one page.
+// So it loads what's at the address it's given; and, once there's a signal
+// again, what was asked for in the first place.
+const OFFLINE_SCRIPT = "for (const what of ['popstate', 'online']) addEventListener(what, () => location.reload())"
 
 async function offlinePage() {
   const pages = await caches.open(PAGES)
@@ -333,5 +340,5 @@ async function offlinePage() {
   a { color: var(--accent); font-size: 1.1rem; }
   li { margin: .5rem 0; }
 </style></head>
-<body><h1>没有网络 · Offline</h1>${lists}</body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+<body><h1>没有网络 · Offline</h1>${lists}<script>${OFFLINE_SCRIPT}</script></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }

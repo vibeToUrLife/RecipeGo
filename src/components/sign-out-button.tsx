@@ -5,7 +5,8 @@ import { useT } from '@/components/i18n-provider'
 import { page } from '@/lib/recover'
 import { forgetAllUnsaved } from '@/lib/recipe/form-values'
 
-export function SignOutButton({ className }: { className?: string }) {
+// What signs them out, and whether it's under way.
+export function useSignOut() {
   const t = useT()
   const [leaving, start] = useTransition()
   const leave = () => start(async () => {
@@ -19,5 +20,11 @@ export function SignOutButton({ className }: { className?: string }) {
     forgetAllUnsaved()
     page.open('/login')
   })
+  return { leaving, leave }
+}
+
+export function SignOutButton({ className }: { className?: string }) {
+  const t = useT()
+  const { leaving, leave } = useSignOut()
   return <button type="button" onClick={leave} disabled={leaving} className={className}>{t('nav.signOut')}</button>
 }

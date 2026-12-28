@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
-import { RoomSubNav } from '@/components/room-subnav'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MemberRow } from '@/components/member-row'
 import { RoomExitButton } from '@/components/room-exit-button'
@@ -41,8 +40,6 @@ export default async function MembersPage({
       <AppNav />
       <main className="mx-auto max-w-2xl px-4 py-6">
         <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.membersTitle', { room: room.name })}</h1>
-
-        <RoomSubNav roomId={roomId} />
 
         {/* Members list */}
         <Card className="mb-8">

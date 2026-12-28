@@ -129,7 +129,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur">
+      <header className="edge-to-edge sticky top-0 z-30 border-b bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3">
           <Button variant="ghost" size="icon" onClick={exit} aria-label={t('cookMode.exit')}>
             <X className="size-5" />
@@ -190,8 +190,8 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
         </main>
       </div>
 
-      <footer className="sticky bottom-0 border-t bg-card/90 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+      <footer className="edge-to-edge sticky bottom-[calc(var(--foot)-var(--foot-most))] border-t bg-card/90 pt-3 pb-[max(0.75rem,var(--foot-most))] backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4">
           {/* Deliberately oversized: these get tapped with a knuckle. */}
           <Button variant="outline" size="lg" className="h-12 px-5 text-base" onClick={prev} disabled={index === 0}>
             <ChevronLeft className="size-5" /> {t('cookMode.prev')}
@@ -216,7 +216,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             aria-label={t('common.close')}
             onClick={closePanel}
           />
-          <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card p-4">
+          <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,var(--foot-most))] pl-[max(1rem,env(safe-area-inset-left))]">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-serif text-lg text-primary">{t('detail.ingredients')}</h2>
               <Button variant="ghost" size="icon" onClick={closePanel} aria-label={t('common.close')}>

@@ -74,6 +74,11 @@ describe.each([['light', ':root'], ['dark', '.dark']])('in the %s theme', (_, se
     expect(contrast(colour(text), colour(behind))).toBeGreaterThanOrEqual(ENOUGH)
   })
 
+  // The tab they're on, in a phone's bar of pages. For a shape, 3 is enough.
+  it('the icon of the page they’re on can be seen on its pill', () => {
+    expect(contrast(colour('primary'), tint(colour('primary'), 0.12, colour('card')))).toBeGreaterThanOrEqual(3)
+  })
+
   it.each(['background', 'card', 'popover'])('an error can be read in its box on %s', (behind) => {
     expect(contrast(colour('destructive'), tint(colour('destructive'), 0.1, colour(behind)))).toBeGreaterThanOrEqual(ENOUGH)
   })

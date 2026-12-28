@@ -277,7 +277,7 @@ describe('WeekPlanner today', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-    document.querySelectorAll('body > header, body > nav').forEach((el) => el.remove())
+    document.querySelector('body > header')?.remove()
   })
 
   const todayCard = () => document.querySelector<HTMLElement>('[aria-current="date"]')
@@ -301,17 +301,14 @@ describe('WeekPlanner today', () => {
     expect(screen.queryByText('plan.today')).toBeNull()
   })
 
-  it("brings today's card up under the header and the pill row pinned there", () => {
-    // What's pinned to the top: a 61px header, and a 44px pill row under it.
-    document.body.insertAdjacentHTML('beforeend',
-      '<header style="position: sticky; top: 0px"></header><nav style="position: sticky; top: 61px"></nav>')
+  it("brings today's card up under the header pinned there", () => {
+    document.body.insertAdjacentHTML('beforeend', '<header></header>')
     Object.defineProperty(document.querySelector('header'), 'offsetHeight', { value: 61 })
-    Object.defineProperty(document.querySelector('nav'), 'offsetHeight', { value: 44 })
     placeToday(1500)
     const scrollTo = spyScroll()
 
     render(<WeekPlanner {...week} />)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - 61 - 44 - 12 })
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - 61 - 12 })
   })
 
   it("leaves the page alone when today's card is already in the top half of the screen", () => {

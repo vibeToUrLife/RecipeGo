@@ -2,6 +2,15 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* A phone on its side. */
+@custom-variant low (@media (height < 30rem));
+
+/* A strip right across the screen, the header say: it reaches the edges, beside
+   the camera too, though the page (body, below) and what's in it stay clear. */
+@utility edge-to-edge {
+  margin-inline: calc(-1 * env(safe-area-inset-left, 0px)) calc(-1 * env(safe-area-inset-right, 0px));
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -56,6 +65,20 @@
      down from the primary, as its cream text is hard to read on the accent. */
   --banner-from: var(--primary);
   --banner-to: oklch(0.47 0.125 40);
+
+  /* The strip at the foot of a phone's screen that's the phone's own (an
+     iPhone's home bar, Android's gesture bar). The page reaches under it
+     (viewportFit, in layout.tsx), and what's pinned there keeps clear of it.
+     --foot is how much of it is over the page. Chrome on Android changes that
+     while the page scrolls, as its own bars come and go, so what's pinned is
+     as tall as --foot-most, the most it gets to, and is pushed that much less
+     --foot off the screen, rather than growing and shrinking all the while. */
+  --foot: env(safe-area-inset-bottom, 0px);
+  --foot-most: env(safe-area-max-inset-bottom, env(safe-area-inset-bottom, 0px));
+  /* How tall the bar with the main pages is, over that (components/bottom-nav.tsx). */
+  --bottom-nav: 3.5rem;
+  /* How much of the foot of the screen is taken, by both where there's a bar. */
+  --pinned-foot: var(--foot-most);
 }
 
 .dark {
@@ -93,8 +116,24 @@
   body { @apply bg-background text-foreground font-sans wrap-break-word; }
   h1, h2, h3, h4 { @apply font-serif; }
   /* What the browser scrolls to by itself (a box left empty, on saving) stops
-     below the bar at the top, with its label, instead of under it. */
-  html { scroll-padding-top: 5.5rem; }
+     below the bar at the top, with its label, instead of under it; and above
+     the one at the bottom. */
+  html { scroll-padding-top: 5.5rem; scroll-padding-bottom: calc(var(--pinned-foot) + 1rem); }
+}
+
+/* On a phone the main pages are at the foot of the screen. Pages with a header
+   end above what's pinned there. On its side a phone has little height to
+   spare, so there the bar is lower (its icons beside their names), and the
+   page keeps clear of the camera and the round corners at its sides. */
+@media screen {
+  body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+  body:has(> header) { padding-bottom: var(--pinned-foot); }
+}
+@media screen and (width < 64rem) {
+  :root:has([data-bottom-nav]) { --pinned-foot: calc(var(--bottom-nav) + var(--foot-most)); }
+}
+@media (height < 30rem) {
+  :root { --bottom-nav: 2.5rem; }
 }
 
 /* What a toast says, a little darker than sonner has it in its light theme:

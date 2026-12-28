@@ -1,0 +1,125 @@
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// The part of the page that shows on a phone 390px wide, 844px tall.
+class Seen extends EventTarget {
+  width = 390
+  height = 844
+  scale = 1
+  offsetTop = 0
+}
+let seen: Seen
+let useKeyboardUp: typeof import('@/lib/use-keyboard-up').useKeyboardUp
+beforeEach(async () => {
+  seen = new Seen()
+  vi.stubGlobal('visualViewport', seen)
+  vi.stubGlobal('innerHeight', 844)
+  document.body.innerHTML = '<input id="box"><textarea id="long"></textarea><input id="tick" type="checkbox"><select id="pick"></select><button id="add"></button>'
+  // It remembers the most that has shown.
+  vi.resetModules()
+  useKeyboardUp = (await import('@/lib/use-keyboard-up')).useKeyboardUp
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+const focus = (id: string) => act(() => document.getElementById(id)!.focus())
+const show = (what: Partial<Seen>) => act(() => {
+  Object.assign(seen, what)
+  seen.dispatchEvent(new Event('resize'))
+})
+const up = () => renderHook(() => useKeyboardUp()).result
+
+describe('useKeyboardUp', () => {
+  it.each(['box', 'long'])('is up when there’s much less to see while something is typed in (%s)', (id) => {
+    const now = up()
+    focus(id)
+    expect(now.current).toBe(false)
+    show({ height: 508 })
+    expect(now.current).toBe(true)
+    act(() => document.getElementById(id)!.blur())
+    expect(now.current).toBe(false)
+  })
+
+  it('is down once put away, the box still in focus', () => {
+    const now = up()
+    focus('box')
+    show({ height: 508 })
+    show({ height: 844 })
+    expect(now.current).toBe(false)
+  })
+
+  // In an app on an iPhone's home screen the window can shrink along with it.
+  it('goes by what showed before, not by the window', () => {
+    const now = up()
+    focus('box')
+    vi.stubGlobal('innerHeight', 508)
+    show({ height: 508 })
+    expect(now.current).toBe(true)
+  })
+
+  it.each(['tick', 'pick', 'add'])('takes less to see for no keyboard with nothing to type in (%s)', (id) => {
+    const now = up()
+    focus(id)
+    show({ height: 508 })
+    expect(now.current).toBe(false)
+  })
+
+  it('takes neither a browser’s own bar for one, nor turning the phone, nor zooming in', () => {
+    const now = up()
+    focus('box')
+    show({ height: 760 })
+    expect(now.current).toBe(false)
+    show({ width: 844, height: 390 })
+    expect(now.current).toBe(false)
+    show({ width: 422, height: 195, scale: 2 })
+    expect(now.current).toBe(false)
+  })
+
+  it('is never up in a browser that can’t tell', () => {
+    vi.stubGlobal('visualViewport', undefined)
+    const now = up()
+    focus('box')
+    expect(now.current).toBe(false)
+  })
+})
+
+// iOS 26 can leave the page shown further down than it is.
+describe('once the keyboard has gone', () => {
+  const putAway = (left: Partial<Seen>) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16))
+    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    up()
+    focus('box')
+    show({ height: 508, offsetTop: 100 })
+    expect(scrolled).not.toHaveBeenCalled()
+    show({ height: 844, offsetTop: 0, ...left })
+    act(() => vi.advanceTimersByTime(1000))
+    return scrolled.mock.calls
+  }
+
+  it('nudges the page, which puts it right, and back', () => {
+    vi.stubGlobal('scrollY', 300)
+    expect(putAway({ offsetTop: 24 })).toEqual([[0, 299], [0, 300], [0, 299], [0, 300]])
+  })
+
+  it('nudges it down when it’s at its top, where up is nowhere to go', () => {
+    vi.stubGlobal('scrollY', 0)
+    expect(putAway({ offsetTop: 24 })).toEqual([[0, 1], [0, 0], [0, 1], [0, 0]])
+  })
+
+  it('nudges it too when less shows than there’s room for', () => {
+    vi.stubGlobal('scrollY', 300)
+    expect(putAway({ height: 820 })).toHaveLength(4)
+  })
+
+  it('leaves it alone when nothing is wrong, or they’ve zoomed in', () => {
+    expect(putAway({})).toEqual([])
+    vi.restoreAllMocks()
+    expect(putAway({ width: 195, height: 422, scale: 2, offsetTop: 60 })).toEqual([])
+  })
+})

@@ -44,7 +44,8 @@ const EN: Record<string, string> = {
   'weekday.6': 'Saturday',
   'nav.signOut': 'Sign out',
   'nav.menu': 'Menu',
-  'nav.room': 'In this room',
+  'nav.pages': 'Pages',
+  'nav.shopping': 'Shopping',
 
   // home / recipe library
   'home.fromYourKitchen': 'FROM YOUR KITCHEN',
@@ -607,7 +608,8 @@ const ZH: Record<string, string> = {
   'weekday.6': '星期六',
   'nav.signOut': '退出登录',
   'nav.menu': '菜单',
-  'nav.room': '这个房间',
+  'nav.pages': '页面',
+  'nav.shopping': '购物清单',
 
   'home.fromYourKitchen': '来自你的厨房',
   'home.recipesSaved': '已保存 {n} 个食谱',

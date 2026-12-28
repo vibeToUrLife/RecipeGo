@@ -41,32 +41,42 @@ export function RoomSwitcher({ rooms, roomId, invites = 0 }: RoomSwitcherProps) 
         <ChevronDown className="size-3.5 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        <DropdownMenuItem
-          render={<Link href="/?home=1" />}
-          className={cn(!currentRoomId && 'font-semibold text-primary')}
-        >
-          {t('nav.myRecipes')}
-          {!currentRoomId && <Check className="ml-auto size-4" />}
-        </DropdownMenuItem>
-        {rooms.map((room) => {
-          const active = room.id === currentRoomId
-          return (
-            <DropdownMenuItem
-              key={room.id}
-              render={<Link href={`/rooms/${room.id}`} />}
-              className={cn(active && 'font-semibold text-primary')}
-            >
-              {room.name}
-              {active && <Check className="ml-auto size-4" />}
-            </DropdownMenuItem>
-          )
-        })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link href="/rooms" />} className="whitespace-nowrap">
-          {t('nav.manageRooms')}
-          <InvitesWaiting n={invites} className="ml-auto" />
-        </DropdownMenuItem>
+        <RoomItems rooms={rooms} roomId={currentRoomId} invites={invites} />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+// Your own recipes, each of your rooms, and the page to manage them: here, and
+// in a phone's menu (MobileMenu).
+export function RoomItems({ rooms, roomId, invites, className }: {
+  rooms: Room[]
+  // The one they're in, or null among their own.
+  roomId: string | null
+  invites: number
+  className?: string
+}) {
+  const t = useT()
+  return (
+    <>
+      {[{ id: null, name: t('nav.myRecipes') }, ...rooms].map(({ id, name }) => {
+        const active = id === roomId
+        return (
+          <DropdownMenuItem
+            key={id ?? 'mine'}
+            render={<Link href={id ? `/rooms/${id}` : '/?home=1'} />}
+            className={cn(active && 'font-semibold text-primary', className)}
+          >
+            {name}
+            {active && <Check className="ml-auto size-4" />}
+          </DropdownMenuItem>
+        )
+      })}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem render={<Link href="/rooms" />} className={cn('whitespace-nowrap', className)}>
+        {t('nav.manageRooms')}
+        <InvitesWaiting n={invites} className="ml-auto" />
+      </DropdownMenuItem>
+    </>
   )
 }

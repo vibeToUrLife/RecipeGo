@@ -1,0 +1,24 @@
+// The app's main pages, in the order its navigation has them: the pills in a
+// computer's header (components/nav-links.tsx), and the bar at the foot of a
+// phone's screen (components/bottom-nav.tsx). They're your own or, inside a
+// room, the room's, so that its ingredients and shopping list stay apart from
+// yours. A room has its members too, last, so the others keep their places.
+export interface NavPage {
+  href: string
+  // What it's called, by its key in lib/i18n.ts.
+  label: string
+}
+
+export function navPages(roomId: string | null): NavPage[] {
+  const base = roomId ? `/rooms/${roomId}` : ''
+  return [
+    // home=1, as "/" alone goes to the room used last.
+    { href: base || '/?home=1', label: 'nav.recipes' },
+    { href: `${base}/plan`, label: 'nav.plan' },
+    { href: `${base}/cook`, label: 'nav.ingredients' },
+    { href: `${base}/shopping-list`, label: 'nav.shoppingList' },
+    ...(roomId ? [{ href: `${base}/members`, label: 'rooms.members' }] : []),
+  ]
+}
+
+export const isPage = ({ href }: NavPage, pathname: string) => pathname === href.split('?')[0]

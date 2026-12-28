@@ -1,3 +1,4 @@
+import { BottomNav } from '@/components/bottom-nav'
 import { LoadingLabel } from '@/components/loading-label'
 import { cn } from '@/lib/utils'
 
@@ -7,7 +8,9 @@ import { cn } from '@/lib/utils'
 // jumps when the server content swaps in.
 //
 // All of it is decoration — `LoadingLabel` carries the announcement, and the
-// visuals are hidden from assistive tech.
+// visuals are hidden from assistive tech. All but the bar at the foot of a
+// phone's screen, which is the real one: it stays put from page to page, and
+// still leads elsewhere while one loads.
 
 export function Shimmer({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded bg-muted', className)} />
@@ -16,14 +19,16 @@ export function Shimmer({ className }: { className?: string }) {
 /** Mirrors <AppNav />: sticky, bordered, same max width and padding. */
 export function NavSkeleton() {
   return (
-    <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur">
+    <header className="edge-to-edge sticky top-0 z-20 border-b bg-card/80 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
         <Shimmer className="h-7 w-36" />
         <div className="flex items-center gap-2">
           <Shimmer className="hidden h-7 w-24 lg:block" />
           <Shimmer className="hidden h-7 w-20 lg:block" />
-          <Shimmer className="size-7 rounded-md" />
-          <Shimmer className="size-7 rounded-md" />
+          {/* As tall as what's there, or the page would jump: the theme's
+              button and, on a phone, the menu's. */}
+          <Shimmer className="size-7.5 rounded-md" />
+          <Shimmer className="size-9 rounded-md lg:hidden" />
         </div>
       </div>
     </header>
@@ -159,6 +164,7 @@ export function PageSkeleton({
         <NavSkeleton />
         <main className={cn('mx-auto px-4 py-6', WIDTHS[width])}>{children}</main>
       </div>
+      <BottomNav loading />
     </>
   )
 }

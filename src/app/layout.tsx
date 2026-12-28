@@ -24,14 +24,19 @@ export const metadata: Metadata = {
   openGraph: { ...about, siteName: "RecipeGo", type: "website", images: [{ url: "/icon-512.png", width: 512, height: 512 }] },
   // On an iPhone's home screen it's named RecipeGo and opens full screen (see
   // manifest.ts). The default status bar keeps the page below it, so the sticky
-  // header, and the room pill row pinned under it, stay where they are. While
-  // it opens, it shows the welcome animation's terracotta (lib/launch-screens.ts).
+  // header stays where it is. While it opens, it shows the welcome animation's
+  // terracotta (lib/launch-screens.ts).
   appleWebApp: { title: "RecipeGo", statusBarStyle: "default", startupImage: launchStartupImages() },
   other: { ...APPLE_WEB_APP_CAPABLE },
 };
 
+// The page takes the whole of a phone's screen, the strip at its foot and the
+// sides of the camera too, and keeps what matters clear of them (globals.css).
+// Otherwise what's pinned to the foot of the screen stops above that strip on
+// an iPhone, with the page going by underneath.
 // The phone's status bar and browser bar take the header's colour in each theme.
 export const viewport: Viewport = {
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fefdfc" },
     { media: "(prefers-color-scheme: dark)", color: "#0a0907" },
@@ -51,7 +56,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {/* After the theme's own script, so the dark theme's colour is set. */}
             <Splash />
             {children}
-            <Toaster richColors />
+            {/* Clear of what's at the foot of a phone's screen, and of the camera
+                at its side. */}
+            <Toaster
+              richColors
+              offset={{ bottom: "calc(24px + var(--pinned-foot))", right: "calc(24px + env(safe-area-inset-right, 0px))" }}
+              mobileOffset={{ bottom: "calc(16px + var(--pinned-foot))" }}
+            />
             <ServiceWorker />
             <WatchAnswers />
             <RememberTimeZone />

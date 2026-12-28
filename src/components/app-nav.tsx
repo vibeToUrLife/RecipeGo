@@ -4,6 +4,7 @@ import { listMyPendingInvites, listMyRooms } from '@/lib/data/rooms'
 import { InviteBanner } from '@/components/invite-banner'
 import { RoomSwitcher } from '@/components/room-switcher'
 import { BackButton } from '@/components/back-button'
+import { BottomNav } from '@/components/bottom-nav'
 import { NavLinks } from '@/components/nav-links'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -18,7 +19,7 @@ export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
   const [myRooms, invites] = await Promise.all([listMyRooms(), listMyPendingInvites()])
   return (
     <>
-      <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
+      <header className="edge-to-edge sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
         <PushSync />
         <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -29,7 +30,7 @@ export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
             </Link>
           </div>
           <div className="flex items-center gap-2 text-sm">
-            {/* Desktop: full inline nav (below lg, room pages show the pills under their heading — RoomSubNav) */}
+            {/* Desktop: full inline nav (below lg, the pages are at the foot of the screen — BottomNav) */}
             <div className="hidden items-center gap-2 lg:flex">
               <RoomSwitcher rooms={myRooms} roomId={roomId} invites={invites.length} />
               <NavLinks roomId={roomId} />
@@ -38,12 +39,13 @@ export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
             {/* Always visible (compact) */}
             <ThemeToggle />
             <LanguageSwitcher />
-            {/* Mobile: everything in a hamburger */}
+            {/* Mobile: the rest in a hamburger */}
             <MobileMenu rooms={myRooms} roomId={roomId} invites={invites.length} />
           </div>
         </nav>
       </header>
       <InviteBanner invites={invites} />
+      <BottomNav roomId={roomId} />
     </>
   )
 }

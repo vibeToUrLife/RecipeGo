@@ -14,8 +14,8 @@ import { keepLook, lastLook } from '@/lib/recipe/last-look'
 import { pinnedHeight } from '@/lib/pinned-height'
 import { useScrollKept } from '@/lib/use-scroll-kept'
 
-// What's pinned above changes height only when the window does (the pill row
-// goes into the header from lg up). On the server, a phone's header: 61px.
+// The header above changes height only when the window does: from lg up it holds
+// other things. On the server, a phone's: 61px.
 const onResize = (changed: () => void) => {
   window.addEventListener('resize', changed)
   return () => window.removeEventListener('resize', changed)
@@ -55,9 +55,9 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
   return (
     <>
       {/* The search and its two buttons, kept to one line, stay pinned under the
-          header (and a room's pill row) while you scroll down the recipes, on
-          the page's colour so cards slide beneath unseen. -mt-2 cancels the
-          padding it needs once pinned, so at rest nothing moves. */}
+          header while you scroll down the recipes, on the page's colour so cards
+          slide beneath unseen. -mt-2 cancels the padding it needs once pinned,
+          so at rest nothing moves. */}
       <div
         style={{ top }}
         className="sticky z-10 -mx-4 -mt-2 mb-2 flex items-center justify-between gap-2 bg-background/80 px-4 py-2 backdrop-blur"

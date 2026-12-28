@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import { pinnedHeight } from '@/lib/pinned-height'
+import { afterEach, expect, it } from 'vitest'
+import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 
 // jsdom does no layout, so each element's height is set by hand.
 function add(html: string, height: number) {
@@ -9,23 +9,16 @@ function add(html: string, height: number) {
 
 afterEach(() => { document.body.innerHTML = '' })
 
-describe('pinnedHeight', () => {
-  it('reaches the bottom of the lowest thing pinned to the top', () => {
-    add('<header style="position: sticky; top: 0px"></header>', 61)
-    add('<nav style="position: sticky; top: 61px"></nav>', 44)
-    expect(pinnedHeight()).toBe(105)
-  })
+it('measures the header at the top of the screen, and a phone’s bar of pages at its foot', () => {
+  add('<header></header>', 61)
+  add('<nav data-bottom-nav></nav>', 91)
+  expect(pinnedHeight()).toBe(61)
+  expect(pinnedFoot()).toBe(91)
+})
 
-  // From lg up the room's pill row is hidden; it would otherwise claim 61px.
-  it("leaves out something pinned that isn't shown", () => {
-    add('<header style="position: sticky; top: 0px"></header>', 55)
-    add('<nav style="position: sticky; top: 61px"></nav>', 0)
-    expect(pinnedHeight()).toBe(55)
-  })
-
-  it("leaves out a nav that scrolls with the page", () => {
-    add('<header style="position: sticky; top: 0px"></header>', 61)
-    add('<nav></nav>', 300)
-    expect(pinnedHeight()).toBe(61)
-  })
+it('counts nothing for a bar that isn’t shown, or isn’t there', () => {
+  add('<header></header>', 55)
+  expect(pinnedFoot()).toBe(0)
+  add('<nav data-bottom-nav></nav>', 0) // hidden from lg up
+  expect(pinnedFoot()).toBe(0)
 })

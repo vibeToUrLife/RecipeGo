@@ -109,6 +109,20 @@ describe('the service worker opening pages', () => {
     expect(unsupported.fetch).toHaveBeenCalledTimes(1)
   })
 
+  // Next.js puts a page's address in place before it finds there's no signal, so
+  // going back from the offline page may change only the address of that.
+  it.each(['popstate', 'online'])('the offline page loads what’s at its address, on %s', async (what) => {
+    const { open } = worker()
+    const page = await (await open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
+    const heard: Record<string, () => void> = {}
+    const reload = vi.fn()
+    const listen = (type: string, handler: () => void) => { heard[type] = handler }
+    new Function('addEventListener', 'location', page.match(/<script>(.*)<\/script>/)![1])(listen, { reload })
+    expect(reload).not.toHaveBeenCalled()
+    heard[what]()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('shows the offline page when the page can’t come, fetched ahead or not', async () => {
     const { fetch, open } = worker({ fetch: vi.fn(async () => { throw new TypeError('Failed to fetch') }) })
     expect(await (await open('/rooms/r1', Promise.reject(new TypeError('Failed to fetch')))).text()).toContain('没有网络 · Offline')
@@ -219,6 +233,9 @@ describe('the welcome animation, from the service worker', () => {
     expect(welcome).toContain('<link rel="stylesheet" href="/_next/static/chunks/app.css" data-precedence="next"/>')
     expect(welcome).toContain('<meta name="theme-color" content="#0a0907" media="(prefers-color-scheme: dark)"/>')
     expect(welcome).toContain('<body class="font-sans antialiased">')
+    // Laid out over the whole of a phone's screen, as the page is (app/layout.tsx),
+    // or the picture would jump as that takes over.
+    expect(welcome).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">')
     // Held: with no React here to time it, it stays until the page takes over.
     expect(welcome).toContain('<div aria-hidden="true" data-testid="splash" class="splash splash--held"><div class="splash-inner">')
     expect(welcome).toContain('<p class="splash-tagline">把菜谱变成购物清单</p></div></div>')

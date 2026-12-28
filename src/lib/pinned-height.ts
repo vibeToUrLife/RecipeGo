@@ -1,15 +1,11 @@
-// How far down the screen what's pinned to its top reaches: the header, and on
-// a room's page below lg the pill row pinned under it. What sits just below
-// them — a card scrolled to, the recipe search pinned there — starts here.
-// Something pinned but not shown (the pill row from lg up) doesn't count.
-export function pinnedHeight(): number {
-  let bottom = 0
-  for (const el of document.querySelectorAll<HTMLElement>('header, nav')) {
-    if (el.offsetHeight === 0) continue
-    const { position, top } = getComputedStyle(el)
-    if (position === 'sticky' || position === 'fixed') {
-      bottom = Math.max(bottom, (parseFloat(top) || 0) + el.offsetHeight)
-    }
-  }
-  return bottom
+// How much of the screen is taken by what's pinned to its top, the header, and
+// to its foot, a phone's bar of pages. What sits just inside them starts here:
+// a card scrolled to, the recipe search, the parts of the screen that scroll
+// the page for a meal carried into them. Nothing for one that isn't shown (the
+// bar from lg up).
+export const pinnedHeight = () => taken('header')
+export const pinnedFoot = () => taken('[data-bottom-nav]')
+
+function taken(what: string): number {
+  return document.querySelector<HTMLElement>(what)?.offsetHeight ?? 0
 }

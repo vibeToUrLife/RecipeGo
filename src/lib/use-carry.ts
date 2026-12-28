@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useEffectEvent, type RefObject } from 'react'
-import { pinnedHeight } from '@/lib/pinned-height'
+import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 
 // Carrying something about the page to drop it somewhere, with the mouse or a
 // finger: a copy of it goes along under the pointer, the thing itself staying
@@ -26,13 +26,14 @@ import { pinnedHeight } from '@/lib/pinned-height'
 export const HOLD_MS = 350
 export const SLOP_PX = 8
 export const MOUSE_SLOP_PX = 4
-// Near the top of the screen (below what's pinned there) or its bottom, the
+// Near the top of the screen or its bottom (clear of what's pinned there), the
 // page scrolls under the pointer, toward that edge. Near is within EDGE_SHARE
 // of what's on screen, kept between EDGE_MIN_PX and EDGE_MAX_PX: easy to get a
 // finger into, yet leaving the slots just inside it to be dropped on. The
 // speed it heads for goes from SLOWEST_SHARE of FASTEST where the edge begins
-// up to FASTEST at it and past it (over the header, or off the window), in px
-// a millisecond, so it's as fast on a 120Hz screen as on a 60Hz one.
+// up to FASTEST at it and past it (over the header or a phone's bar of pages,
+// or off the window), in px a millisecond, so it's as fast on a 120Hz screen as
+// on a 60Hz one.
 const EDGE_SHARE = 0.15
 const EDGE_MIN_PX = 56
 const EDGE_MAX_PX = 96
@@ -166,6 +167,7 @@ export function useCarry(
     let grabX = 0
     let grabY = 0
     let top = 0
+    let foot = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let copy: HTMLElement | null = null
@@ -215,7 +217,7 @@ export function useCarry(
     const scroll = (now: number) => {
       // A second finger on the page holds it: it goes where that takes it, and
       // nowhere by itself.
-      const near = other ? 0 : edgeSpeed(y, top, window.innerHeight)
+      const near = other ? 0 : edgeSpeed(y, top, window.innerHeight - foot)
       const speed = Math.sign(near) === heading ? near : 0
       // Reaching an edge, leaving it or turning back starts it over: a wait,
       // then from standing.
@@ -309,6 +311,7 @@ export function useCarry(
       // way (globals.css).
       document.documentElement.setAttribute('data-carrying', '')
       top = pinnedHeight()
+      foot = pinnedFoot()
       heading = 0
       furthest = y
       last = null
