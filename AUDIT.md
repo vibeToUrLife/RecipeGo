@@ -504,8 +504,8 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,995 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 308 checks on a real database (who may do what, saves, limits,
+- **2,185 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 310 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -619,6 +619,10 @@ no slower. These were wrong:
 | **"Done shopping"** | Pressed right after an untick, it took that item away too; with its answer lost, it was said to have failed | It waits for the ticks before it, and shows what the server has (`shopping-list-view.tsx`) |
 | **Two devices** | Your own shopping list, open on two of them, showed what was done on the other only after leaving it and coming back. After an error of the server's, live updates stopped | Within a second, as in rooms; it joins again (`20261229120000_own_list_live.sql`, `room-realtime.tsx`) |
 | **The error page** | It loaded the page twice, or stood there in one colour for good | Once, and after half a minute it says what's wrong (`use-recovery.ts`) |
+| **A recipe from a link, on a page without recipe data** | Steps with a title over each of them were lost, and so was all of a page after a small icon with a style of its own, and a method that starts further down | They're read (`written.ts`, `html.ts`) |
+| **A pasted recipe** | The main ingredients were lost where only the sauce had a heading, or one the app doesn't know. So were a short line under a numbered step, what's to be done before the rest, and the second of the notes, all without a word. Of 20,000 messages put together at random, 9,000 had something missing or in the wrong place | None of 60,000: everything said is somewhere in the recipe, and the ingredients are the right ones (`pasted.ts`, `told.ts`) |
+| **Amounts** | Those of 鸡蛋（2个，打散）, 洋葱半个，切丝, 土豆 2个 切块 and "Eggs - 4" weren't read, so they weren't added up or scaled. An ingredient of two parts of a recipe could be dropped from the second | They're read; one is only dropped where all of the list is there twice (`parse-ingredient.ts`, `normalize.ts`) |
+| **Taken out of a room** | Someone who kept on opening the invite link at the very moment they were taken out was back in | They stay out (`20261229130000_link_race.sql`) |
 
 Left as they are, knowingly:
 - An item whose adding was saved but whose answer was lost, added again by hand, counts twice.
@@ -628,6 +632,8 @@ Left as they are, knowingly:
   their turn go with it.
 - A message at the foot of the screen covers what's under it for the four seconds it's there.
 - Of a shopping list with more than a thousand items, the first thousand are shown.
+- Of a few ways to write an ingredient the amount isn't read (Butter 100g softened, 1 (14 oz) can
+  tomatoes, 番茄 2个 大的). All of it stays in the name, to be put right before saving.
 
 ---
 *The first audit was read-only: it wrote this report and changed nothing else.*

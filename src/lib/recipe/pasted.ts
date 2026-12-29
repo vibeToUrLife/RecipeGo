@@ -262,7 +262,7 @@ const tells = (row: Row): boolean => (row.tells ??= isTold(row))
 function isTold(row: Row): boolean {
   const { text } = row
   if (isStep(text)) return true
-  if (lists(row)) return false
+  if (lists(row) || /^[(（][^()（）]*[)）]$/.test(text)) return false
   return DOES.test(text) || orders(text) || (lengthOf(text) > 90 && !(/^[^\p{L}\d]*[\d¼-¾⅐-⅞]/u.test(text) && !ENDS.test(text))) || (ENDS.test(text) && lengthOf(text) > NAME)
 }
 
@@ -301,6 +301,9 @@ function join(a: string, b: string): string {
 // What a line can't end with, only go on after in the next.
 const GOES_ON = /(?:,|(?<!\p{L})(?:and|or|with|of|into|in|to|for|the|an?|as|at|plus|about|from))$/iu
 
+// What a photo is called, or who took it.
+const CAPTION = /^(?:photos?|images?|pictures?|pics?|img|fig(?:ure)?\.?|(?:步[骤驟])?[图圖]片?|照片|如[图圖]|[见見][图圖]|advertisement|[广廣]告)[\s\d.:：#-]*$|^[@#]\S*$/iu
+
 // With what's under it: 2. Cook the chicken / - Heat the oil / - Fry it.
 function withPoint(step: string, point: string, first: boolean): string {
   if (ENDS.test(step) || /[:：]$/.test(step)) return join(step, point)
@@ -337,6 +340,7 @@ function stepsFrom(told: Row[]): { steps: string[]; rest: Row[] } {
   const isTitle = (step: string, a: Row, b: Row) => numbers.has(a) && lengthOf(step) <= 40 && !/[,，、。.!！?？;；]/.test(step) && !GOES_ON.test(step) && !/^\p{Ll}/u.test(b.text) && !(printed && full(a, b))
   const steps: string[] = []
   const spaced = rows.some(under) // with empty lines between what's under a number
+  const over: Row[] = [] // said over the first number
   let rest: Row[] = [], count = 0
   rows.forEach((row, i) => {
     const before = rows[i - 1]
@@ -351,19 +355,20 @@ function stepsFrom(told: Row[]): { steps: string[]; rest: Row[] } {
       if (count === numbers.size && row.gap && steps.at(-1) && !(spaced && tells(row))) rest.push(row)
       else if (rest.length) rest.push(row)
       else if (row.bullet && steps.at(-1)) steps[steps.length - 1] = withPoint(steps.at(-1)!, row.text, numbers.has(before))
-      else if (row.text.length > 12 || ENDS.test(row.text) || !ENDS.test(steps.at(-1)!)) steps[steps.length - 1] = !steps.at(-1) ? row.text : TIP.test(row.text) ? withPoint(steps.at(-1)!, row.text, false) : before.label || isTitle(steps.at(-1)!, before, row) ? withPoint(steps.at(-1)!, row.text, true) : join(steps.at(-1)!, row.text)
-    } else if (numbers.size && !DOES.test(row.text) && !orders(row.text) && !amountIn(row.text) && lengthOf(row.text) <= 40) return
+      else if (!CAPTION.test(row.text) && !(numbers.has(rows[i + 1]) && isPartName(row))) steps[steps.length - 1] = !steps.at(-1) ? row.text : TIP.test(row.text) ? withPoint(steps.at(-1)!, row.text, false) : before.label || isTitle(steps.at(-1)!, before, row) ? withPoint(steps.at(-1)!, row.text, true) : join(steps.at(-1)!, row.text)
+    } else if (numbers.size && !DOES.test(row.text) && !orders(row.text) && !amountIn(row.text) && lengthOf(row.text) <= 40) over.push(row)
     else if (before && steps.length && (goesOn(row, i) || broken(before, row))) steps[steps.length - 1] = join(steps.at(-1)!, row.text)
     else steps.push(row.text)
   })
   // All in one, they're told apart by their sentences.
-  return { steps: steps.length === 1 ? sentences(steps[0]) : steps, rest }
+  return { steps: steps.length === 1 ? sentences(steps[0]) : steps, rest: [...over.filter((row) => !CAPTION.test(row.text) && !isPartName(row)), ...rest] }
 }
 
 // What some of the ingredients are for, on a line over them: For the sauce,
 // SPICE PASTE, or 蛋白霜 with an empty line before it.
 const USE = /^(?:for the|to make) [^\d:]{2,40}$/i
 const PART = /(?:topping|filling|marinade|dressing|batter|dough|crust|glaze|frosting|icing|base|crumble|streusel|seasoning|garnish|gravy|coating|spice paste)s?$|(?:糊|霜|皮|馅|餡|底|部分|面团|麵團|液|层|層|装饰|裝飾)$/iu
+const isPartName = (row: Row): boolean => PART.test(row.text) && lengthOf(row.text) <= NAME && !/[,，]/.test(row.text) && !tells(row)
 const SHOUTS = /^[^\p{Ll}\p{Script=Han}]*\p{Lu}{3}[^\p{Ll}\p{Script=Han}]*$/u
 
 // The numbers a list of them counts up from 1 with. In it, 1、2个鸡蛋 isn't one or
@@ -483,7 +488,9 @@ const DISHES = /[炒蒸煮炖燉焖燜烧燒拌煎炸烤煲卤滷焗汤湯粥饭
 // The first of the rows up to one of them that, by their looks, are ingredients
 // as well: 番茄, or 五花肉500克 under the title when only 调料 has a heading.
 function namesFrom(top: Row[], to = top.length): number {
-  const out = (row: Row) => (row.label && !isPart(row)) || DISH.test(row.text) || FACT.test(row.text) || NUTRITION.test(row.text) || (ENDS.test(row.text) && !/\d\s*\p{L}{1,8}\.$/u.test(row.text)) || HELLO.test(row.text) || tells(row)
+  // 配菜：, with some of them over it already, is a part as well.
+  const isOver = (row: Row) => /[:：]$/.test(row.text) && lengthOf(row.text) <= NAME && top.slice(1, top.indexOf(row)).some((one) => lists(one) > 0)
+  const out = (row: Row) => (row.label && !isPart(row) && !isOver(row)) || DISH.test(row.text) || FACT.test(row.text) || NUTRITION.test(row.text) || (ENDS.test(row.text) && !/\d\s*\p{L}{1,8}\.$/u.test(row.text)) || HELLO.test(row.text) || tells(row)
   // All of what's set apart from the title, and of what's over that if it's more of the same.
   let start = to
   for (let gap = to; gap > 0 && !top.slice(gap, start).some(out) && (start === to ? gap === to || top.slice(gap, start).some(isName) : top.slice(gap, start).every(isName));) {
@@ -568,7 +575,7 @@ function readRows(rows: Row[], isPage = false): Found {
     if (state === 'ingredients') return more.some((row) => lists(row) > 0)
     const count = counted()
     if (count) return more.some((row) => numberOn(row.text)?.number === count + 1)
-    return !first.bullet && !numberOn(first.text) && !(gap && !told.slice(1).some((row) => row.gap)) && more.some(tells)
+    return !first.bullet && !numberOn(first.text) && !(gap && told.length > 1 && !told.slice(1).some((row) => row.gap)) && more.some(tells)
   }
   // Before a heading for only some of the steps, they start with the first that tells
   // what to do and has none of the ingredients after it. Under a heading of their
@@ -578,9 +585,15 @@ function readRows(rows: Row[], isPage = false): Found {
     const to = rows.findIndex((row, at) => at > i && row.kind), { text } = rows[i]
     return (headed ? DOES.test(text) && lengthOf(text) > SENTENCE : tells(rows[i])) && !rows.slice(i, to).some(lists)
   }
+  // To be done before the rest, and said before what's needed: 红豆提前一晚泡水.
+  const isEarly = (row: Row) => {
+    const after = rows.slice(rows.indexOf(row) + 1), end = after.findIndex((one) => tells(one) || one.kind === 'method')
+    const between = after.slice(0, Math.max(end, 0)), amounts = between.filter(lists).length
+    return !top.slice(1, top.indexOf(row)).some(lists) && (amounts > 1 || (amounts === 1 && between.length > 1 && between.every(isName)))
+  }
   // The first of the rows at the top that says what to do, and isn't only there to
   // make people read on, before any of the ingredients.
-  const firstTold = (from = 1) => top.findIndex((row, i) => i >= from && tells(row) && begins(rows.indexOf(row))
+  const firstTold = (from = 1) => top.findIndex((row, i) => i >= from && tells(row) && begins(rows.indexOf(row)) && !isEarly(row)
     && (!praises(row.text) || top.slice(1, i).some((one) => lists(one) > 0) || top.slice(1, i).filter(isName).length > 1))
   // What's under the title, with no heading: names, amounts or not, and maybe the
   // first of the steps.
@@ -631,8 +644,9 @@ function readRows(rows: Row[], isPage = false): Found {
       // More than one: not a title with a number in it.
       if (lists(row) && block(i).reduce((sum, one) => sum + lists(one), 0) > (next[i] === 'method' ? 0.5 : 1)) {
         state = 'ingredients'
-        // With those before them that have no amount, under the title.
-        if (!row.gap || firstTold() > 0) leaveTop()
+        // With those before them that have no amount, under the title: all of them
+        // may have an empty line between them.
+        if (!row.gap || firstTold() > 0 || (rows[i + 1]?.gap && top.at(-1)?.gap)) leaveTop()
         else listed.push(...top.splice(top.findLastIndex((one) => !lists(one)) + 1 || namesFrom(top)))
       } else if (i && !isPage && numberOn(row.text)?.number === 1 && isNames(i)) {
         state = 'ingredients'
@@ -643,7 +657,8 @@ function readRows(rows: Row[], isPage = false): Found {
       }
     } else if (state === 'ingredients' && (next[i] === 'method' ? toldBefore(i) : startsSteps(i))) state = 'method'
     if (state === 'after') {
-      if (keep && (!row.gap || !notes.length || row.bullet)) notes.push(row)
+      // In a message they go on up to what's only said to end it.
+      if (keep && (!row.gap || !notes.length || row.bullet || (!isPage && !FAREWELL.test(row.text) && !/[?？]$/.test(row.text) && (tells(row) || !BYE.test(row.text))))) notes.push(row)
       else keep = false
     } else ({ top, ingredients: listed, method: told })[state].push(row)
     if (state === 'ingredients') row.alone = i > 0 && isHead(rows[i - 1]) && (!rows[i + 1] || isHead(rows[i + 1]) || rows[i + 1].gap || tells(rows[i + 1]))
@@ -737,8 +752,14 @@ function recipeIn(pasted: string, rows: Row[]): ImportedRecipe | null {
   const page = rows.length > PAGE && rows.some((row) => lengthOf(row.text) > 110) ? readPage(rows) : null
   const { top, above = top, listed, items, steps, notes } = page ?? readRows(rows)
   if (items.length + steps.length < 2 && !(steps.length && lengthOf(steps[0]) > SENTENCE)) return null
-  const isPage = page || rows.findIndex((row) => row.kind === 'ingredients') > 8
+  // Much told before the first heading, that isn't the ingredients themselves.
+  const heading = rows.findIndex((row) => row.kind === 'ingredients')
+  const isPage = page || (heading > 8 && !(listed.length && rows.indexOf(listed[0]) < heading))
   const name = (isPage && pageTitle(rows, above, items)) || titleIn(top, items) || /^([^:：]{2,30})[:：]/.exec(listed[0]?.text ?? '')?.[1]
+  // Said over the ingredients, and to be done before the rest: 红豆提前一晚泡水.
+  const early = isPage ? [] : top.slice(1).filter(({ text }) => !(name && text.includes(name)) && !praises(text) && !FACT.test(text) && (DOES.test(text.replace(WEAK, '')) || orders(text)))
+  steps.unshift(...early.filter(({ text }) => lengthOf(text) <= SENTENCE).map(({ text }) => text))
+  notes.unshift(...early.filter(({ text }) => lengthOf(text) > SENTENCE).map(({ text }) => text))
   const recipe = normalizeRecipe({ name, ...factsIn([...top, ...rows.filter((row) => row.kind), ...listed]), recipeIngredient: items, recipeInstructions: steps }, sourceIn(pasted))
   // Headings and numbers with nothing to them: Step 1, Step 2.
   if (!recipe.ingredients.length && !recipe.instructions.length) return null

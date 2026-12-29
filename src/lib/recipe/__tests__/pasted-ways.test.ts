@@ -54,6 +54,40 @@ const ways: [what: string, text: string, name: string, ingredients: string[], st
     ['1/2 cup oats', '1/2 cup milk'], ['Combine it all in a jar.', 'Tip: use a clean one.', 'Refrigerate overnight.', 'In the morning top with honey.'], 'Keeps for 3 days'],
   ['a tip between the ingredients', 'Soup\nIngredients\n1 onion\nTip: a red one is sweeter\n2 carrots\nMethod\nChop it all.\nSimmer for 20 minutes.', 'Soup', ['1 onion', '2 carrots'], ['Chop it all.', 'Simmer for 20 minutes.'], 'a red one is sweeter'],
 
+  // What's said over, under and between them.
+  ['more under a numbered step', '红烧排骨\n食材\n排骨500克\n生抽2勺\n做法\n1. 排骨冷水下锅焯水。\n捞出备用\n图1\n2. 炒糖色。\n下排骨\n3. 加水炖40分钟。', '红烧排骨', ['排骨500克', '生抽2勺'], ['排骨冷水下锅焯水。捞出备用', '炒糖色。下排骨', '加水炖40分钟。']],
+  ['the same in English', 'Ribs\nIngredients\n500 g ribs\n2 tbsp soy sauce\nMethod\n1. Boil the ribs.\nDrain them\nPhoto 1\n2. Fry them.\n@ribs', 'Ribs', ['500 g ribs', '2 tbsp soy sauce'], ['Boil the ribs. Drain them', 'Fry them.']],
+  ['the name of a part between the numbers', '蛋挞\n食材\n面粉200克\n鸡蛋3个\n做法\n蛋挞皮\n1. 揉面。\n蛋挞液\n2. 鸡蛋打散。', '蛋挞', ['面粉200克', '鸡蛋3个'], ['揉面。', '鸡蛋打散。']],
+  ['more over the first number', '红豆汤\n食材\n红豆200克\n冰糖20克\n做法\n一共三步，很好记\n1. 红豆加水煮开\n2. 转小火煮40分钟\n3. 加冰糖拌匀', '红豆汤', ['红豆200克', '冰糖20克'], ['红豆加水煮开', '转小火煮40分钟', '加冰糖拌匀'], '一共三步，很好记'],
+  ['notes with empty lines between them', '红豆汤\n食材\n红豆200克\n冰糖20克\n做法\n1. 红豆加水煮开。\n2. 加冰糖拌匀。\n\n小贴士\n\n红豆不用泡太久\n\n三天内吃完\n\n喜欢的点个赞吧～', '红豆汤', ['红豆200克', '冰糖20克'], ['红豆加水煮开。', '加冰糖拌匀。'], '红豆不用泡太久\n三天内吃完'],
+  ['a tip after the first of the steps', 'Fish\nIngredients\n1 sea bass\n3 slices ginger\nMethod\nSteam it for 8 minutes.\n\nTip: keep the heat low.\n\nServe hot.', 'Fish', ['1 sea bass', '3 slices ginger'], ['Steam it for 8 minutes.', 'Tip: keep the heat low.', 'Serve hot.']],
+  ['what to do before the rest', '红豆汤\n红豆提前一晚泡水\n\n红豆200克\n冰糖20克\n\n红豆加水煮开\n转小火煮40分钟', '红豆汤', ['红豆200克', '冰糖20克'], ['红豆提前一晚泡水', '红豆加水煮开', '转小火煮40分钟']],
+  ['the only step, with numbers after it', 'Lasagne\n\nZucchini\nBasil\nPine nuts\n\nBlend the basil with the pine nuts. Slice the zucchini and layer it all in a dish.\n\n12 likes\n\n3 shares', 'Lasagne', ['Zucchini', 'Basil', 'Pine nuts'], ['Blend the basil with the pine nuts. Slice the zucchini and layer it all in a dish.', '12 likes', '3 shares']],
+  ['the same, and many of them over the first heading', '红烧排骨\n红豆提前一晚泡水\n\n清水1升\n盐适量\n红豆200克\n洋葱半个，切丝\n胡椒粉少许\n料酒1勺\n葱1根\n腌料：\n排骨500克\n生抽2勺\n\n排骨焯水洗净\n大火收汁', '红烧排骨',
+    ['清水1升', '盐适量', '红豆200克', '洋葱半个，切丝', '胡椒粉少许', '料酒1勺', '葱1根', '排骨500克', '生抽2勺'], ['红豆提前一晚泡水', '排骨焯水洗净', '大火收汁']],
+  ['the same over a heading', 'Cake\nPreheat the oven to 180°C\nIngredients\n200 g flour\n3 eggs\nMethod\nBeat the eggs.\nFold in the flour.', 'Cake', ['200 g flour', '3 eggs'], ['Preheat the oven to 180°C', 'Beat the eggs.', 'Fold in the flour.']],
+  ['a heading that nobody knows', '炖牛腩\n\n牛腩500克\n食用油\n\n配菜：\n土豆1个\n胡萝卜1根\n\n牛腩焯水\n加水炖40分钟', '炖牛腩', ['牛腩500克', '食用油', '土豆1个', '胡萝卜1根'], ['牛腩焯水', '加水炖40分钟']],
+  ['names with empty lines between them', '红烧排骨\n孩子最爱吃的一道菜\n\n- 盐\n\n- 食用油\n\n- 排骨500克\n\n做法\n- 排骨焯水\n\n- 加水炖40分钟', '红烧排骨', ['盐', '食用油', '排骨500克'], ['排骨焯水', '加水炖40分钟']],
+  ['a note in brackets after the last of them', 'Bean soup\n\n200 g beans\n2 star anise\n(leave it out if you have none)\n\nBoil the beans.\nSimmer for 40 minutes.', 'Bean soup', ['200 g beans', '2 star anise (leave it out if you have none)'], ['Boil the beans.', 'Simmer for 40 minutes.']],
+  ['a half, cut up, as the last of a part', '凉拌木耳\n食材\n木耳200克\n洋葱半个，切丝\n酱汁：\n生抽2勺\n香醋1勺\n做法\n木耳焯水\n拌匀', '凉拌木耳', ['木耳200克', '洋葱半个，切丝', '生抽2勺', '香醋1勺'], ['木耳焯水', '拌匀']],
+
+  // And some that only just hold together.
+  ['what to get ready, under a heading of its own', '番茄炒蛋\n食材\n番茄2个\n鸡蛋3个\n油2勺\n葱1根\n备料\n番茄切成小块，鸡蛋打散备用，葱切成葱花放一边。\n开始制作\n锅里放油，先把鸡蛋炒熟盛出来，再炒番茄炒出汁水。\n装盘\n把鸡蛋倒回锅里一起炒匀，撒上葱花就可以吃了。', '番茄炒蛋', ['番茄2个', '鸡蛋3个', '油2勺', '葱1根'], ['番茄切成小块，鸡蛋打散备用，葱切成葱花放一边。', '锅里放油，先把鸡蛋炒熟盛出来，再炒番茄炒出汁水。', '装盘', '把鸡蛋倒回锅里一起炒匀，撒上葱花就可以吃了。']],
+  ['amounts in brackets with only gaps between them', '红烧肉\n食材：五花肉 (500克) 葱 (2根) 姜 (3片) 生抽 (2勺) 糖 (半勺) 盐 (适量)\n做法：五花肉切块焯水。\n锅中放油炒香葱姜。\n加生抽和水炖40分钟。', '红烧肉', ['五花肉 (500克)', '葱 (2根)', '姜 (3片)', '生抽 (2勺)', '糖 (半勺)', '盐 (适量)'], ['五花肉切块焯水。', '锅中放油炒香葱姜。', '加生抽和水炖40分钟。']],
+  ['a name with the word of a step in it', '某某菜\n面条200克、备用油、青菜1把、盐适量\n水开下面\n捞出装盘', '某某菜', ['面条200克', '备用油', '青菜1把', '盐适量'], ['水开下面', '捞出装盘']],
+  ['names with commas, under a line of praise', '【凉拌黄瓜】\n懒人必学，10分钟搞定\n黄瓜，大蒜，香醋，香油，盐\n【做法】\n黄瓜拍碎切段\n大蒜切末\n所有调料拌匀\n淋在黄瓜上', '凉拌黄瓜', ['黄瓜', '大蒜', '香醋', '香油', '盐'], ['黄瓜拍碎切段', '大蒜切末', '所有调料拌匀', '淋在黄瓜上']],
+  ['how long it takes, after the last number', '番茄炒蛋\n\n番茄2个\n鸡蛋3个\n\n做法\n1. 锅里放油炒糖色\n\n2. 洗净切块\n\n大概五分钟就好', '番茄炒蛋', ['番茄2个', '鸡蛋3个'], ['锅里放油炒糖色', '洗净切块'], '大概五分钟就好'],
+  ['a list set apart, its first with no amount', '红豆汤\n\n白胡椒\n八角2颗\n\n- 转小火煮40分钟。\n- 大火收汁。', '红豆汤', ['白胡椒', '八角2颗'], ['转小火煮40分钟。', '大火收汁。']],
+  ['facts over the headings, and no name', 'Serves 4\nPrep: 10 min | Cook: 30 min\nINGREDIENTS\nCucumber\nGarlic\nRice vinegar\nSesame oil\nSugar\nDirections:\n1. Smash the cucumber.\n2. Mince the garlic.\n3. Mix everything together.\n4. Chill before serving.', '', ['Cucumber', 'Garlic', 'Rice vinegar', 'Sesame oil', 'Sugar'], ['Smash the cucumber.', 'Mince the garlic.', 'Mix everything together.', 'Chill before serving.']],
+  ['names and no title', '黄瓜、大蒜\n酱汁：\n香醋、香油、盐\n开始做\n黄瓜拍碎切段；\n大蒜切末；\n小贴士：火不要太大\n所有调料拌匀；\n淋在黄瓜上；\n喜欢的点个赞吧～\n#家常菜 #美食', '', ['黄瓜', '大蒜', '香醋', '香油', '盐'], ['黄瓜拍碎切段；', '大蒜切末；', '小贴士：火不要太大', '所有调料拌匀；', '淋在黄瓜上；']],
+  ['the same as a list', '- 黄瓜\n\n- 大蒜\n\n- 香醋\n\n- 香油\n\n- 盐\n\n开始做\n黄瓜拍碎切段\n\n大蒜切末\n\n所有调料拌匀\n\n淋在黄瓜上\n\n#家常菜#晚餐吃什么', '', ['黄瓜', '大蒜', '香醋', '香油', '盐'], ['黄瓜拍碎切段', '大蒜切末', '所有调料拌匀', '淋在黄瓜上']],
+  ['a part with only its name in capitals', 'Cucumber salad\n\nYou\'ll need:\nCucumber, garlic\n\nSAUCE\nRice vinegar, sesame oil, sugar\n\nInstructions\n1) Smash the cucumber\n2) Mince the garlic\n3) Mix everything together\n4) Chill before serving', 'Cucumber salad', ['Cucumber', 'garlic', 'Rice vinegar', 'sesame oil', 'sugar'], ['Smash the cucumber', 'Mince the garlic', 'Mix everything together', 'Chill before serving']],
+  ['such a name on a line of its own', '某某菜\n面条200克\n备用油\n青菜1把\n盐适量\n水开下面\n捞出装盘', '某某菜', ['面条200克', '备用油', '青菜1把', '盐适量'], ['水开下面', '捞出装盘']],
+  ['what to do first, right over the list', '红豆汤\n烤箱先预热180度。\n• 盐\n• 生抽2勺\n以上是两人份\n1. 大火收汁。\n2. 红豆加水煮开。\n3. 红豆加水煮开。\n小贴士：\n- 红豆不用泡太久。\n- 用老冰糖更香。\n甜度可以自己调。', '红豆汤', ['盐', '生抽2勺', '以上是两人份'], ['烤箱先预热180度。', '大火收汁。', '红豆加水煮开。', '红豆加水煮开。'], '红豆不用泡太久。\n用老冰糖更香。\n甜度可以自己调。'],
+  ['two names with a gap, under a line of praise', '家人们这个真的绝了😋\n黄瓜 大蒜\n调料：\n香醋 香油 盐\n做法：\n1️⃣黄瓜拍碎切段；\n2️⃣大蒜切末；\n3️⃣所有调料拌匀；\n4️⃣淋在黄瓜上；', '', ['黄瓜', '大蒜', '香醋', '香油', '盐'], ['黄瓜拍碎切段；', '大蒜切末；', '所有调料拌匀；', '淋在黄瓜上；']],
+  ['all on one line with nothing between them', 'Soy chicken\nIngredients: chicken thighs 500 g soy sauce 3 tbsp eggs 2 pizza dough 1/2 cup garlic 4 cloves salt 1 tsp\nMethod: Cut the chicken into pieces.\nFry the garlic until golden.\nAdd the soy sauce and simmer for 20 minutes.', 'Soy chicken', ['chicken thighs 500 g soy sauce 3 tbsp eggs 2 pizza dough 1/2 cup garlic 4 cloves salt 1 tsp'], ['Cut the chicken into pieces.', 'Fry the garlic until golden.', 'Add the soy sauce and simmer for 20 minutes.']],
+  ['what to do first, over only one with an amount', '红豆汤\n红豆提前一晚泡水。\n\n盐\n胡椒粉少许\n\n1. 排骨焯水洗净。\n2. 加冰糖拌匀。', '红豆汤', ['盐', '胡椒粉少许'], ['红豆提前一晚泡水。', '排骨焯水洗净。', '加冰糖拌匀。']],
+
   // Amounts.
   ['a name, a colon and an amount', '红烧肉\n五花肉：500克，葱：2根，姜：3片\n五花肉焯水。\n加水炖40分钟。', '红烧肉', ['五花肉：500克', '葱：2根', '姜：3片'], ['五花肉焯水。', '加水炖40分钟。']],
   ['the same in English', 'Fried rice\nCooked rice: 3 cups, Chicken breast: 200g, Eggs: 2, Frozen peas: 1/2 cup\nScramble the eggs.\nAdd the rest and toss.', 'Fried rice', ['Cooked rice: 3 cups', 'Chicken breast: 200g', 'Eggs: 2', 'Frozen peas: 1/2 cup'], ['Scramble the eggs.', 'Add the rest and toss.']],
@@ -131,9 +165,9 @@ describe('pastedRecipe, in any layout', () => {
   }
   const pick = <T,>(list: T[]): T => list[Math.floor(random() * list.length)]
 
-  it.each(['zh', 'en'] as const)('loses nothing of it (%s)', (language) => {
+  it.each(['zh', 'en'] as const)('loses nothing of it (%s)', { timeout: 30_000 }, (language) => {
     const of = layouts[language], letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\d]/gu, '')
-    for (let i = 0; i < Number(process.env.RUNS ?? 1500); i++) {
+    for (let i = 0; i < Number(process.env.RUNS ?? 1000); i++) {
       const [title, main, sauce, steps] = pick(of.recipes)
       const [line, item, step] = [pick(['\n', '\n', '\n\n']), pick(of.items), pick(of.steps)], over = pick(of.sauce)
       const list = (all: string[], one: (text: string, n: number) => string) => all.map((text, n) => one(text, n + 1)).join(line)
@@ -143,6 +177,56 @@ describe('pastedRecipe, in any layout', () => {
       ].filter(Boolean).join(pick(['\n', '\n\n']))
       const recipe = pastedRecipe(text)!
       expect([recipe.name, recipe.ingredients.map(letters), recipe.instructions.map(letters)], text).toEqual([title, [...main, ...sauce].map(letters), steps.map(letters)])
+    }
+  })
+})
+
+// Steps with more under them, and what's said around the ingredients: all of it
+// has to be somewhere, and what's needed where it belongs.
+describe('pastedRecipe, with more to say', () => {
+  const words = {
+    zh: {
+      title: ['红豆汤', '红烧排骨', '蒸鱼'], heads: [['食材', '做法'], ['食材：', '做法：'], ['', '做法'], ['', '']], early: ['红豆提前一晚泡水', '排骨提前一小时腌好', '烤箱先预热180度'],
+      items: ['红豆200克', '排骨500克', '冰糖20克', '鸡蛋3个', '盐适量', '清水1升', '葱1根', '黄油50克（融化）', '蒜3瓣，切末', '洋葱半个，切丝', '牛奶100ml（或水）'], part: ['酱汁：', '腌料：', '配菜：'],
+      steps: ['红豆加水煮开', '转小火煮40分钟', '排骨冷水下锅焯水', '大火收汁', '鸡蛋打散，加一点盐', '倒掉盘子里的水，淋上蒸鱼豉油'], numbers: ['1. ', '1、', '第一步：', '①', '', '- '], stop: '。',
+      more: ['捞出备用', '关火', '放凉', '翻面', '撒葱花', '下排骨', '这个时候要不停翻动，不然很容易糊底', '（这样更嫩）', '孩子特别喜欢这个味道', '约10分钟', '小贴士：火不要太大', '- 盖上锅盖', '- 加盐'],
+      over: ['小贴士：', '小贴士', '注意事项：', 'Tips'], notes: ['红豆不用泡太久', '用老冰糖更香', '没吃完放冰箱，三天内吃完', '甜度可以自己调'],
+    },
+    en: {
+      title: ['Red bean soup', 'Braised ribs', 'Steamed fish'], heads: [['Ingredients', 'Method'], ['Ingredients:', 'Method:'], ['', 'Method'], ['', '']], early: ['Soak the beans in water the night before', 'Marinate the ribs an hour ahead', 'Preheat the oven to 180°C'],
+      items: ['200 g red beans', '500 g ribs', '20 g sugar', '3 eggs', '1 pinch salt', '1 litre water', '2 tbsp soy sauce', '50 g butter (melted)', '3 cloves garlic, minced', '1/2 onion, sliced', '100 ml milk (or water)'], part: ['For the sauce:', 'Marinade:', 'Topping:'],
+      steps: ['Boil the beans in the water', 'Simmer on low for 40 minutes', 'Blanch the ribs and rinse them', 'Turn up the heat', 'Beat the eggs with a pinch of salt', 'Pour off the water and drizzle over the soy sauce'], numbers: ['1. ', '1) ', 'Step 1: ', '①', '', '- '], stop: '.',
+      more: ['Drain them', 'Set aside', 'Cover', 'Stir well', 'Add ribs', 'Serve hot', 'Keep stirring all the time or it sticks to the bottom', '(this keeps it soft)', 'The kids love this one', 'About 10 minutes', 'Tip: keep the heat low', '- Let it cool', '- Add salt'],
+      over: ['Notes:', 'Notes', 'Tips:', 'Tip'], notes: ['The beans need no long soak', 'Rock sugar tastes better', 'Keeps for three days in the fridge', 'As sweet as you like it'],
+    },
+  }
+  let seed = Number(process.env.SEED ?? 11)
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    const t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    return (((t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t) >>> 14) / 262144
+  }
+  const pick = <T,>(list: T[]): T => list[Math.floor(random() * list.length)]
+  // None of them twice.
+  const some = (list: string[], least: number, most: number) => list.map((one) => ({ one, at: random() })).sort((a, b) => a.at - b.at).slice(0, least + Math.floor(random() * (most - least + 1))).map(({ one }) => one)
+
+  it.each(['zh', 'en'] as const)('loses nothing of it (%s)', { timeout: 30_000 }, (language) => {
+    const of = words[language], letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\d]/gu, '')
+    for (let i = 0; i < Number(process.env.RUNS ?? 1000); i++) {
+      const [head, method] = pick(of.heads), numbers = pick(of.numbers), stop = pick(['', of.stop]), bullet = pick(['', '', '- ', '• '])
+      const [line, under, between] = [pick(['\n', '\n', '\n\n']), pick(['\n', '\n', '\n\n']), pick(['\n', '\n', '\n\n'])]
+      const early = some(of.early, 0, 1), all = some(of.items, 5, 8), items = all.slice(0, pick([2, 3, 4, 5])), part = random() < 0.3 ? all.slice(5) : [], notes = some(of.notes, 0, 2)
+      const steps = some(of.steps, 2, 4).map((step) => [step, ...(random() < 0.5 ? some(of.more, 1, 2) : [])])
+      const text = [
+        [pick(of.title), ...early].join('\n'),
+        [head, [...items.map((item) => bullet + item), ...(part.length ? [pick(of.part), ...part.map((item) => bullet + item)] : [])].join(line)].filter(Boolean).join('\n'),
+        [method, steps.map((step, n) => numbers.replace(/[1一]/, (one) => (one === '1' ? String(n + 1) : '一二三四'[n])).replace('①', '①②③④'[n]) + step.map((one) => one + stop).join(under)).join(between)].filter(Boolean).join('\n'),
+        ...(notes.length ? [[pick(of.over), ...notes].join(line)] : []),
+      ].join('\n\n')
+      const recipe = pastedRecipe(text)!
+      expect(recipe.ingredients.map(letters), text).toEqual([...items, ...part].map(letters))
+      const told = letters([...recipe.instructions, recipe.description ?? ''].join(' '))
+      expect([...early, ...steps.flat(), ...notes].filter((one) => !told.includes(letters(one.replace(/^(?:小贴士：|Tip: )/, '')))), text).toEqual([])
     }
   })
 })

@@ -9,10 +9,11 @@ export const DOES = new RegExp([
   String.raw`^[^\p{L}\d]*(?:mula|kemudian|akhir|setelah|apabila|goreng|tumis|masuk|masukkan|kacau|gaul|potong|hiris|rebus|kukus|bakar|panaskan|campur|campurkan|tambah|tambahkan|hidangkan|angkat|toskan|ketepikan|perap|perapkan|cincang|kisar|tuang|tuangkan|letak|letakkan|biarkan|basuh|rendam|uli|canai|ratakan|sejukkan|tutup|kecilkan|sapu|tabur|taburkan|didihkan|bersihkan|sediakan|pukul|ayak|adun)\b`,
 ].join('|'), 'iu')
 
-// Something to do for all the amount in it: Cut into 6 slices, 加水500ml, 分成8份.
+// Something to do for all the amount in it: Cut into 6 slices, 加水500ml, 分成8份,
+// 红豆提前一晚泡水.
 // Not 加盐黄油 50克, nor a dip: 2 tbsp of this, 1 of that.
 export const ORDER = new RegExp([
   String.raw`^[^\p{L}\d]*(?:(?:再|先|然后|然後|接着|接著|最后|最後|锅[中里]|鍋[中裡]|碗[中里裡])[，,]?)*(?:[加倒放打下撒淋拌混舀]入|撒(?![尿子])|淋|倒(?!挂)|预热|預熱|烤箱|放(?![养養山牧])|加(?![碘钙鈣州拿工]|[盐鹽糖](?:黄油|黃油|牛油|炼|煉|豆|酸|奶)))`,
   String.raw`(?:[切分揉擀搓做捏剪包]成|^[^\p{L}\d]*[切打煎煮蒸烤炒炸])\s*[约約]?\s*(?:\d|[半一二两兩三四五六七八九十][个個份块塊片段条條张張])`,
-  String.raw`(?:[后後]|[水油锅鍋][开開热熱滚滾])[，,]?再?[加放倒下打撒]`, String.raw`^[^\p{L}\d]*(?:准备|準備)好?(?:所有|全部)?(?:食材|材料)`, String.raw`^[^\p{L}\d]*(?:fan |hot )?oven[\s:]*(?:to |at |on )?\d`,
+  String.raw`^[^\d(（,，:：]{0,8}提[前早](?!.*的)`, String.raw`(?:[后後]|[水油锅鍋][开開热熱滚滾])[，,]?再?[加放倒下打撒]`, String.raw`^[^\p{L}\d]*(?:准备|準備)好?(?:所有|全部)?(?:食材|材料)`, String.raw`^[^\p{L}\d]*(?:fan |hot )?oven[\s:]*(?:to |at |on )?\d`,
 ].join('|'), 'iu')

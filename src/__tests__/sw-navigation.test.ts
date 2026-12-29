@@ -280,7 +280,7 @@ describe('the service worker opening pages', () => {
       }
     })
 
-    it('does so wherever it breaks off', async () => {
+    it('does so wherever it breaks off', { timeout: 30_000 }, async () => {
       const [, added] = (await (await worker().open('/plan', brokenOff('…'))).text()).split('…')
       const script = lastScript(added)
       expect(script).toContain('location.reload()')

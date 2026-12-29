@@ -120,7 +120,7 @@ describe('what there is at home', () => {
     await userEvent.type(nameField(), 'milk{Enter}')
     await waitFor(() => expect(nameField()).toHaveValue('milk'))
     expect(newAmount()).toHaveValue('1 l')
-    expect(shown()).toEqual(['Eggs 3'])
+    await waitFor(() => expect(shown()).toEqual(['Eggs 3']))
     expect(toast.error).toHaveBeenCalledWith('cook.saveFailed')
 
     await userEvent.clear(amountOf('Eggs'))

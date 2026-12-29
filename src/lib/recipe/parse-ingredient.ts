@@ -49,8 +49,12 @@ const LEADING_MEASURE = new RegExp(String.raw`^(?!${HAN})(${MEASURES})\s*(?![半
 const HAN_NUMBERS: Record<string, number> = { 半: 0.5, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
 const HAN_NUMBER = `[${Object.keys(HAN_NUMBERS).join('')}]`
 const SPELLED = new RegExp(String.raw`^(${HAN_NUMBER})\s*((?:${HAN}|${MEASURES}(?=\D+$))(?!半).+)$`, 'u')
-// And after the name: 白糖 半勺, 番茄一个半, 蒜头一整颗, 五花肉一条（约600克）.
-const SPELLED_AFTER = new RegExp(String.raw`^(.*[^\d\s:：,，–—-])(?<!${HAN_NUMBER})[\s:：,，–—-]*(${HAN_NUMBER})\s*(?:[大小整](?=${HAN}))?(${HAN}|${MEASURES})(半)?\s*([(（][^()（）]*[)）])?$`, 'u')
+// What's done to it, said after the amount: 鸡蛋2个（打散）, 面粉 200克，过筛, 土豆 2个 切块.
+// Or right after it: 葱1根切段. 鸡蛋三个打散 is as good as told.
+const SAID = String.raw`(?:[切剁拍洗去打泡焯磨撕掰刨剥剝压壓][^\s\d,，]|提前|融化|软化|軟化|过筛|過篩|室温|室溫|[备備]用)[^\d,，]{0,12}`
+const DONE = String.raw`[(（][^()（）]*[)）]|[,，][^\d,，]{1,40}|\s${SAID}`
+// And after the name: 白糖 半勺, 番茄一个半, 蒜头一整颗, 五花肉一条（约600克）, 洋葱半个，切丝.
+const SPELLED_AFTER = new RegExp(String.raw`^(.*[^\d\s:：,，–—-])(?<!${HAN_NUMBER})[\s:：,，–—-]*(${HAN_NUMBER})\s*(?:[大小整](?=${HAN}))?(${HAN}|${MEASURES})(半)?\s*(${DONE})?$`, 'u')
 // Half an onion, two eggs, a pinch of salt. A little oil isn't one of anything.
 const WORDS: Record<string, number> = { half: 0.5, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
 const WORD = /^(half(?=\s+an?\b)|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?<=half\s+)an?\s+)?(?!(?:few|little|lot|bit|couple|good|generous|touch|splash|drizzle|dash|glug|drop)\b)(?=\p{L})/iu
@@ -61,9 +65,9 @@ const SAME_AGAIN = new RegExp(String.raw`^\s*(?:[/|]\s*${AGAIN})+`, 'iu')
 const IN_BRACKETS = new RegExp(String.raw`^\s*[(（]\s*(?:about|approx\.?|大?[约約]|~)?\s*${AGAIN}(?:[/|]\s*${AGAIN})*[)）]`, 'iu')
 const WEIGHED = new Set<Unit>(['g', 'kg', 'oz', 'lb', 'ml', 'l', 'tsp', 'tbsp', 'cup'])
 // The amount after the name, as Chinese recipes have it: 面粉 200克, 鸡蛋2个（约100克）,
-// 面粉 200克，过筛, 水约1杯半, 鸡蛋×2个.
+// 水约1杯半, 鸡蛋×2个.
 const APART = String.raw`(?:[\s:：,，–—=×✕*-]|(?<=[\s\p{Script=Han}])x(?=\s*\d))*`
-const TRAILING = new RegExp(String.raw`^((?:\S*\d\S*\s+)?\D*?[^\d\s:：,，–—=×✕*-])${APART}(?:各|大?[约約]|大概)?\s*${AMOUNT}\s*(${UNIT}|${MEASURES})(半)?\.?(?:左右|上下)?\s*([(（][^()（）]*[)）]|[,，][^\d,，]{1,40})?$`, 'iu')
+const TRAILING = new RegExp(String.raw`^((?:\S*\d\S*\s+)?\D*?[^\d\s:：,，–—=×✕*-])${APART}(?:各|大?[约約]|大概)?\s*${AMOUNT}\s*(${UNIT}|${MEASURES})(半)?\.?(?:左右|上下)?\s*(${DONE}|${SAID})?$`, 'iu')
 // Or in brackets: 五花肉（500克）, 鸡蛋（2个，打散）, Butter (100g), softened.
 const HELD = new RegExp(String.raw`^(\D*[^\d\s(（])\s*[(（]\s*(?:about\s|approx\.?|大?[约約]|~)?\s*${AMOUNT}\s*(${UNIT}|${MEASURES})\.?(?:左右|上下)?(?:\s*[,，、;；]\s*([^\d()（）]+))?\s*[)）]\s*(\D*)$`, 'iu')
 // Or only a number: 番茄2, 鸡蛋 x 3, Eggs: 3, Eggs - 3.
@@ -114,7 +118,7 @@ export function parseIngredientLine(line: string): { name: string; quantity: num
   if (word) return { quantity: WORDS[word[1].toLowerCase()], ...unitAndName(text.slice(word[0].length)) }
 
   const after = text.replace(/^(\D*[^\d\s(（])\s*[(（]([^\d()（）]+)[)）]$/, (all, name, inside) => (isAmount(inside) ? `${name} ${inside}` : all)).match(SPELLED_AFTER)
-  if (after) return { quantity: HAN_NUMBERS[after[2]] + (after[4] ? 0.5 : 0), ...counted(after[1], after[3], after[5]) }
+  if (after) return { quantity: HAN_NUMBERS[after[2]] + (after[4] ? 0.5 : 0), ...counted(after[1], after[3], noted(after[5])) }
 
   const held = text.match(HELD)
   const inside = held && quantityIn(held[2], held[3])
@@ -125,7 +129,7 @@ export function parseIngredientLine(line: string): { name: string; quantity: num
 
   const trailing = text.match(TRAILING)
   const last = trailing && quantityIn(trailing[2], trailing[3])
-  if (last) return { quantity: last + (trailing[5] ? 0.5 : 0), ...counted(trailing[1], trailing[4], trailing[6]) }
+  if (last) return { quantity: last + (trailing[5] ? 0.5 : 0), ...counted(trailing[1], trailing[4], noted(trailing[6])) }
 
   const many = text.match(HOW_MANY)
   const number = many && quantityIn(many[2], undefined)
@@ -133,7 +137,8 @@ export function parseIngredientLine(line: string): { name: string; quantity: num
 }
 
 // With what it's counted in, when that's not a unit of the app: 可乐（罐）.
-const counted = (name: string, unit: string, more = '') => ({ name: UNITS.has(unit) || unitOf(unit) ? name + more : `${name}（${unit}）${more}`, unit: unitOf(unit) ?? null })
+const counted = (name: string, unit: string, more = '') => ({ name: (UNITS.has(unit) || unitOf(unit) ? name : `${name}（${unit}）`) + more, unit: unitOf(unit) ?? null })
+const noted = (done = '') => done.trim().replace(/^(?=\p{L})/u, '，')
 // An amount, and nothing it's of: 200 g, 2, 半根, 适量.
 const BARE = String.raw`(?:(?:about|约|大约|約)?\s*(?:${AMOUNT}|${HAN_NUMBER})\s*(?:${UNIT}|${MEASURES})?半?\.?|适量|適量|少许|少許|少量|若干|一[点點]{1,2})`
 const ONLY_AMOUNT = new RegExp(`^${BARE}$`, 'iu')

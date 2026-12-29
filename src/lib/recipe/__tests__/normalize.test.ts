@@ -135,6 +135,9 @@ describe('normalizeRecipe', () => {
       .toEqual(['200 g flour', '2 eggs', '110 g butter'])
     const twice = [flour, eggs, 'For the top', salt, '1 onion', '3 carrots', salt] // salt in both parts of it
     expect(recipe({ recipeIngredient: twice }).ingredients).toEqual(twice)
+    // Only one of them with an amount isn't the same in other units.
+    const peppers = ['White pepper', '500 g ribs', '1/2 tsp pepper', '500 g ribs']
+    expect(recipe({ recipeIngredient: peppers }).ingredients).toEqual(peppers)
   })
 
   it('keeps what two parts of a recipe have in common', () => {

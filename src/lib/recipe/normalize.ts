@@ -63,7 +63,7 @@ function parseIngredients(raw: unknown): string[] {
   rows = capped(rows.filter((row) => LETTER.test(row) && !/[:：]$/.test(row)), MAX_INGREDIENT)
   const parsed = rows.map(parseIngredientLine)
   return once(rows, (a, b) => rows[a] === rows[b]
-    || (parsed[a].unit !== parsed[b].unit && (parsed[a].name.endsWith(parsed[b].name) || parsed[b].name.endsWith(parsed[a].name))))
+    || (parsed[a].quantity !== null && parsed[b].quantity !== null && parsed[a].unit !== parsed[b].unit && (parsed[a].name.endsWith(parsed[b].name) || parsed[b].name.endsWith(parsed[a].name))))
 }
 
 const LETTER = /\p{L}/u

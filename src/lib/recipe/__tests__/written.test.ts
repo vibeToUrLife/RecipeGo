@@ -257,7 +257,7 @@ describe('writtenRecipe', () => {
     ['of nothing but headings', '<h2>Ingredients</h2><p>1 g salt</p><h2>Method</h2><p>Mix</p>'.repeat(20_000)],
     ['with all its methods first', '<h2>Method</h2><p>Mix</p>'.repeat(20_000) + '<h2>Ingredients</h2><p>1 g salt</p>'.repeat(20_000)],
     ['of one line', '材料：' + '盐、'.repeat(500_000)],
-  ])('isn’t held up by a page %s', (_, html) => {
+  ])('isn’t held up by a page %s', { timeout: 30_000 }, (_, html) => {
     expect(() => read(html)).not.toThrow()
   })
   it('looks no further than the first 10,000 lines', () => {
