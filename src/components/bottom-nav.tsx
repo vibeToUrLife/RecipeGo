@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { BookOpen, CalendarDays, Users } from 'lucide-react'
 import { BasketIcon, CartIcon } from '@/components/icons'
 import { useT } from '@/components/i18n-provider'
-import { isPage, navPages } from '@/lib/nav-pages'
+import { isPage, isWriting, navPages } from '@/lib/nav-pages'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import { useKeyboardUp } from '@/lib/use-keyboard-up'
 import { cn } from '@/lib/utils'
@@ -19,9 +19,6 @@ const LOOKS: Record<string, { Icon: ComponentType<{ className?: string }>; short
   'rooms.members': { Icon: Users },
 }
 
-// Writing a recipe takes the whole screen: a thumb that strays onto the bar
-// would leave the page, and what was typed with it.
-const WRITING = /^\/recipes\/(new|[^/]+\/edit)$/
 // Part of the recipes, at an address of its own: one of them, or the wheel.
 const AMONG_RECIPES = /^\/recipes\/|\/spin$/
 
@@ -55,7 +52,7 @@ export function BottomNav({ roomId: roomIdProp, loading = false }: {
   const roomId = unsaid ? last : roomIdProp !== undefined ? roomIdProp : hookRoomId
   useEffect(() => { last = roomId }, [roomId])
 
-  if (WRITING.test(pathname)) return null
+  if (isWriting(pathname)) return null
   const pages = roomId === undefined ? [] : navPages(roomId)
   return (
     <nav

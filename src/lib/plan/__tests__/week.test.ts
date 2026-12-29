@@ -1,8 +1,17 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
-  startOfWeek, addWeeks, weekDays, toISODate, fromISODate,
+  startOfWeek, addWeeks, weekDays, toISODate, fromISODate, isPlanDay,
   groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, weekdayName,
 } from '@/lib/plan/week'
+
+describe('a day a meal can be on', () => {
+  it('is one there is, in a year anyone plans for', () => {
+    for (const day of ['2026-12-29', '2028-02-29', '2000-01-01', '2099-12-31']) expect(isPlanDay(day), day).toBe(true)
+    for (const no of ['', '0026-12-30', '0202-01-01', '1999-12-31', '2100-01-01', '20260-01-01', '2027-02-29', '2026-13-01', '2026-00-10', '26-12-30', '2026-12-30T00:00']) {
+      expect(isPlanDay(no), no).toBe(false)
+    }
+  })
+})
 
 describe('how a day is written', () => {
   const week = weekDays(new Date(2026, 11, 27)) // Sun 27 Dec 2026

@@ -1,14 +1,14 @@
 'use client'
-import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
 import { page } from '@/lib/recover'
+import { useRequest } from '@/lib/use-request'
 import { forgetAllUnsaved } from '@/lib/recipe/form-values'
 
 // What signs them out, and whether it's under way.
 export function useSignOut() {
   const t = useT()
-  const [leaving, start] = useTransition()
+  const [leaving, start] = useRequest()
   const leave = () => start(async () => {
     const done = await fetch('/auth/sign-out', { method: 'POST' }).catch(() => null)
     if (!done?.ok) {

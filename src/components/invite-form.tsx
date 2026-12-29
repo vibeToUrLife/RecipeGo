@@ -1,8 +1,9 @@
 'use client'
-import { useState, useTransition, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { inviteAction } from '@/app/rooms/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,7 +12,7 @@ import { useT } from '@/components/i18n-provider'
 // What was typed stays in the box if it can't be sent.
 export function InviteForm({ roomId }: { roomId: string }) {
   const [email, setEmail] = useState('')
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
   const t = useT()
 
   function submit(e: FormEvent) {

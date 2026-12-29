@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { canReloadToRecover, page, reloadToRecover } from '@/lib/recover'
+import { canReloadToRecover, page, reloadToRecover, wasCutOff } from '@/lib/recover'
 import { WELCOMED_KEY } from '@/lib/welcome'
 
 let reload: ReturnType<typeof vi.spyOn>
@@ -43,6 +43,18 @@ describe('reloadToRecover', () => {
     })
     expect(canReloadToRecover()).toBe(false)
     expect(reloadToRecover()).toBe(false)
+    expect(wasCutOff()).toBe(false)
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('leaves word for the page it brings when a change was cut off, to be read once', () => {
+    reloadToRecover()
+    expect(wasCutOff()).toBe(false) // nothing was being saved
+    reloadToRecover(true)
+    expect(wasCutOff()).toBe(true)
+    expect(wasCutOff()).toBe(false)
+    // Nor when it doesn't reload, so the change itself says that it failed.
+    expect(reloadToRecover(true)).toBe(false)
+    expect(wasCutOff()).toBe(false)
   })
 })

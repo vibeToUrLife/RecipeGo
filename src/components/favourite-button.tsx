@@ -1,10 +1,11 @@
 'use client'
-import { startTransition, useOptimistic } from 'react'
+import { useOptimistic } from 'react'
 import { toast } from 'sonner'
 import { setFavouriteAction } from '@/app/recipes/actions'
 import { HeartIcon } from '@/components/icons'
 import { useT } from '@/components/i18n-provider'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import type { LibraryRecipe } from '@/lib/db-types'
 import { cn } from '@/lib/utils'
 
@@ -18,8 +19,9 @@ export function FavouriteButton({ recipe, undo = false, className }: {
 }) {
   const t = useT()
   const [on, setOn] = useOptimistic(recipe.favourite)
+  const [, start] = useRequest()
 
-  const mark = (next: boolean) => startTransition(async () => {
+  const mark = (next: boolean) => start(async () => {
     setOn(next)
     const done = await attempt(() => setFavouriteAction(recipe.id, next), t('common.errorRetry'))
     if (done && !next && undo) {

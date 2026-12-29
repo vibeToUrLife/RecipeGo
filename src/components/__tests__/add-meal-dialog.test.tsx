@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { toast } from 'sonner'
 import { AddMealDialog } from '@/components/add-meal-dialog'
@@ -96,5 +96,24 @@ describe('AddMealDialog', () => {
     plan()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
     expect(screen.getByRole('textbox')).toHaveValue('extra lemon')
+  })
+
+  // On a weak signal: closed before the answer came, and opened again for the
+  // next dish. The first one's answer closed it, and what was typed went.
+  it('isn’t closed by the answer to the dish added before', async () => {
+    let answer!: (a: object) => void
+    vi.mocked(addPlanEntryAction).mockImplementationOnce(() => new Promise((res) => { answer = res }))
+    plan()
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'plan.addMeal' }))
+    fireEvent.click(row('Roast Chicken'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'for Ana' } })
+    await act(async () => answer({}))
+    expect(screen.getByRole('textbox')).toHaveValue('for Ana')
+    // Its own answer does.
+    vi.mocked(addPlanEntryAction).mockResolvedValue({})
+    fireEvent.click(screen.getByRole('button', { name: 'common.add' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

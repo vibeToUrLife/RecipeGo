@@ -1,14 +1,14 @@
 'use client'
-import { useTransition } from 'react'
 import { acceptInviteAction, declineInviteAction } from '@/app/rooms/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
 
 export function InviteActions({ inviteId }: { inviteId: string }) {
-  const [accepting, startAccept] = useTransition()
-  const [declining, startDecline] = useTransition()
+  const [accepting, startAccept] = useRequest()
+  const [declining, startDecline] = useRequest()
   const t = useT()
 
   // Goes on into the room.

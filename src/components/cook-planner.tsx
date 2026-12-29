@@ -1,10 +1,11 @@
 'use client'
-import { useMemo, useOptimistic, useState, useTransition } from 'react'
+import { useMemo, useOptimistic, useState } from 'react'
 import Link from 'next/link'
 import { Plus, X, Check, ChevronRight } from 'lucide-react'
 import { setPantryItemAction, setPantryAmountAction } from '@/app/cook/actions'
 import { matchRecipes, MAX_AMOUNT, normalizeIng, type AtHome, type RecipeIngredients } from '@/lib/cook/match'
 import { attempt, type Answer } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { isComposing } from '@/lib/ime'
 import { BringMine } from '@/components/bring-mine'
 import { Input } from '@/components/ui/input'
@@ -57,7 +58,7 @@ export function CookPlanner({
     return next
   })
   const [typed, setTyped] = useState({ name: '', amount: '' })
-  const [, startTransition] = useTransition()
+  const [, start] = useRequest()
 
   // normalized name -> nice display label (recipe casing if known, else title-cased)
   const displayOf = useMemo(() => {
@@ -75,7 +76,7 @@ export function CookPlanner({
   )
 
   function save(changes: [key: string, amount: string | null][], run: () => Promise<Answer>, failed?: () => void) {
-    startTransition(async () => {
+    start(async () => {
       change(changes)
       if (!(await attempt(run, t('cook.saveFailed')))) failed?.()
     })

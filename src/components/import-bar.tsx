@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
@@ -27,15 +27,20 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
   const [busy, setBusy] = useState(false)
   const t = useT()
   const isLink = asLink(text) !== null
+  // Gone from the page, they aren't told on another what came of it.
+  const underWay = useRef<AbortController | null>(null)
+  useEffect(() => () => underWay.current?.abort(), [])
 
   async function run() {
     if (!text.trim() || busy) return
     setBusy(true)
+    const { signal } = (underWay.current = new AbortController())
     try {
       const res = await fetch('/api/import-recipe', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, MAX_PASTED) }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, MAX_PASTED) }), signal,
       })
       const data: unknown = await res.json().catch(() => null)
+      if (signal.aborted) return
 
       if (!res.ok) {
         // Say what actually went wrong. Rate limiting in particular used to be
@@ -61,7 +66,7 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
 
       onImported(data)
     } catch {
-      toast.error(t('form.importFailed'))
+      if (!signal.aborted) toast.error(t('form.importFailed'))
     } finally {
       setBusy(false)
     }

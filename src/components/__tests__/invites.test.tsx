@@ -50,6 +50,16 @@ describe('InviteBanner', () => {
     rerender(<InviteBanner invites={[invite('i1')]} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  // Accept leads to the room, and what was typed was gone.
+  it('waits while a recipe is being written', () => {
+    for (const [pathname, shown] of [['/recipes/new', false], ['/recipes/r1/edit', false], ['/recipes/r1', true], ['/recipes/r1/cook', true]] as const) {
+      at.pathname = pathname
+      const { unmount } = render(<InviteBanner invites={[invite('i1')]} />)
+      expect(screen.queryByRole('button', { name: 'invite.accept' }) !== null, pathname).toBe(shown)
+      unmount()
+    }
+  })
 })
 
 describe('InviteLink', () => {

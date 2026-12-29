@@ -1,13 +1,13 @@
 'use client'
-import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { cancelInviteAction } from '@/app/rooms/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 
 export function InviteCancelButton({ roomId, inviteId }: { roomId: string; inviteId: string }) {
-  const [pending, startTransition] = useTransition()
+  const [pending, start] = useRequest()
   const t = useT()
   return (
     <Button
@@ -16,7 +16,7 @@ export function InviteCancelButton({ roomId, inviteId }: { roomId: string; invit
       size="sm"
       disabled={pending}
       onClick={() =>
-        startTransition(async () => {
+        start(async () => {
           if (await attempt(() => cancelInviteAction(roomId, inviteId), t('invite.cancelFailed'))) toast.success(t('invite.cancelled'))
         })
       }

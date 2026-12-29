@@ -1,17 +1,19 @@
 'use client'
 import Link from 'next/link'
-import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from 'react'
+import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AddMealDialog } from '@/components/add-meal-dialog'
+import { EditMealDialog } from '@/components/edit-meal-dialog'
+import { RecipeViewDialog } from '@/components/recipe-view-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
 import { PrintButton } from '@/components/print-button'
 import {
-  weekDays, fromISODate, toISODate, addWeeks, dayName, dayOfMonth,
+  weekDays, startOfWeek, fromISODate, toISODate, addWeeks, dayName, dayOfMonth,
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
@@ -20,15 +22,19 @@ import {
   addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, removePlanEntriesAction, setPlanEntryEatenAction, updatePlanEntryAction,
 } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { WeekStartSelector } from '@/components/week-start-selector'
 import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
 import { useT, useLocale } from '@/components/i18n-provider'
 import { cn } from '@/lib/utils'
 
 // Within a slot, meals keep the order they were added in (the server only sorts
-// by day), so one dropped into a busy slot lands where it will stay.
+// by day), so one dropped into a busy slot lands where it will stay. Those of
+// one go, at random or from last week, were all added at the same moment: by
+// their ids, or a tick on one could have it change places with another.
 function byAdded(a: MealPlanEntryView, b: MealPlanEntryView) {
-  return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1
+  return a.id < b.id ? -1 : 1
 }
 
 // Today by the phone's own clock — the server's can be a day out. Nothing on the
@@ -49,13 +55,19 @@ export function WeekPlanner({
   const t = useT()
   const locale = useLocale()
   const router = useRouter()
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
   const [optimistic, setOptimistic] = useOptimistic(entries)
-  const [, startMove] = useTransition()
-  const [, startEaten] = useTransition()
-  const [copying, startCopy] = useTransition()
-  const [clearing, startClear] = useTransition()
+  const [, startMove] = useRequest()
+  const [, startEaten] = useRequest()
+  const [copying, startCopy] = useRequest()
+  const [clearing, startClear] = useRequest()
   const [dropCell, setDropCell] = useState<string | null>(null)
+  // The pop-up of a meal that's open: its recipe, or its ✎. It's here rather than
+  // with the meal, which is drawn anew in its new place should someone else move
+  // it meanwhile, and what was being typed would go with the old one. It goes
+  // with its week (below).
+  const [popup, setPopup] = useState<{ meal: MealPlanEntryView; edit: boolean } | null>(null)
+  const closePopup = () => setPopup(null)
   // Which dish has gone from which meal of this week while the plan has been
   // open, taken off or moved elsewhere, by anyone: filling at random doesn't
   // put the same one straight back there (RandomFillDialog). Worked out as the
@@ -69,6 +81,7 @@ export function WeekPlanner({
       entries,
       gone: sameWeek ? [...seen.gone, ...goneFrom(seen.entries, entries)].slice(-MAX_AVOID) : [],
     })
+    if (!sameWeek) closePopup()
   }
   const base = roomId ? `/rooms/${roomId}/plan` : '/plan'
   const weekStart = fromISODate(weekStartISO)
@@ -150,6 +163,13 @@ export function WeekPlanner({
     })
   }
 
+  // Weeks start on another day now. The one to show has today in it, if this one
+  // did, or else most of its days: its first may belong to the week before.
+  function showSameDays(weekStartsOn: number) {
+    const day = todayInView ? fromISODate(today!) : days[3]
+    router.replace(`${base}?week=${toISODate(startOfWeek(day, weekStartsOn))}`)
+  }
+
   // ✓ ticks a meal as eaten, or unticks it. It stays where it is either way,
   // shown faded while ticked, and changes at once.
   function toggleEaten(entry: MealPlanEntryView) {
@@ -165,13 +185,13 @@ export function WeekPlanner({
   // What the week's meals take, onto the shopping list, and on to it. A meal
   // whose recipe isn't there any more can't be shopped for, which is said.
   function addWeekToList() {
-    start(async () => {
+    start(async (stillHere) => {
       const res = await attempt(() => addWeekToShoppingListAction(weekStartISO, roomId), t('plan.addWeekFailed'))
       if (!res) return
       const left = res.missing ? t('plan.mealsLeftOut', { n: res.missing }) : undefined
       if (!res.meals) { toast.info(left ?? t('plan.nothingToAdd')); return }
       toast.success(t('plan.addedMeals', { n: res.meals }), { description: left })
-      router.push(roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list')
+      if (stillHere()) router.push(roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list')
     })
   }
 
@@ -198,12 +218,12 @@ export function WeekPlanner({
             )}
           </div>
           <div className="print:hidden">
-            <WeekStartSelector value={weekStartsOn} />
+            <WeekStartSelector value={weekStartsOn} onChanged={showSameDays} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
-          <RandomFillDialog weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} avoid={seen.gone} />
+          <RandomFillDialog key={`fill ${weekStartISO}`} weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} avoid={seen.gone} />
           <ClearWeekButton key={weekStartISO} count={optimistic.length} inRoom={!!roomId} disabled={clearing} onConfirm={clearWeek} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
@@ -259,6 +279,8 @@ export function WeekPlanner({
                           <PlannedMeal
                             key={e.id}
                             entry={e}
+                            onView={() => setPopup({ meal: e, edit: false })}
+                            onEdit={() => setPopup({ meal: e, edit: true })}
                             onToggleEaten={() => toggleEaten(e)}
                             onDragOver={setDropCell}
                             onDrop={(to) => dropMealOnCell(e.id, to)}
@@ -276,6 +298,15 @@ export function WeekPlanner({
           )
         })}
       </div>
+      {popup && !popup.edit && (
+        <RecipeViewDialog
+          recipeId={popup.meal.recipe_id}
+          title={popup.meal.recipe_title ?? t('plan.recipeMissing')}
+          plannedServings={popup.meal.servings}
+          onClose={closePopup}
+        />
+      )}
+      <EditMealDialog meal={popup?.edit ? popup.meal : null} onClose={closePopup} />
     </div>
   )
 }

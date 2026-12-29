@@ -232,29 +232,47 @@ describe('ImageUpload', () => {
     })
 
     // createImageBitmap can fail on a good photo (an old browser that doesn't
-    // know its options), so the browser is asked to simply show it as well.
-    function shows(answer: boolean) {
-      vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('bad image') }))
+    // know its options), so the browser is asked to simply show it as well: as
+    // a `size` big one, or not at all.
+    function shows(size: [number, number] | null) {
+      const drawn = decodeAs(0, 0)
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new TypeError('no such option') }))
       vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: vi.fn() }))
       vi.stubGlobal('Image', class {
         src = ''
-        decode() { return answer ? Promise.resolve() : Promise.reject(new Error('not a picture')) }
+        naturalWidth = size?.[0]
+        naturalHeight = size?.[1]
+        decode() { return size ? Promise.resolve() : Promise.reject(new Error('not a picture')) }
       })
+      return drawn
     }
 
-    it('sends the original if it can’t be redrawn but does show', async () => {
-      shows(true)
+    it('makes a big photo smaller on an old iPhone too', async () => {
+      const drawn = shows([3024, 4032])
+      render(<ImageUpload />)
+      pick(file('IMG_0001.jpg', 'image/jpeg', 6 * 1024 * 1024))
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('img.uploaded'))
+      expect(drawn).toEqual([{ width: 1500, height: 2000 }])
+      expect((upload.mock.calls[0][2] as Blob).size).toBe(300_000)
+      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends a small one there as it is', async () => {
+      const drawn = shows([1200, 900])
       render(<ImageUpload />)
       const photo = file('dinner.jpg', 'image/jpeg', 100_000)
       pick(photo)
 
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('img.uploaded'))
       expect(upload.mock.calls[0][2]).toBe(photo)
+      expect(drawn).toEqual([])
+      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
     })
 
     // It used to go up all the same, and take the place of a good photo.
     it('refuses a file that isn’t a picture, keeping the photo there was', async () => {
-      shows(false)
+      shows(null)
       render(<ImageUpload defaultPath="user-1/old.jpg" />)
       pick(file('dinner.jpg', 'image/jpeg', 0))
 

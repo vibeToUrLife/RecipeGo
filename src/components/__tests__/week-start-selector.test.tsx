@@ -27,6 +27,17 @@ describe('WeekStartSelector', () => {
     await waitFor(() => expect(action.fn).toHaveBeenCalledWith(0))
     await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
   })
+  it('tells the planner once it’s saved, and only then', async () => {
+    const onChanged = vi.fn()
+    render(<WeekStartSelector value={1} onChanged={onChanged} />)
+    action.fn.mockResolvedValueOnce({ error: 'no' })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '0' } })
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('no'))
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+    expect(onChanged).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '6' } })
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(6))
+  })
   it('says so when it can’t be saved, rather than breaking the page', async () => {
     action.fn.mockRejectedValue(new TypeError('Failed to fetch'))
     render(<WeekStartSelector value={1} />)

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, within, fireEvent, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -7,10 +8,12 @@ import { toast } from 'sonner'
 import { aRecipe } from '@/lib/__tests__/a-recipe'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
-// WeekPlanner pulls in a router, toast, a server action, and three child
-// components — none relevant to the week-nav label, so stub them out.
+// WeekPlanner pulls in a router, toast, a server action, and several child
+// components — none relevant to the week-nav label, so stub them out. The
+// pop-up that changes a meal is the real one.
 const push = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), unstable_rethrow: () => {} }))
+const replace = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }), unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string) => k,
   useLocale: () => 'en',
@@ -21,36 +24,54 @@ vi.mock('@/app/plan/actions', () => ({
   clearWeekAction: vi.fn(),
   copyLastWeekAction: vi.fn(),
   updatePlanEntryAction: vi.fn(),
+  removePlanEntryAction: vi.fn(),
   removePlanEntriesAction: vi.fn(),
   setPlanEntryEatenAction: vi.fn(),
 }))
 vi.mock('@/components/add-meal-dialog', () => ({ AddMealDialog: () => null }))
+vi.mock('@/components/recipe-view-dialog', () => ({
+  RecipeViewDialog: ({ recipeId, onClose }: { recipeId: string; onClose: () => void }) => (
+    <div data-testid="recipe-view">{recipeId}<button type="button" onClick={onClose}>close view</button></div>
+  ),
+}))
 // Just the title, with a ✓ after it once eaten, to show which meal sits in which
-// slot and whether it's been eaten; and the button that ticks it (named by a
-// label, not text, so it isn't counted as a meal).
+// slot and whether it's been eaten; and the buttons that look at it, change it
+// and tick it (named by a label, not text, so they aren't counted as meals).
 // What each meal was handed for carrying it about (see PlannedMeal), for the
 // tests to play the mouse or the finger.
 type Carry = { onDragOver?: (cell: string | null) => void; onDrop?: (cell: string) => void }
 const carried: Record<string, Carry> = {}
 vi.mock('@/components/planned-meal', () => ({
-  PlannedMeal: ({ entry, onToggleEaten, onDragOver, onDrop }: { entry: MealPlanEntryView; onToggleEaten: () => void } & Carry) => {
+  PlannedMeal: ({ entry, onView, onEdit, onToggleEaten, onDragOver, onDrop }: {
+    entry: MealPlanEntryView; onView: () => void; onEdit: () => void; onToggleEaten: () => void
+  } & Carry) => {
     carried[entry.id] = { onDragOver, onDrop }
     return (
       <span>
         {entry.recipe_title}
         {entry.eaten_at && ' ✓'}
         <button type="button" aria-label={`tick ${entry.recipe_title}`} onClick={onToggleEaten} />
+        <button type="button" aria-label={`view ${entry.recipe_title}`} onClick={onView} />
+        <button type="button" aria-label={`edit ${entry.recipe_title}`} onClick={onEdit} />
       </span>
     )
   },
 }))
-vi.mock('@/components/week-start-selector', () => ({ WeekStartSelector: () => null }))
-// The random fill has its own tests; here, just what the planner hands it.
+let weekStartChanged!: (weekStartsOn: number) => void
+vi.mock('@/components/week-start-selector', () => ({
+  WeekStartSelector: ({ onChanged }: { onChanged: typeof weekStartChanged }) => {
+    weekStartChanged = onChanged
+    return null
+  },
+}))
+// The random fill has its own tests; here, just what the planner hands it, and
+// whether it's still the one that was opened.
 let randomFill: Record<string, unknown> | undefined
 vi.mock('@/components/random-fill-dialog', () => ({
   RandomFillDialog: (props: Record<string, unknown>) => {
     randomFill = props
-    return <button type="button">random fill</button>
+    const [open, setOpen] = useState(false)
+    return <button type="button" aria-expanded={open} onClick={() => setOpen(true)}>random fill</button>
   },
 }))
 
@@ -335,7 +356,113 @@ describe('WeekPlanner today', () => {
   })
 })
 
+describe('WeekPlanner a meal’s pop-ups', () => {
+  beforeEach(() => vi.mocked(updatePlanEntryAction).mockReset().mockResolvedValue({}))
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const note = () => screen.getByRole('textbox')
+
+  it('shows the recipe of the meal tapped, or what there is to change about it', async () => {
+    render(<WeekPlanner {...week} entries={[chicken, meal({ id: 'e2', recipe_id: 'r2', recipe_title: 'Soup' })]} />)
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+    press('view Soup')
+    expect(screen.getByTestId('recipe-view')).toHaveTextContent('r2')
+    press('close view')
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+    press('edit Roast Chicken')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Roast Chicken')
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+  })
+
+  // Someone else in the room moves the meal while its note is being typed: it's
+  // drawn anew in its new place, and the pop-up went with the old one.
+  it('keeps what’s being typed when someone else moves the meal, and saves only that', async () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('edit Roast Chicken')
+    fireEvent.change(note(), { target: { value: 'for Ana' } })
+    rerender(<WeekPlanner {...week} entries={[{ ...chicken, meal_slot: 'lunch', servings: 6 }]} />)
+    expect(note()).toHaveValue('for Ana')
+    press('common.save')
+    await waitFor(() => expect(updatePlanEntryAction).toHaveBeenCalledWith('e1', { note: 'for Ana' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('keeps it even when someone else takes the meal off, to be told so on saving', async () => {
+    vi.mocked(updatePlanEntryAction).mockResolvedValue({ error: 'plan.mealGone' })
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('edit Roast Chicken')
+    fireEvent.change(note(), { target: { value: 'for Ana' } })
+    rerender(<WeekPlanner {...week} entries={[]} />)
+    press('common.save')
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.mealGone'))
+    expect(note()).toHaveValue('for Ana')
+  })
+
+  it('goes with the week it was on, not to open again on coming back', async () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('edit Roast Chicken')
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[]} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    rerender(<WeekPlanner {...week} entries={[chicken]} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('WeekPlanner the first day of the week', () => {
+  beforeEach(() => replace.mockClear())
+  // Weeks from Monday, and Tuesday 29 December: `day` is today.
+  const plan = (day: string, weekStartISO: string, roomId: string | null = null) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${day}T12:00:00`))
+    render(<WeekPlanner {...baseProps} roomId={roomId} weekStartISO={weekStartISO} todayWeekISO="2026-12-28" />)
+  }
+  afterEach(() => vi.useRealTimers())
+
+  // It went by the first of the days in view, which can belong to the week
+  // before: from Wednesdays on, today was gone from the page.
+  it.each([
+    [0, '2026-12-27'], [1, '2026-12-28'], [2, '2026-12-29'], [3, '2026-12-23'], [4, '2026-12-24'], [5, '2026-12-25'], [6, '2026-12-26'],
+  ])('keeps today in view, weeks starting on day %i', (from, first) => {
+    plan('2026-12-29', '2026-12-28')
+    weekStartChanged(from)
+    expect(replace).toHaveBeenCalledExactlyOnceWith(`/plan?week=${first}`)
+  })
+
+  it('keeps most of the days of any other week', () => {
+    plan('2026-12-29', '2027-01-04', 'room-1')
+    weekStartChanged(0)
+    expect(replace).toHaveBeenLastCalledWith('/rooms/room-1/plan?week=2027-01-03')
+    weekStartChanged(6)
+    expect(replace).toHaveBeenLastCalledWith('/rooms/room-1/plan?week=2027-01-02')
+    weekStartChanged(4)
+    expect(replace).toHaveBeenLastCalledWith('/rooms/room-1/plan?week=2027-01-07')
+  })
+})
+
+describe('WeekPlanner order within a meal', () => {
+  // Added in one go, they carry the same moment, and the one ticked comes last
+  // from the database, which only sorts by day.
+  it('stays the same for dishes that came together', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => meal({ id, recipe_title: `Soup ${id}` }))
+    const { rerender } = render(<WeekPlanner {...week} entries={[a, b, c]} />)
+    const order = () => mealsIn(slot('Mon 29 Jun', 'plan.dinner')).map((name) => name!.slice(0, 6))
+    expect(order()).toEqual(['Soup a', 'Soup b', 'Soup c'])
+    rerender(<WeekPlanner {...week} entries={[c, b, { ...a, eaten_at: '2026-06-29T19:00:00Z' }]} />)
+    expect(order()).toEqual(['Soup a', 'Soup b', 'Soup c'])
+  })
+})
+
 describe('WeekPlanner random fill', () => {
+  // Left open while the week changed, it asked for the days of the week before.
+  it('starts anew with the week', () => {
+    const { rerender } = render(<WeekPlanner {...week} />)
+    const open = () => screen.getByRole('button', { name: 'random fill' }).getAttribute('aria-expanded')
+    fireEvent.click(screen.getByRole('button', { name: 'random fill' }))
+    rerender(<WeekPlanner {...week} entries={[chicken]} />)
+    expect(open()).toBe('true')
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" />)
+    expect(open()).toBe('false')
+  })
+
   it('offers it beside copying last week, for the week in view and the plan’s own recipes', () => {
     const recipes = [aRecipe({ id: 'r1' }), aRecipe({ id: 'r2' }), aRecipe({ id: 'r3' })]
     render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" />)
@@ -540,6 +667,17 @@ describe('WeekPlanner adding the week to the shopping list', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/rooms/room-1/shopping-list'))
     expect(addWeekToShoppingListAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
     expect(toast.success).toHaveBeenCalledWith('plan.addedMeals', { description: undefined })
+  })
+
+  it('leaves them where they are once they’ve gone to another page', async () => {
+    let answer!: (a: { meals: number; missing: number }) => void
+    vi.mocked(addWeekToShoppingListAction).mockImplementation(() => new Promise((res) => { answer = res }))
+    const { unmount } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    add()
+    unmount()
+    await act(async () => answer({ meals: 2, missing: 0 }))
+    expect(toast.success).toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
   })
 
   // A room's recipe that someone has since moved to their own used to fail the

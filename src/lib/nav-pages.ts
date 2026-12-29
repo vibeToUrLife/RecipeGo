@@ -22,3 +22,8 @@ export function navPages(roomId: string | null): NavPage[] {
 }
 
 export const isPage = ({ href }: NavPage, pathname: string) => pathname === href.split('?')[0]
+
+// Writing a recipe takes the whole screen: whatever else there is to press there
+// (the bar at the foot, an invitation to answer) would leave the page, and what
+// was typed with it.
+export const isWriting = (pathname: string): boolean => /^\/recipes\/(new|[^/]+\/edit)$/.test(pathname)

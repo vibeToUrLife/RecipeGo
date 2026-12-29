@@ -1,5 +1,5 @@
 'use client'
-import { useId, useState, useTransition } from 'react'
+import { useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Dices } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -13,6 +13,7 @@ import { MEAL_SLOTS, fromISODate, toISODate, weekDays, weekdayName, type MealSlo
 import { MAX_PER_MEAL, toPickFrom, WEEKS_BACK, type FillPick } from '@/lib/plan/random-fill'
 import { asFilter, matches, NO_FILTER, type RecipeFilter } from '@/lib/recipe/filter'
 import type { LibraryRecipe } from '@/lib/db-types'
+import { useRequest } from '@/lib/use-request'
 import { useLocale, useT } from '@/components/i18n-provider'
 
 // How many dishes a meal, which meals and which days, and from which recipes,
@@ -78,7 +79,9 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
   const [kept, setKept] = useState<Remembered>({ perMeal: 1, slots: [...MEAL_SLOTS], filter: NO_FILTER })
   // Whether days already past were left unticked when the dialog opened.
   const [somePast, setSomePast] = useState(false)
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
+  // Which opening of it this is.
+  const times = useRef(0)
   // What names each group of controls.
   const id = useId()
 
@@ -95,6 +98,7 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
   }
 
   function openDialog() {
+    times.current++
     const last = remembered()
     setKept(last)
     setPerMeal(Math.max(1, last.perMeal))
@@ -142,6 +146,7 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
   const allDays = days.length === weekISO.length
 
   function fill() {
+    const asked = times.current
     start(async () => {
       const res = await attempt(
         () => randomFillAction(weekStartISO, roomId, { perMeal: dishes, slots, days, avoid, filter }), t('plan.randomFailed'),
@@ -152,7 +157,8 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
         toast.info(t(res.recipes === 0 ? 'filter.none' : 'plan.randomNothing'))
         return
       }
-      setOpen(false)
+      // Closed before the answer came, it may be open again, for another go.
+      if (times.current === asked) setOpen(false)
       toast.success(t('plan.randomAdded', { n: ids.length }), {
         action: {
           label: t('common.undo'),

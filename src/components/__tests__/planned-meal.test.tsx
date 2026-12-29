@@ -1,28 +1,11 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PlannedMeal } from '@/components/planned-meal'
-import { toast } from 'sonner'
-import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
 import { DWELL_MS, DWELL_OVER_TARGET_MS, GLIDING_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
 import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
-// The chip pulls in plan server actions, and the recipe-view modal —
-// none needed to test which control opens what, so stub them out. The view modal
-// is replaced by a sentinel we can assert on without fetching a recipe.
-vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/app/plan/actions', () => ({
-  updatePlanEntryAction: vi.fn(),
-  removePlanEntryAction: vi.fn(),
-}))
-vi.mock('@/components/recipe-view-dialog', () => ({
-  RecipeViewDialog: ({ recipeId }: { recipeId: string }) => (
-    <div data-testid="recipe-view">viewing {recipeId}</div>
-  ),
-}))
 // How much of the screen what's pinned to its top and its foot takes: nothing, as
 // jsdom lays nothing out, unless a test says otherwise.
 vi.mock('@/lib/pinned-height', () => ({ pinnedHeight: vi.fn(() => 0), pinnedFoot: vi.fn(() => 0) }))
@@ -41,114 +24,40 @@ const entry: MealPlanEntryView = {
   recipe_title: 'Roast Chicken',
 }
 
+// Nothing opened, moved or ticked, unless a test looks.
+const still = { onView: vi.fn(), onEdit: vi.fn(), onToggleEaten: vi.fn() }
+beforeEach(() => vi.clearAllMocks())
+
 describe('PlannedMeal', () => {
-  it('opens the read-only recipe view (no navigation) when the meal is clicked', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
-    // The view modal is not mounted until the meal title is clicked.
-    expect(screen.queryByTestId('recipe-view')).toBeNull()
+  it('asks for its recipe when it’s tapped, and to be changed by its ✎', () => {
+    render(<PlannedMeal entry={entry} {...still} />)
     fireEvent.click(screen.getByTitle('plan.viewRecipe'))
-    expect(screen.getByTestId('recipe-view')).toHaveTextContent('viewing r1')
-  })
-
-  it('opens the edit dialog (servings / move / remove) from the pencil, not the recipe view', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
+    expect([still.onView.mock.calls.length, still.onEdit.mock.calls.length]).toEqual([1, 0])
     fireEvent.click(screen.getByLabelText('plan.editMeal'))
-    // Edit dialog is up…
-    expect(screen.getByText('plan.remove')).toBeInTheDocument()
-    expect(screen.getByText('plan.moveTo')).toBeInTheDocument()
-    // …and it did not open the recipe view.
-    expect(screen.queryByTestId('recipe-view')).toBeNull()
-  })
-})
-
-describe('PlannedMeal editing', () => {
-  beforeEach(() => {
-    vi.mocked(updatePlanEntryAction).mockReset()
-    vi.mocked(updatePlanEntryAction).mockResolvedValue({})
-    vi.mocked(removePlanEntryAction).mockReset()
-    vi.mocked(removePlanEntryAction).mockResolvedValue({})
-    vi.mocked(toast.error).mockClear()
-  })
-  const edit = (over: Partial<MealPlanEntryView> = {}) => {
-    const view = render(<PlannedMeal entry={{ ...entry, ...over }} onToggleEaten={vi.fn()} />)
-    fireEvent.click(screen.getByLabelText('plan.editMeal'))
-    return view
-  }
-  const day = () => screen.getByLabelText('plan.day')
-  const save = () => fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
-
-  it('saves everything changed in one go', async () => {
-    edit()
-    fireEvent.change(day(), { target: { value: '2026-07-22' } })
-    fireEvent.click(screen.getByRole('button', { name: 'plan.lunch' }))
-    fireEvent.click(screen.getByRole('button', { name: 'detail.more' }))
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: ' for Ana ' } })
-    save()
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(vi.mocked(updatePlanEntryAction).mock.calls).toEqual([
-      ['e1', { planDate: '2026-07-22', slot: 'lunch', servings: 4, note: 'for Ana' }],
-    ])
-  })
-
-  it('closes without asking the server when nothing changed', () => {
-    edit()
-    save()
-    expect(updatePlanEntryAction).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  // Another member moves it, and it's shown there, while its note is being typed.
-  it('leaves alone what someone else changed while the dialog was open', async () => {
-    const { rerender } = edit()
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'for Ana' } })
-    rerender(<PlannedMeal entry={{ ...entry, plan_date: '2026-07-23', servings: 6 }} onToggleEaten={vi.fn()} />)
-    save()
-    await waitFor(() => expect(updatePlanEntryAction).toHaveBeenCalledWith('e1', { note: 'for Ana' }))
-  })
-
-  it('has nowhere to move it to with the date box cleared', () => {
-    edit()
-    fireEvent.change(day(), { target: { value: '' } })
-    expect(screen.getByRole('button', { name: 'common.save' })).toBeDisabled()
-  })
-
-  it('stays open and says so when there’s no signal to save or remove it with', async () => {
-    vi.mocked(updatePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
-    vi.mocked(removePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
-    edit()
-    fireEvent.click(screen.getByRole('button', { name: 'detail.more' }))
-    save()
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'plan.remove' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'plan.remove' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect([still.onView.mock.calls.length, still.onEdit.mock.calls.length]).toEqual([1, 1])
   })
 
   // Moved to someone's own recipes since: it used to be a blank card.
-  it('says when the recipe is no longer there, with only taking it off left to do', async () => {
-    edit({ recipe_title: null })
+  it('says when the recipe is no longer there, with nothing to look at and only its ✎ to press', () => {
+    render(<PlannedMeal entry={{ ...entry, recipe_title: null }} {...still} />)
     expect(screen.getByTitle('plan.viewRecipe')).toHaveTextContent('plan.recipeMissing')
     expect(screen.getByTitle('plan.viewRecipe')).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'plan.remove' }))
-    await waitFor(() => expect(removePlanEntryAction).toHaveBeenCalledWith('e1'))
+    expect(screen.getByLabelText('plan.editMeal')).toBeEnabled()
   })
 })
 
 describe('PlannedMeal eaten', () => {
   it('ticks the meal as eaten from the ✓ on the chip, without opening anything', () => {
-    const onToggleEaten = vi.fn()
-    render(<PlannedMeal entry={entry} onToggleEaten={onToggleEaten} />)
+    render(<PlannedMeal entry={entry} {...still} />)
     fireEvent.click(screen.getByRole('button', { name: 'plan.markEaten' }))
 
-    expect(onToggleEaten).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId('recipe-view')).toBeNull()
-    expect(screen.queryByText('plan.moveTo')).toBeNull()
+    expect(still.onToggleEaten).toHaveBeenCalledTimes(1)
+    expect(still.onView).not.toHaveBeenCalled()
+    expect(still.onEdit).not.toHaveBeenCalled()
   })
 
   it('keeps an eaten meal on the chip, faded, with a ✓ that unticks it', () => {
-    const onToggleEaten = vi.fn()
-    render(<PlannedMeal entry={{ ...entry, eaten_at: '2026-07-20T19:30:00Z' }} onToggleEaten={onToggleEaten} />)
+    render(<PlannedMeal entry={{ ...entry, eaten_at: '2026-07-20T19:30:00Z' }} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
     expect(meal).toHaveClass('opacity-30')
     expect(meal.parentElement).toHaveClass('bg-background/40')
@@ -156,11 +65,11 @@ describe('PlannedMeal eaten', () => {
     expect(meal.parentElement!.className).not.toMatch(/\bopacity-/)
 
     fireEvent.click(screen.getByRole('button', { name: 'plan.markNotEaten' }))
-    expect(onToggleEaten).toHaveBeenCalledTimes(1)
+    expect(still.onToggleEaten).toHaveBeenCalledTimes(1)
   })
 
   it('leaves a meal still to eat as it was', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
+    render(<PlannedMeal entry={entry} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
     expect(meal.className).not.toMatch(/\bopacity-/)
     expect(meal.parentElement).toHaveClass('bg-background')
@@ -168,53 +77,20 @@ describe('PlannedMeal eaten', () => {
   })
 
   it('leaves the ✓ off the printed plan', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
+    render(<PlannedMeal entry={entry} {...still} />)
     expect(screen.getByRole('button', { name: 'plan.markEaten' })).toHaveClass('print:hidden')
   })
 })
 
 describe('PlannedMeal note', () => {
-  beforeEach(() => {
-    vi.mocked(updatePlanEntryAction).mockReset()
-    vi.mocked(updatePlanEntryAction).mockResolvedValue({})
-  })
-
   it('shows an existing note on the chip, marked as one, without opening anything', () => {
-    render(<PlannedMeal entry={{ ...entry, note: 'double the chilli' }} onToggleEaten={vi.fn()} />)
+    render(<PlannedMeal entry={{ ...entry, note: 'double the chilli' }} {...still} />)
     expect(screen.getByText(/double the chilli/).querySelector('svg')).not.toBeNull()
   })
 
   it('shows nothing where the note would be when there is none', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
+    render(<PlannedMeal entry={entry} {...still} />)
     expect(screen.getByTitle('plan.viewRecipe').querySelector('svg')).toBeNull()
-  })
-
-  it('saves a note typed into the edit dialog', async () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
-    fireEvent.click(screen.getByLabelText('plan.editMeal'))
-    await userEvent.type(screen.getByLabelText('plan.note'), 'Ana is coming')
-    await userEvent.click(screen.getByText('common.save'))
-
-    await waitFor(() => expect(updatePlanEntryAction).toHaveBeenCalledWith('e1', { note: 'Ana is coming' }))
-  })
-
-  it('clears the note to null when the field is emptied', async () => {
-    render(<PlannedMeal entry={{ ...entry, note: 'double the chilli' }} onToggleEaten={vi.fn()} />)
-    fireEvent.click(screen.getByLabelText('plan.editMeal'))
-    await userEvent.clear(screen.getByLabelText('plan.note'))
-    await userEvent.click(screen.getByText('common.save'))
-
-    // Null, not '' — "no note" is one value.
-    await waitFor(() => expect(updatePlanEntryAction).toHaveBeenCalledWith('e1', { note: null }))
-  })
-
-  it('does not write an unchanged note', async () => {
-    render(<PlannedMeal entry={{ ...entry, note: 'double the chilli' }} onToggleEaten={vi.fn()} />)
-    fireEvent.click(screen.getByLabelText('plan.editMeal'))
-    await userEvent.click(screen.getByText('common.save'))
-
-    await waitFor(() => expect(screen.queryByText('plan.moveTo')).toBeNull())
-    expect(updatePlanEntryAction).not.toHaveBeenCalled()
   })
 })
 
@@ -240,7 +116,7 @@ describe('PlannedMeal dragging', () => {
     return chip().dispatchEvent(e)
   }
   const copies = () => screen.queryAllByText('Roast Chicken').length - 1
-  const props = () => ({ entry, onToggleEaten: vi.fn(), onDragOver: vi.fn(), onDrop: vi.fn() })
+  const props = () => ({ entry, ...still, onDragOver: vi.fn(), onDrop: vi.fn() })
 
   // The frame the page is waiting on, run at `at` ms; and how far each frame
   // has scrolled it.
@@ -676,7 +552,7 @@ describe('PlannedMeal dragging', () => {
   })
 
   it('picks nothing up with nowhere to drop it, nor shows that it could', () => {
-    render(<PlannedMeal entry={entry} onToggleEaten={vi.fn()} />)
+    render(<PlannedMeal entry={entry} {...still} />)
     finger('touchstart', 20, 20)
     act(() => { vi.advanceTimersByTime(HOLD_MS) })
     expect(chip()).not.toHaveClass('opacity-50')
@@ -741,7 +617,7 @@ describe('PlannedMeal dragging', () => {
       mouse('pointermove', 22, 21)
       mouse('pointerup', 22, 21)
       fireEvent.click(screen.getByTitle('plan.viewRecipe'))
-      expect(screen.getByTestId('recipe-view')).toBeInTheDocument()
+      expect(still.onView).toHaveBeenCalledTimes(1)
       expect(p.onDragOver).not.toHaveBeenCalled()
     })
 
@@ -751,11 +627,11 @@ describe('PlannedMeal dragging', () => {
       mouse('pointerup', 20, 300)
       // The click that comes of it, on the meal the press began on.
       expect(fireEvent.click(screen.getAllByTitle('plan.viewRecipe')[0])).toBe(false)
-      expect(screen.queryByTestId('recipe-view')).toBeNull()
+      expect(still.onView).not.toHaveBeenCalled()
 
       act(() => { vi.advanceTimersByTime(0) })
       fireEvent.click(screen.getByTitle('plan.viewRecipe'))
-      expect(screen.getByTestId('recipe-view')).toBeInTheDocument()
+      expect(still.onView).toHaveBeenCalledTimes(1)
     })
 
     it('lets the wheel scroll the page meanwhile, and finds the slot that brings under the pointer', () => {
@@ -809,7 +685,7 @@ describe('PlannedMeal dragging', () => {
       mouse('pointerup', 20, 400)
       expect(p.onDrop).not.toHaveBeenCalled()
       expect(fireEvent.click(screen.getByTitle('plan.viewRecipe'))).toBe(false)
-      expect(screen.queryByTestId('recipe-view')).toBeNull()
+      expect(still.onView).not.toHaveBeenCalled()
     })
 
     it('leaves other keys alone', () => {

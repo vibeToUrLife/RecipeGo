@@ -16,7 +16,7 @@ import {
 } from '@/lib/data/meal-plan'
 import { notifyRoom, pushConfigured } from '@/lib/push/send'
 import { getRecipe } from '@/lib/data/recipes'
-import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
+import { MEAL_SLOTS, fromISODate, isPlanDay, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
 import { asFilter, type RecipeFilter } from '@/lib/recipe/filter'
@@ -32,7 +32,7 @@ const isSlot = (v: unknown): v is MealSlot => MEAL_SLOTS.includes(v as MealSlot)
 // anything; the planner's own controls only let the last two through.
 async function wrong(meal: { planDate?: string; slot?: string; servings?: number; note?: string | null }): Promise<string | null> {
   const t = await getT()
-  if (meal.planDate !== undefined && !ISO_DATE.test(meal.planDate)) return t('common.errorRetry')
+  if (meal.planDate !== undefined && !isPlanDay(meal.planDate)) return t('common.errorRetry')
   if (meal.slot !== undefined && !isSlot(meal.slot)) return t('common.errorRetry')
   if (meal.servings !== undefined && !(Number.isInteger(meal.servings) && meal.servings >= 1 && meal.servings <= MAX_SERVINGS)) {
     return t('plan.badServings', { n: MAX_SERVINGS })

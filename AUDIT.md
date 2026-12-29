@@ -502,7 +502,7 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,923 passing tests** (128 at the audit) over the logic, the components, the server actions
+- **1,970 passing tests** (128 at the audit) over the logic, the components, the server actions
   and the service worker, and 305 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
@@ -568,7 +568,7 @@ Left as they are, knowingly:
 
 ---
 
-## 8. Random testing, 28 Dec 2026
+## 8. Random testing, 28 and 29 Dec 2026
 
 Everything §7 changed, and what was added after it (invitations by link, shared ingredients,
 pasted recipes, filters, the bar at the foot of a phone's screen), put through what nobody thinks
@@ -594,6 +594,24 @@ shows on a real screen.
 | **Long names** | On a computer, a room's name of some 22 letters or more pushed the app's own out of the header; an ingredient of one long word made its page wider than the phone; and a screen of 280 px left the names on the shopping list 40 of them | It's cut short there and whole in the menu it opens; ingredients wrap; the − and + make way |
 | **Pasted recipes** | 100,000 blank lines, or punctuation marks, held the page up for a long time; headings with nothing under them passed for a recipe | Read in no time; that's no recipe |
 | **Smaller** | "Try again" on the error page did nothing; the wheel made the page wider while turning; the smallest buttons were hard to hit; "Baker'S Yeast"; cooking mode's ingredients weren't a dialog to a screen reader, and the headings on the members' page skipped a level; the plan was printed with the grips for dragging on it, and long names cut off | Fixed |
+
+A second round, from other sides: the app updated while phones have it open, two windows of one
+person, a phone whose clock is wrong, hundreds of pages without closing it, thousands of nonsense
+and hostile requests straight to the server, Chinese input methods, older iPhones, and the newest
+code read by eyes that hadn't seen it. The server gave nothing away and stayed up, and the app got
+no slower. These were wrong:
+
+| Area | What was wrong | What it does now |
+|---|---|---|
+| **On to another page** | On a slow signal, a page tapped after a tick, or after anything else that's saved, opened only once that had been answered: React holds back whatever else comes in meanwhile | It opens at once, and what was pressed is saved all the same (`use-request.ts`) |
+| **A planned meal's recipe** | While it was open on the plan, the phone asked the server for it some 40 times a second | Once (`i18n-provider.tsx`) |
+| **Pop-ups** | On a slow signal, the answer to one dish closed the pop-up already open for the next, with what was typed in it. So did someone else in the room moving the meal that was being changed | An answer only closes the one it was asked from; a meal's pop-up stays through what others do (`edit-meal-dialog.tsx`) |
+| **An update of the app** | Whatever was pressed on a page still open from before it was lost without a word, once every two weeks or so | Ticks and recipes being typed were safe already; for the rest it says so (`recover.ts`) |
+| **Writing a recipe** | Accepting an invitation above the form threw the recipe away. Return after the title saved it as it stood. One never saved took the place of a shared one being copied. An import still under way said it had failed, on another page | The invitation waits; Return goes on to the next box; a copy keeps its own; nothing is said |
+| **The plan** | "26" typed as the year sent the meal to the year 26. Another first day of the week could put today out of view. "Random fill", left open while the week changed, failed. Dishes added in one go could change places | A day from 2000 to 2099; the same days stay in view; it starts anew with the week; they keep their order |
+| **Cooking two dishes** | Cooking mode kept the place in one recipe only | One for each, for the evening (`cooking-place.ts`) |
+| **Back** | From a room to your own recipes, it led to the room again if anything had been changed there | To your own (`remember-collection.tsx`) |
+| **Photos** | On an older iPhone, a big photo went up as it was, or not at all | It's made smaller there too (`image-upload.tsx`) |
 
 Left as they are, knowingly:
 - An item whose adding was saved but whose answer was lost, added again by hand, counts twice.

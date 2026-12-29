@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
 import { callOffFor, fetchAhead, fetchPage, isAhead, isPage } from '@/lib/fetched-ahead'
-import { page, reloadToRecover } from '@/lib/recover'
+import { page, reloadToRecover, wasCutOff } from '@/lib/recover'
 import { loginFor } from '@/lib/return-to'
 import { SIGNED_OUT } from '@/lib/signed-out'
 
@@ -15,7 +15,9 @@ import { SIGNED_OUT } from '@/lib/signed-out'
 //   known there any more, which Next marks (x-nextjs-action-not-found). The
 //   page reloads itself into the new version, over the welcome animation
 //   (lib/recover.ts), and the action that was refused is left hanging rather
-//   than reporting a failure first.
+//   than reporting a failure first. The new page says what became of it: it
+//   never ran, though ticks (lib/offline-list.ts) and what's typed in a recipe
+//   (lib/recipe/form-values.ts) are kept through it.
 // - They've been signed out: elsewhere, or the session ran out. It says so, with
 //   the way back in, which leads back to this page.
 //
@@ -25,11 +27,15 @@ import { SIGNED_OUT } from '@/lib/signed-out'
 export function WatchAnswers() {
   const t = useT()
   useEffect(() => {
+    // Longer than most, as the welcome animation plays over the start of it.
+    if (wasCutOff()) toast.info(t('error.updated'), { duration: 10_000 })
+  }, [t])
+  useEffect(() => {
     const original = window.fetch
     const watched: typeof fetch = async (input, init) => {
       if (isAhead(init)) return fetchAhead(original, input, init)
       const res = await (isPage(init) ? fetchPage(original, input, init) : original(input, init))
-      if (res.headers.get('x-nextjs-action-not-found') === '1' && reloadToRecover()) {
+      if (res.headers.get('x-nextjs-action-not-found') === '1' && reloadToRecover(true)) {
         return new Promise<Response>(() => {})
       }
       if (res.status === 401 && isOurs(res) && (await res.clone().text()) === SIGNED_OUT) {

@@ -1,5 +1,4 @@
 'use client'
-import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { roomLinkAction, stopRoomLinkAction } from '@/app/rooms/actions'
 import { ConfirmButton } from '@/components/confirm-dialog'
@@ -7,6 +6,7 @@ import { LinkIcon } from '@/components/icons'
 import { useT } from '@/components/i18n-provider'
 import { Button } from '@/components/ui/button'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import type { RoomLink } from '@/lib/db-types'
 
 const address = (token: string) => `${window.location.origin}/join/${token}`
@@ -14,7 +14,7 @@ const address = (token: string) => `${window.location.origin}/join/${token}`
 // A link to a room, to send in whatever chat you have with someone, for them to
 // join by. `link` is the one that's out already, if any.
 export function InviteLink({ room, link }: { room: { id: string; name: string }; link: RoomLink | null }) {
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
   const t = useT()
 
   function send() {

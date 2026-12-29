@@ -1,9 +1,10 @@
 'use client'
-import { useState, useTransition, type ComponentProps, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useT } from '@/components/i18n-provider'
 import { attempt, type Answer } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 
 // Asks before something that can't be undone, in a pop-up of its own rather
 // than by turning the button into another one under the same finger.
@@ -59,7 +60,7 @@ export function ConfirmButton({ title, body, confirm, action, failed, busy, chil
   children: ReactNode
 } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'className'>) {
   const [asking, setAsking] = useState(false)
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
   return (
     <>
       <Button type="button" {...button} disabled={pending} onClick={() => setAsking(true)}>

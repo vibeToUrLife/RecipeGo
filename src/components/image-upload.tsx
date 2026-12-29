@@ -50,44 +50,50 @@ const SMALL_BYTES = 1.5 * 1024 * 1024
 async function shrink(file: File, mime: string): Promise<Blob | null> {
   const original = file.type === mime ? file : file.slice(0, file.size, mime)
   if (typeof createImageBitmap !== 'function') return original
-  let bitmap: ImageBitmap
+  const picture = await opened(original)
+  if (!picture) return null
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  } catch {
-    // An old browser can fail on the option, and show the picture all the same.
-    return (await shows(original)) ? original : null
-  }
-  try {
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-    if (scale === 1 && file.size <= SMALL_BYTES) { bitmap.close(); return original }
+    const scale = Math.min(1, MAX_SIDE / Math.max(picture.width, picture.height))
+    if (scale === 1 && file.size <= SMALL_BYTES) return original
     const canvas = document.createElement('canvas')
-    canvas.width = Math.round(bitmap.width * scale)
-    canvas.height = Math.round(bitmap.height * scale)
+    canvas.width = Math.round(picture.width * scale)
+    canvas.height = Math.round(picture.height * scale)
     const ctx = canvas.getContext('2d')
-    if (!ctx) { bitmap.close(); return original }
+    if (!ctx) return original
     // JPEG has no transparency: a PNG's clear parts go white, not black.
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    bitmap.close()
+    ctx.drawImage(picture.source, 0, 0, canvas.width, canvas.height)
     const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
     return jpeg && jpeg.size < file.size ? jpeg : original
   } catch {
     return original
+  } finally {
+    picture.close()
   }
 }
 
-async function shows(photo: Blob): Promise<boolean> {
+type Picture = { source: CanvasImageSource; width: number; height: number; close: () => void }
+
+// The picture in a file, turned the way the camera held it; null if there's none.
+async function opened(photo: Blob): Promise<Picture | null> {
+  try {
+    const bitmap = await createImageBitmap(photo, { imageOrientation: 'from-image' })
+    return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() }
+  } catch {
+    // An older iPhone doesn't know the option, and refuses good photos with it:
+    // big ones went up as they were, or not at all. An <img> turns by itself.
+  }
   const url = URL.createObjectURL(photo)
+  const close = () => URL.revokeObjectURL(url)
   try {
     const img = new Image()
     img.src = url
     await img.decode()
-    return true
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight, close }
   } catch {
-    return false
-  } finally {
-    URL.revokeObjectURL(url)
+    close()
+    return null
   }
 }
 

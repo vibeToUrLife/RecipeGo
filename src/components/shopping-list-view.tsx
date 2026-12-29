@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { House, Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -11,6 +11,7 @@ import { findStackTarget, stackedTotal } from '@/lib/stack'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
 import { UNIT_GROUPS } from '@/lib/unit-options'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { catchUp } from '@/lib/catch-up'
 import { isComposing } from '@/lib/ime'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
@@ -93,7 +94,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount])), [atHome]),
     (now, key: string) => new Map([...now].filter(([k]) => k !== key)),
   )
-  const [, start] = useTransition()
+  const [, start] = useRequest()
   const rid = roomId ?? null
 
   // Waiting ticks go when there's a signal: on opening the list, when the phone

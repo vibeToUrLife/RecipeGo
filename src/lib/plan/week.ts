@@ -39,6 +39,14 @@ export function fromISODate(s: string): Date {
   return new Date(y, m - 1, d)
 }
 
+// A day a meal can be on: there is one, in a year anyone plans for. A date box
+// takes any year at all: on a computer, "26" typed in it is the year 26, and
+// what's moved there is as good as gone.
+export const FIRST_DAY = '2000-01-01'
+export const LAST_DAY = '2099-12-31'
+export const isPlanDay = (s: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= FIRST_DAY && s <= LAST_DAY && toISODate(fromISODate(s)) === s
+
 // How a day is written: "Mon 28 Dec", 12月28日周一. By hand rather than with
 // Intl, whose words come with the phone: an older iPhone writes "Mon, 28 Dec".
 // That isn't what the server wrote, and React then draws the page all over.

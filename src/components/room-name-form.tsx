@@ -1,8 +1,9 @@
 'use client'
-import { useState, useTransition, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { createRoomAction, renameRoomAction } from '@/app/rooms/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,7 +14,7 @@ import { useT } from '@/components/i18n-provider'
 export function RoomNameForm({ room }: { room?: { id: string; name: string } }) {
   const t = useT()
   const [name, setName] = useState(room?.name ?? '')
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
 
   function submit(e: FormEvent) {
     e.preventDefault()

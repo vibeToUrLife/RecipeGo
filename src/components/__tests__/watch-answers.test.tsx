@@ -2,10 +2,10 @@ import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 
-const recover = vi.hoisted(() => ({ reload: vi.fn(() => true), open: vi.fn() }))
-vi.mock('@/lib/recover', () => ({ reloadToRecover: recover.reload, page: { open: recover.open } }))
+const recover = vi.hoisted(() => ({ reload: vi.fn(() => true), cutOff: vi.fn(() => false), open: vi.fn() }))
+vi.mock('@/lib/recover', () => ({ reloadToRecover: recover.reload, wasCutOff: recover.cutOff, page: { open: recover.open } }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => t }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 const t = (k: string) => k
 
 import { WatchAnswers } from '@/components/watch-answers'
@@ -36,9 +36,18 @@ describe('a new version of the app going out', () => {
     let settled = false
     window.fetch('/rooms/r1/shopping-list', { method: 'POST' }).then(() => { settled = true })
     await vi.waitFor(() => expect(recover.reload).toHaveBeenCalledTimes(1))
+    expect(recover.reload).toHaveBeenCalledWith(true) // it cuts a change off
     await new Promise((r) => setTimeout(r, 20))
     // Left hanging: no "please try again" for an action the reload replaces.
     expect(settled).toBe(false)
+  })
+
+  it('says so on the page that brings, as what they were doing may not have been saved', () => {
+    expect(toast.info).not.toHaveBeenCalled()
+    recover.cutOff.mockReturnValueOnce(true)
+    render(<WatchAnswers />)
+    expect(toast.info).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(toast.info).mock.calls[0][0]).toBe('error.updated')
   })
 
   it('lets the failure through as usual once it has stopped reloading', async () => {

@@ -1,38 +1,39 @@
 'use client'
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
 // Where someone has got to in cooking a recipe: the step, and the ingredients
 // ticked off. A phone drops a page it hasn't shown for a while, and Back is
 // easily pressed with full hands, so it's kept in this tab for the evening and
-// cook mode carries on from it.
+// cook mode carries on from it. Each recipe has its own: the soup is often on
+// while the chicken is in the oven.
 export interface CookingPlace {
-  recipeId: string
   step: number
   ticked: string[]
   at: number
 }
 
-const KEY = 'recipego:cooking'
+const KEY = 'recipego:cooking-places'
 const KEPT_MS = 12 * 60 * 60_000
 
-let place: CookingPlace | null | undefined
+let places: Record<string, CookingPlace> | undefined
 const listeners = new Set<() => void>()
 
-function current(): CookingPlace | null {
-  if (place === undefined) {
+function current(): Record<string, CookingPlace> {
+  if (places === undefined) {
     try {
-      place = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as CookingPlace | null
+      places = (JSON.parse(sessionStorage.getItem(KEY) ?? '{}') ?? {}) as Record<string, CookingPlace>
     } catch {
-      place = null
+      places = {}
     }
   }
-  return place
+  return places
 }
 
-function set(next: CookingPlace | null) {
-  place = next
+// Those of another day go as they're written.
+function set(next: Record<string, CookingPlace>) {
+  places = Object.fromEntries(Object.entries(next).filter(([, place]) => place.at > Date.now() - KEPT_MS))
   try {
-    if (next) sessionStorage.setItem(KEY, JSON.stringify(next))
+    if (Object.keys(places).length) sessionStorage.setItem(KEY, JSON.stringify(places))
     else sessionStorage.removeItem(KEY)
   } catch {
     // Storage blocked: it lasts as long as the page does.
@@ -41,33 +42,32 @@ function set(next: CookingPlace | null) {
 }
 
 export function keepCookingPlace(recipeId: string, step: number, ticked: string[]) {
-  set({ recipeId, step, ticked, at: Date.now() })
+  set({ ...current(), [recipeId]: { step, ticked, at: Date.now() } })
 }
 
-export function forgetCookingPlace() {
-  set(null)
+export function forgetCookingPlace(recipeId: string) {
+  const { [recipeId]: _done, ...others } = current()
+  set(others)
 }
 
 // Tests start from a page just opened.
 export function reloadCookingPlace() {
-  place = undefined
+  places = undefined
 }
 
 // The place kept for this recipe; null to start from the beginning, as it also
-// is on the server and for the render that takes over from it.
+// is on the server and for the render that takes over from it. How old it is
+// counts from when cook mode was opened, not from each render: an app left open
+// for days is on the same page all along.
 export function useCookingPlace(recipeId: string): CookingPlace | null {
+  const [openedAt] = useState(() => Date.now())
   const kept = useSyncExternalStore(
     (changed) => {
       listeners.add(changed)
       return () => listeners.delete(changed)
     },
-    current,
+    () => current()[recipeId] ?? null,
     () => null,
   )
-  return kept?.recipeId === recipeId && kept.at > openedAt() - KEPT_MS ? kept : null
+  return kept && kept.at > openedAt - KEPT_MS ? kept : null
 }
-
-// When this page was loaded: how old a place is counts from then, not from each
-// render.
-let opened = 0
-const openedAt = () => (opened ||= Date.now())

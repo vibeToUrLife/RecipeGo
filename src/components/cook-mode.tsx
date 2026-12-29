@@ -51,7 +51,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
   const exit = () => router.replace(`/recipes/${recipe.id}`)
   function finish() {
     if (performance.now() - reachedLast.current < SETTLE_MS) return
-    forgetCookingPlace()
+    forgetCookingPlace(recipe.id)
     exit()
   }
 

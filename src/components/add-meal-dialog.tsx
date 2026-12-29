@@ -1,5 +1,5 @@
 'use client'
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 import Image from 'next/image'
 import { Plus } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ServingsStepper } from '@/components/servings-stepper'
 import { addPlanEntryAction } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
+import { useRequest } from '@/lib/use-request'
 import { NOTE_MAX } from '@/lib/plan/note'
 import { publicImageUrl } from '@/lib/image-url'
 import { matches, NO_FILTER, searched } from '@/lib/recipe/filter'
@@ -67,12 +68,13 @@ function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealToAdd & { onA
   const [selected, setSelected] = useState<LibraryRecipe | null>(null)
   const [servings, setServings] = useState(1)
   const [note, setNote] = useState('')
-  const [pending, start] = useTransition()
+  const [pending, start] = useRequest()
 
   function add(recipe: LibraryRecipe) {
-    start(async () => {
+    start(async (stillHere) => {
       const meal = { recipeId: recipe.id, planDate, slot, servings, roomId, note: note.trim() || null }
-      if (await attempt(() => addPlanEntryAction(meal), t('common.errorRetry'))) onAdded()
+      // Closed meanwhile, it may be open again, for another dish.
+      if (await attempt(() => addPlanEntryAction(meal), t('common.errorRetry')) && stillHere()) onAdded()
     })
   }
 

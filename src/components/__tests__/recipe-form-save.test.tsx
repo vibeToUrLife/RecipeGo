@@ -78,6 +78,35 @@ describe('a new recipe', () => {
   })
 })
 
+describe('Enter in a box of one line', () => {
+  // On a phone it's the key next to the last letter typed. The recipe was saved
+  // there and then, with nothing but its name.
+  it('goes on to the next box rather than saving', async () => {
+    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    await userEvent.click(box('form.title'))
+    await userEvent.keyboard('{Enter}')
+    expect(box('form.description')).toHaveFocus()
+    // A new line there, as it says on the key.
+    await userEvent.keyboard('{Enter}')
+    expect(box('form.description')).toHaveFocus()
+    expect(box('form.description').value).toContain('\n')
+    await userEvent.click(box('form.servings'))
+    for (const label of ['form.prep', 'form.cook', 'form.collection']) {
+      await userEvent.keyboard('{Enter}')
+      expect(box(label), label).toHaveFocus()
+    }
+    expect(saveRecipe).not.toHaveBeenCalled()
+  })
+
+  it('leaves the one that finishes a Chinese word alone', () => {
+    render(<RecipeForm rooms={[]} />)
+    box('form.title').focus()
+    fireEvent.keyDown(box('form.title'), { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(box('form.title'), { key: 'Enter', keyCode: 229 }) // Safari
+    expect(box('form.title')).toHaveFocus()
+  })
+})
+
 describe('the kind of dish', () => {
   const chosen = () => box('form.category') as unknown as HTMLSelectElement
   const label = () => chosen().selectedOptions[0].textContent
@@ -213,6 +242,33 @@ describe('a save that gets no answer', () => {
     // And the photo, untouched here, still counts as untouched.
     expect(sent().get('image_path')).toBe('u1/old.jpg')
     expect(sent().get('image_path_was')).toBe('u1/old.jpg')
+  })
+
+  // An older one, never saved, took the place of the recipe being copied.
+  it('stays out of a copy of a shared recipe, which keeps its own', async () => {
+    vi.mocked(saveRecipe).mockRejectedValue(new TypeError('Failed to fetch'))
+    const mine = render(<RecipeForm rooms={[]} />)
+    await type('form.title', 'Soup')
+    await userEvent.click(saveButton())
+    await screen.findByRole('alert')
+    mine.unmount()
+
+    const copy = render(<RecipeForm imported={imported} shared="s1" rooms={[]} />)
+    expect(box('form.title')).toHaveValue('Pancakes')
+    expect(screen.queryByText('form.restored')).toBeNull()
+    await type('form.title', 'Thin pancakes')
+    await userEvent.click(saveButton())
+    await screen.findByRole('alert')
+    copy.unmount()
+
+    render(<RecipeForm imported={imported} shared="s1" rooms={[]} />).unmount()
+    render(<RecipeForm imported={imported} shared="s2" rooms={[]} />).unmount()
+    render(<RecipeForm imported={imported} shared="s1" rooms={[]} />)
+    await waitFor(() => expect(box('form.title')).toHaveValue('Thin pancakes'))
+    // It's a new recipe all the same.
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(saveRecipe).toHaveBeenCalledTimes(3))
+    expect(sent().get('id')).toBeNull()
   })
 
   it('can be thrown away for a clean form', async () => {

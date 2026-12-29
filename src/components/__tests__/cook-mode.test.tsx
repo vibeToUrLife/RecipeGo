@@ -128,6 +128,64 @@ describe('CookMode', () => {
     expect(screen.getByText('Heat the oven')).toBeInTheDocument()
   })
 
+  // The soup is on while the chicken is in the oven.
+  it('keeps the place in each of several recipes, and forgets only the one that’s done', () => {
+    const at = (id: string) => render(<CookMode recipe={{ ...recipe, id }} servings={2} />)
+    const chicken = at('r1')
+    next()
+    next()
+    chicken.unmount()
+    const soup = at('r2')
+    next()
+    soup.unmount()
+
+    const again = at('r1')
+    expect(screen.getByText('Roast until done')).toBeInTheDocument()
+    settle()
+    fireEvent.click(screen.getByRole('button', { name: /cookMode\.finish/ }))
+    again.unmount()
+    at('r2')
+    expect(screen.getByText('Season the bird')).toBeInTheDocument()
+  })
+
+  // An app left open for days is on the same page all along: how old a place is
+  // counted from when that was loaded, so last week's was carried on from.
+  it('starts from the beginning the next day, the app never having been closed', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 5, 20, 18))
+      const evening = render(<CookMode recipe={recipe} servings={2} />)
+      next()
+      // Past the twelve hours, in cook mode all the while: still where it was.
+      vi.setSystemTime(new Date(2026, 5, 21, 7))
+      evening.rerender(<CookMode recipe={recipe} servings={3} />)
+      expect(screen.getByText('Season the bird')).toBeInTheDocument()
+      evening.unmount()
+      const morning = render(<CookMode recipe={recipe} servings={2} />)
+      expect(screen.getByText('Heat the oven')).toBeInTheDocument()
+      morning.unmount()
+      // And nothing of it is kept once there's something else to keep.
+      render(<CookMode recipe={{ ...recipe, id: 'r2' }} servings={2} />)
+      next()
+      expect(JSON.parse(sessionStorage.getItem('recipego:cooking-places')!)).toEqual({ r2: { step: 1, ticked: [], at: Date.now() } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts from the beginning if what’s kept can’t be read', () => {
+    for (const nonsense of ['{', 'null', '7', '[]', '{"r1":null}']) {
+      sessionStorage.setItem('recipego:cooking-places', nonsense)
+      reloadCookingPlace()
+      const { unmount } = render(<CookMode recipe={recipe} servings={2} />)
+      expect(screen.getByText('Heat the oven'), nonsense).toBeInTheDocument()
+      next()
+      expect(screen.getByText('Season the bird'), nonsense).toBeInTheDocument()
+      unmount()
+      sessionStorage.clear()
+    }
+  })
+
   it('makes do with a recipe that has lost steps since', () => {
     const { unmount } = render(<CookMode recipe={recipe} servings={2} />)
     next()

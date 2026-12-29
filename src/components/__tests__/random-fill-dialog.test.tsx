@@ -346,6 +346,23 @@ describe('RandomFillDialog', () => {
     })
   })
 
+  // On a weak signal: closed before the answer came, and opened for another go.
+  it('isn’t closed by the answer to the time before', async () => {
+    let answer!: (a: { ids: string[]; recipes: number }) => void
+    vi.mocked(randomFillAction).mockImplementationOnce(() => new Promise((res) => { answer = res }))
+    open()
+    fireEvent.click(fillButton())
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
+    await act(async () => answer({ ids: ['n1'], recipes: 20 }))
+    expect(toast.success).toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // Its own answer does.
+    await fill()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('with no recipes yet, says so and has nothing to fill', () => {
     open({ recipes: [] })
     expect(screen.getByText('plan.randomNoRecipes')).toBeInTheDocument()

@@ -156,6 +156,8 @@ describe('addPlanEntryAction', () => {
 
   it.each([
     ['a day that isn’t one', { ...meal, planDate: '' }],
+    ['a day in the year 26', { ...meal, planDate: '0026-12-30' }],
+    ['the 30th of February', { ...meal, planDate: '2026-02-30' }],
     ['a meal there isn’t', { ...meal, slot: 'brunch' }],
     ['nobody', { ...meal, servings: 0 }],
     ['half a person', { ...meal, servings: 1.5 }],
@@ -182,9 +184,11 @@ describe('updatePlanEntryAction', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
   })
 
-  // The date box can be cleared.
-  it('refuses a move to no day', async () => {
-    expect((await updatePlanEntryAction('m1', { planDate: '', slot: 'lunch' })).error).toEqual(expect.any(String))
+  // The date box can be cleared, or have half a year in it.
+  it('refuses a move to no day, or to one long gone', async () => {
+    for (const planDate of ['', '0026-12-30']) {
+      expect((await updatePlanEntryAction('m1', { planDate, slot: 'lunch' })).error, planDate).toEqual(expect.any(String))
+    }
     expect(updatePlanEntry).not.toHaveBeenCalled()
   })
 })

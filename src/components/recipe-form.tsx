@@ -30,14 +30,16 @@ type FormState = (NonNullable<SaveRecipeState> & { times: number }) | null
 // imported already, or for changing one. Filling it anew (from an import, or
 // with what was typed before the page had to be loaded again) starts its fields
 // over with other values.
-export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
+export function RecipeForm({ recipe, imported, shared, rooms, defaultRoomId }: {
   recipe?: RecipeWithChildren
   imported?: ImportedRecipe | null
+  // The id of the recipe that's a copy of, when it's one someone else shared.
+  shared?: string
   rooms: Room[]
   defaultRoomId?: string | null
 }) {
   const t = useT()
-  const id = recipe?.id ?? null
+  const id = recipe?.id ?? shared ?? null
   const form = useRef<HTMLFormElement>(null)
   const blank = blankValues(defaultRoomId)
   const fresh = () => (recipe ? recipeValues(recipe) : imported ? importedValues(imported, blank) : blank)
@@ -69,6 +71,15 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
     fill(values, imported)
     if (imported.needsManualEntry) toast.info(t(imported.problem ? `form.problem.${imported.problem}` : 'form.importManual'))
     else toast.success(t('form.importedOk'))
+  }
+
+  // Enter in a box of one line goes on to the next box. It saved the recipe, with
+  // nothing but its name, say, if that was all there was yet.
+  function nextBox(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.key !== 'Enter' || e.defaultPrevented || isComposing(e) || !(e.target instanceof HTMLInputElement)) return
+    e.preventDefault()
+    const boxes = [...e.currentTarget.querySelectorAll<HTMLElement>('input, select, textarea')]
+    boxes[boxes.indexOf(e.target) + 1]?.focus()
   }
 
   function onImported(imported: ImportedRecipe) {
@@ -140,6 +151,7 @@ export function RecipeForm({ recipe, imported, rooms, defaultRoomId }: {
           const data = new FormData(e.currentTarget)
           startTransition(() => formAction(data))
         }}
+        onKeyDown={nextBox}
         className="space-y-5"
       >
         {recipe && !state?.gone && <input type="hidden" name="id" value={recipe.id} />}

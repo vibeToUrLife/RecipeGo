@@ -135,6 +135,36 @@ describe('ImportBar', () => {
     expect(onImported).not.toHaveBeenCalled()
   })
 
+  // They went back to their recipes, and were told there that it had failed.
+  it('says nothing on another page, and doesn’t go on with it', async () => {
+    let signal!: AbortSignal
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_, refuse) => {
+      signal = init.signal!
+      signal.addEventListener('abort', () => refuse(signal.reason))
+    })))
+    const onImported = vi.fn()
+    const { unmount } = render(<ImportBar onImported={onImported} />)
+    typeUrlAndImport()
+    unmount()
+    expect(signal.aborted).toBe(true)
+    await new Promise((r) => setTimeout(r))
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(onImported).not.toHaveBeenCalled()
+  })
+
+  it('says nothing there either if it stops half way through the answer', async () => {
+    let stop!: (e: unknown) => void
+    const answer = { ...jsonResponse(null), json: () => new Promise((_, refuse) => { stop = refuse }) } as Response
+    vi.stubGlobal('fetch', vi.fn(async () => answer))
+    const { unmount } = render(<ImportBar onImported={vi.fn()} />)
+    typeUrlAndImport()
+    await waitFor(() => expect(stop).toBeDefined())
+    unmount()
+    stop(new DOMException('gone', 'AbortError'))
+    await new Promise((r) => setTimeout(r))
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('leaves it to the page as a whole to say they’ve been signed out', async () => {
     const asked = vi.fn(async () => new Response('signed-out', { status: 401 }))
     vi.stubGlobal('fetch', asked)

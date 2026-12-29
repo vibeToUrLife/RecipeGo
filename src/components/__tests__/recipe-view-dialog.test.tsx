@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { RecipeViewDialog } from '@/components/recipe-view-dialog'
 import { getPlannedRecipeAction } from '@/app/plan/actions'
 import { addToListAction } from '@/app/shopping-list/actions'
+import { toast } from 'sonner'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 const push = vi.fn()
@@ -79,5 +80,19 @@ describe('RecipeViewDialog shopping-list button', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'detail.addToList' }))
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/rooms/room-1/shopping-list'))
+  })
+
+  // On a weak signal they've closed it, or gone to another page, by the time it's
+  // on the list: said, but they aren't taken off to it from there.
+  it('leaves them where they are once they’ve gone elsewhere', async () => {
+    let answer!: (a: object) => void
+    vi.mocked(addToListAction).mockImplementation(() => new Promise((res) => { answer = res }))
+    const { unmount } = open()
+    await userEvent.click(await screen.findByRole('button', { name: 'detail.addToList' }))
+    unmount()
+    await act(async () => answer({}))
+    expect(toast.success).toHaveBeenCalledWith('detail.addedToList')
+    expect(push).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

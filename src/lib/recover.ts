@@ -14,6 +14,9 @@ export const RECOVERING_KEY = 'recipego:recovering'
 export const WINDOW_MS = 60_000
 export const TRIES = 2
 
+// Set when a change was being saved as the page reloads, and wasn't.
+const CUT_OFF_KEY = 'recipego:cut-off'
+
 type Tries = { first: number; count: number }
 
 // Through here, so tests can stand in for it (jsdom won't let location be).
@@ -39,16 +42,30 @@ export function canReloadToRecover(): boolean {
   return t !== null && t.count < TRIES
 }
 
-// Reloads, counting the try, if it can; false if it can't.
-export function reloadToRecover(): boolean {
+// Reloads, counting the try, if it can; false if it can't. `cutOff` is for when
+// that's the end of a change they'd just made: the page says so once it's back.
+export function reloadToRecover(cutOff = false): boolean {
   const t = tries()
   if (!t || t.count >= TRIES) return false
   try {
     sessionStorage.setItem(RECOVERING_KEY, JSON.stringify({ first: t.first, count: t.count + 1 }))
     sessionStorage.removeItem(WELCOMED_KEY)
+    if (cutOff) sessionStorage.setItem(CUT_OFF_KEY, '1')
   } catch {
     return false
   }
   page.reload()
   return true
+}
+
+// Whether the reload that brought this page cut a change off. Once: it's for
+// telling them.
+export function wasCutOff(): boolean {
+  try {
+    const was = sessionStorage.getItem(CUT_OFF_KEY) !== null
+    if (was) sessionStorage.removeItem(CUT_OFF_KEY)
+    return was
+  } catch {
+    return false
+  }
 }
