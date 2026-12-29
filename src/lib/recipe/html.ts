@@ -9,21 +9,39 @@ interface Reader {
   close: (tag: string, at: number) => void
 }
 
+// What's never part of an icon: one that wasn't closed ends there, as in a browser.
+const NOT_IN_ICON = /^(?:blockquote|body|br|center|code|dd|div|dl|dt|em|h[1-6]|head|hr|img|li|meta|ol|p|pre|span|strong|table|ul)$/
+
 export function read(html: string, { open, text, close }: Reader) {
   const attributes = new Map<string, string>()
   let at = 0, tag = '', name = '', value = ''
+  let icons = 0 // how many <svg> are open: a tag in one may end where it starts, <style/>
   const ignore = () => {}
+  const leaveIcon = () => { if (NOT_IN_ICON.test(tag)) for (; icons; icons--) close('svg', at) }
   const tokenizer = new Tokenizer({}, {
     onopentagname(start, end) { at = start - 1; tag = html.slice(start, end).toLowerCase(); attributes.clear() },
     onattribname(start, end) { name = html.slice(start, end).toLowerCase(); value = '' },
     onattribdata(start, end) { value += html.slice(start, end) },
     onattribentity(code) { value += String.fromCodePoint(code) },
     onattribend() { if (!attributes.has(name)) attributes.set(name, value) },
-    onopentagend(end) { open(tag, attributes, at, end + 1) },
-    onselfclosingtag(end) { open(tag, attributes, at, end + 1) },
+    onopentagend(end) {
+      leaveIcon()
+      if (tag === 'svg') icons++
+      open(tag, attributes, at, end + 1)
+    },
+    onselfclosingtag(end) {
+      leaveIcon()
+      open(tag, attributes, at, end + 1)
+      if (icons || tag === 'svg') close(tag, end + 1)
+    },
+    isInForeignContext: () => icons > 0,
     ontext(start, end) { text(html.slice(start, end)) },
     ontextentity(code) { text(String.fromCodePoint(code)) },
-    onclosetag(start, end) { close(html.slice(start, end).toLowerCase(), start - 2) },
+    onclosetag(start, end) {
+      const closed = html.slice(start, end).toLowerCase()
+      if (closed === 'svg' && icons) icons--
+      close(closed, start - 2)
+    },
     oncdata: ignore, oncomment: ignore, ondeclaration: ignore, onend: ignore, onprocessinginstruction: ignore,
   })
   tokenizer.write(html)

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { normalizeRecipe } from '@/lib/recipe/normalize'
-import { writtenRecipe } from '@/lib/recipe/written'
+import { kindOf, writtenRecipe } from '@/lib/recipe/written'
 
 const read = (html: string, title?: string) => {
   const found = writtenRecipe(html, title)
@@ -88,6 +88,86 @@ describe('writtenRecipe', () => {
     expect(read(`<p>Ingredients A (blend)</p><p>10 shallots</p><p>5 cloves garlic</p><p>Ingredients B</p><p>100 g ikan bilis</p><p>Method</p>${steps}`)).toMatchObject({
       ingredients: ['10 shallots', '5 cloves garlic', '100 g ikan bilis'], instructions: STEPS,
     })
+  })
+
+  // The main ones come first, and only what goes with them has a heading.
+  it('takes what’s over the heading of a sauce as well', () => {
+    expect(read(`<h1>宫保鸡丁</h1><p>我家常做的一道菜。</p><p>鸡胸肉300克</p><p>花生米50克</p><h3>调料</h3><p>生抽2勺</p><p>醋1勺</p>
+      <h3>做法</h3><p>1. 鸡胸肉切丁，用生抽腌10分钟。</p><p>2. 下锅炒熟，加入醋和花生米炒匀。</p>`)).toMatchObject({
+      ingredients: ['鸡胸肉300克', '花生米50克', '生抽2勺', '醋1勺'], instructions: ['鸡胸肉切丁，用生抽腌10分钟。', '下锅炒熟，加入醋和花生米炒匀。'],
+    })
+    expect(read(`<h1>Steak</h1><p>We had this 2 times last week.</p><p>2 steaks</p><p>1 tbsp oil</p><h3>For the sauce</h3><ul><li>200 ml cream</li><li>1 tsp pepper</li></ul>
+      <h3>Method</h3><ol><li>Fry the steaks in the oil until brown on both sides.</li><li>Stir the cream and the pepper into the pan.</li></ol>`)).toMatchObject({
+      ingredients: ['2 steaks', '1 tbsp oil', '200 ml cream', '1 tsp pepper'],
+      instructions: ['Fry the steaks in the oil until brown on both sides.', 'Stir the cream and the pepper into the pan.'],
+    })
+  })
+
+  // 第一步：准备食材 looks like the heading of a list, and 开始制作 like that of the method.
+  describe('reads steps that have titles', () => {
+    const [cut, fry, serve] = ['番茄切成小块，鸡蛋打散备用，葱切成葱花放一边。', '锅里放油，先把鸡蛋炒熟盛出来，再炒番茄炒出汁水。', '把鸡蛋倒回锅里一起炒匀，撒上葱花就可以吃了。']
+    const list = '<ul><li>番茄2个</li><li>鸡蛋3个</li><li>葱1根</li></ul>'
+    const under = (tag: string, titles: string[], texts: string[]) => titles.map((title, i) => `<${tag}>${title}</${tag}><p>${texts[i]}</p>`).join('')
+    it.each([
+      ['with a number, under the heading of the method', `<h2>食材</h2>${list}<h2>做法</h2>${under('h3', ['第一步：准备食材', '第二步：下锅炒', '第三步：出锅'], [cut, fry, serve])}`, [`准备食材：${cut}`, `下锅炒：${fry}`, `出锅：${serve}`]],
+      ['with a number, and no such heading', `<h2>食材</h2>${list}${under('h2', ['第一步：准备食材', '第二步：开始制作', '第三步：装盘'], [cut, fry, serve])}`, [`准备食材：${cut}`, `开始制作：${fry}`, `装盘：${serve}`]],
+      ['with nothing else to tell them', `<h3>食材</h3>${list}${under('h3', ['备料', '开始制作', '装盘'], [cut, fry, serve])}`, [`备料：${cut}`, `开始制作：${fry}`, `装盘：${serve}`]],
+      ['in paragraphs like any other', `<p>食材</p>${list}<p>做法</p>${under('p', ['1. 准备食材', '2. 下锅炒', '3. 出锅'], [cut, fry, serve])}`, [`准备食材：${cut}`, `下锅炒：${fry}`, `出锅：${serve}`]],
+      ['of their number alone', `<h2>食材</h2>${list}${under('h3', ['第一步', '第二步', '第三步'], [cut, fry, serve])}`, [cut, fry, serve]],
+    ])('%s', (_, html, instructions) => expect(read(html)).toMatchObject({ ingredients: ['番茄2个', '鸡蛋3个', '葱1根'], instructions }))
+
+    it('and a list for the first of them', () => {
+      expect(read(`<h3>第一步：准备食材</h3>${list}<h3>第二步：开始制作</h3><p>${cut}</p><p>${fry}</p>`)).toMatchObject({ ingredients: ['番茄2个', '鸡蛋3个', '葱1根'], instructions: [cut, fry] })
+    })
+    it('and a list for the first of three', () => {
+      expect(read(`<h3>第一步：准备食材</h3><p>番茄2个</p><p>鸡蛋3个</p><h3>第二步：切菜</h3><p>${cut}</p><h3>第三步：下锅炒</h3><p>${fry}</p>`)).toMatchObject({ ingredients: ['番茄2个', '鸡蛋3个'], instructions: [`切菜：${cut}`, `下锅炒：${fry}`] })
+    })
+    it('and more than one thing to do under each', () => {
+      expect(read(`<h2>Ingredients</h2>${things}<h2>Method</h2><p>Heat the oven to 180°C.</p><h3>Step 1: Make the batter.</h3><p>${STEPS[0]}</p><p>Leave it to rest.</p><h3>Step 2: Fry!</h3><p>${STEPS[1]}</p><p>Keep them warm in the oven.</p><p>@pancakes</p><p>Serve them with butter and syrup.</p><h2>Notes</h2><p>Freeze well.</p>`)?.instructions)
+        .toEqual(['Heat the oven to 180°C.', `Make the batter: ${STEPS[0]}`, 'Leave it to rest.', `Fry: ${STEPS[1]}`, 'Keep them warm in the oven.', 'Serve them with butter and syrup.'])
+    })
+    it('of nothing but how many there are', () => {
+      expect(read(`<h2>食材</h2>${list}<h3>Step 1 of 3</h3><p>${cut}</p><h3>Step 2 of 3</h3><p>${fry}</p><h3>Step 3/3</h3><p>${serve}</p>`)?.instructions).toEqual([cut, fry, serve])
+    })
+    it('and not what has a heading of its own right before the method', () => {
+      expect(read(`<h2>Ingredients</h2><ul><li>200 g flour</li><li>2 eggs</li></ul><h2>Cooking mode</h2><p>Keep your screen on while you cook and stir with both hands.</p><h2>Method</h2>${steps}`)?.instructions).toEqual(STEPS)
+    })
+  })
+
+  // Each heading there may be the first step's: it took minutes once.
+  it.each(['<p>2 eggs</p><h3>Prep the dish</h3>', '<h3>Step 1: Prep</h3><p>Chop the onion and fry it.</p>', '<p>2 eggs</p><h3>For the sauce</h3><ul><li>1 cup milk</li></ul>', '<h3>食材</h3><p>番茄切成小块，下锅炒熟。</p>'])('is quick about page after page of %s', (part) => {
+    const start = performance.now()
+    read(part.repeat(10_000))
+    expect(performance.now() - start).toBeLessThan(3000)
+  })
+
+  // The frosting's heading is just like that of the method, and so is that of the tips.
+  it('goes on where the method has more than one part', () => {
+    expect(read(`<h3>Ingredients</h3>${things}<h3>Method</h3><ol><li>${STEPS[0]}</li><li>${STEPS[1]}</li></ol><h3>Frosting</h3><ol><li>Beat the butter and the sugar until light and fluffy.</li></ol>
+      <h3>Tips for the best cake</h3><ul><li>Use butter at room temperature, it makes all the difference to the cake.</li></ul>`)?.instructions).toEqual([...STEPS, 'Beat the butter and the sugar until light and fluffy.'])
+  })
+
+  const LEFT = 'It is then left alone in the fridge, for a night or a day.'
+  it('takes the list that says what to do, not the first there is', () => {
+    expect(read(`<h2>Ingredients</h2>${things}<h2>Method</h2><ul><li>One big pan</li></ul><ol><li>${STEPS[0]}</li><li>${LEFT}</li></ol>`)?.instructions).toEqual([STEPS[0], LEFT])
+  })
+  it('keeps the ingredients out of the steps where the method’s heading is over both', () => {
+    expect(read(`<h2>How to make it</h2>${things}<p>300 ml milk</p><p>1 pinch salt</p>${steps}<p>${LEFT}</p><p>Serve them warm with the butter.</p><p>Eat them the same day, they go hard in the fridge.</p>`)).toMatchObject({ ingredients: ['200 g flour', '2 eggs', '300 ml milk', '1 pinch salt'], instructions: [...STEPS, LEFT, 'Serve them warm with the butter.', 'Eat them the same day, they go hard in the fridge.'] })
+  })
+  const readers = (length: number) => Array.from({ length }, (_, i) => `<p>Reader number ${i} says it’s good.</p>`).join('')
+  it('finds the method further down, after what else there is to say', () => {
+    const more = readers(70)
+    expect(read(`<h3>Ingredients</h3>${things}<h1>Pancakes</h1><p>Last updated in May, when we all sat down to cook them.</p>${more}<h2>Method</h2>${steps}`)?.instructions).toEqual(STEPS)
+  })
+  it('takes the list with its steps, not the next with whatever is under it', () => {
+    const after = ['Enter your email address', 'Forgot your password?', 'Send me a new one', 'English (Singapore)', 'Terms and conditions'].map((row) => `<p>${row}</p>`).join('')
+    expect(read(`<h2>Ingredients</h2>${things}<h2>Method</h2>${steps}<h2>Comments</h2>${readers(310)}<h2>Ingredients</h2>${things}<h2>Newsletter</h2>${after}`)?.instructions).toEqual(STEPS)
+  })
+  it('doesn’t take a time for an ingredient', () => {
+    expect(read(`<h2>Ingredients</h2><p>2 steaks</p><p>10 min</p><h3>For the sauce</h3><ul><li>200 ml cream</li><li>1 tsp pepper</li></ul><h2>Method</h2>${steps}`)?.ingredients).toEqual(['2 steaks', '200 ml cream', '1 tsp pepper'])
+  })
+  it('has no steps rather than the ingredients once more', () => {
+    expect(read(`<h2>Ingredients</h2><ul><li>200 g flour</li><li>2 eggs</li><li>300 ml milk</li></ul><h2>Pancakes</h2><p>All in cups</p><p>Of the same size</p><p>As far as we can</p><p>1 1/2 cups flour</p><p>2 large eggs</p><p>1 1/4 cups milk</p><p>1 tbsp of melted butter</p>`)?.instructions).toEqual([])
   })
 
   it('leaves out what its parts are called', () => {
@@ -185,4 +265,22 @@ describe('writtenRecipe', () => {
     expect(read('<p>a'.repeat(9_000) + recipe)?.instructions).toEqual(STEPS)
     expect(read('<p>a'.repeat(10_000) + recipe)).toBeNull()
   })
+})
+
+describe('kindOf', () => {
+  it.each([
+    ['食材', 'ingredients'], ['一、食材', 'ingredients'], ['（二）做法', 'method'], ['2. Method', 'method'], ['第一步：准备食材', 'ingredients'],
+    ['开始做', 'method'], ['开始制作', 'method'], ['小贴士', 'after'], ['Dry ingredients', 'ingredients'], ['For the wet ingredients:', 'ingredients'],
+    ['Zutaten für 4 Personen', 'ingredients'], ['Nutrition', 'after'], ['Save this recipe', 'after'], ['You may also like', 'after'],
+    // An ingredient, or a step, with the word of one in it.
+    ['火锅调料：1包', undefined], ['1. 准备食材', undefined], ['水开下调料', undefined], ['准备好所有材料', undefined], ['重复以上步骤', undefined],
+    ['Nutritional yeast', undefined], ['Save it for the sauce', undefined], ['You may also use butter', undefined], ['Zutaten vermischen', undefined],
+  ] as const)('knows what “%s” is', (text, kind) => expect(kindOf(text, 0)).toBe(kind))
+
+  // As far as they're headings to look at.
+  it.each([
+    ['How to make it', 'method'], ['Cooking directions', 'method'], ['Storage', 'after'], ['Cake ingredients', 'ingredients'],
+    ['½ cup soy milk (see notes)', undefined], ['Mix the dry ingredients', undefined],
+    ['To freeze, let it cool, wrap it well and freeze it for up to three months.', undefined],
+  ] as const)('knows what “%s” is, set as a heading', (text, kind) => expect(kindOf(text, 1)).toBe(kind))
 })

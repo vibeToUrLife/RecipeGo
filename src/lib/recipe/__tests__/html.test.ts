@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { linesOf, oneLine, readPage } from '@/lib/recipe/html'
+import { markedRecipe } from '@/lib/recipe/microdata'
+import { writtenRecipe } from '@/lib/recipe/written'
 
 describe('readPage', () => {
   it('finds the JSON-LD blocks, however their tag is written', () => {
@@ -21,6 +23,15 @@ describe('readPage', () => {
   it('prefers the title it’s shared under, which has no site’s name in it', () => {
     expect(readPage('<title>Goulash | Some Site</title><meta property="og:title" content="Mom&#039;s goulash">').title).toBe('Mom\'s goulash')
     expect(readPage('<title>Goulash | Some Site</title><meta property="og:title" content="">').title).toBe('Goulash | Some Site')
+  })
+
+  // All of the page after one of these was lost, as the style of the icon.
+  it.each(['<svg viewBox="0 0 9 9"><style /><g><path d="M1 1"/></g></svg>', '<svg><style/></svg>', '<svg><title/><script/></svg>', '<svg/>', '<svg class="icon" />', '<svg><svg/></svg>', '<svg><g><path d="M1 1">', '<svg><style>a{b:c}</style></svg>', '<svg><defs><style type="text/css"><![CDATA[a>b{c:d}]]></style></defs></svg>', '<svg><foreignObject><div>1</div></foreignObject></svg>'])('reads on after the icon %s', (icon) => {
+    expect(readPage(`<body>${icon}<p>Soup</p><script type="application/ld+json">{"a":"<b>1</b>"}</script>`).jsonLd).toEqual(['{"a":"<b>1</b>"}'])
+    if (/<\/svg>$|^<svg[^>]*\/>$/.test(icon)) expect(readPage(`${icon}<script type="application/ld+json">{"a":"<b>1</b>"}</script>`).jsonLd).toEqual(['{"a":"<b>1</b>"}'])
+    expect(linesOf(`Rinse. ${icon}<p>Fry.</p>`).slice(-1)).toEqual(['Fry.'])
+    expect(writtenRecipe(`<body><h1>Soup</h1>${icon}<h2>Ingredients</h2><p>2 eggs</p><p>200 g flour</p><h2>Method</h2><p>Whisk it all together until it’s smooth.</p><p>Fry them in butter, one at a time.</p>`)?.recipeIngredient).toEqual(['2 eggs', '200 g flour'])
+    expect(markedRecipe(`<div itemscope itemtype="https://schema.org/Recipe">${icon}<p itemprop="recipeIngredient">2 eggs</p></div>`)).toMatchObject({ recipeIngredient: ['2 eggs'] })
   })
 
   // One of these a few KB long took the whole server down, when pages were

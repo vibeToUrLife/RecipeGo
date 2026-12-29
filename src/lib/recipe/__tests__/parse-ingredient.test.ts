@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { isAmount, parseIngredientLine } from '../parse-ingredient'
+import { isAmount, isAmountFirst, isNumberFirst, parseIngredientLine } from '../parse-ingredient'
 
 describe('parseIngredientLine', () => {
   it('parses attached unit (200g flour)', () => {
@@ -91,6 +91,12 @@ describe('parseIngredientLine', () => {
       ['100ml/3½fl oz milk', 100, 'ml', 'milk'],
       ['1 cup / 240ml milk', 1, 'cup', 'milk'],
       ['1 cup / 2 large eggs', 1, 'cup', '/ 2 large eggs'],
+      ['2 cups (250g) flour', 2, 'cup', 'flour'],
+      ['2 cups (about 250 g/9 oz) flour', 2, 'cup', 'flour'],
+      ['2杯（约250克）面粉', 2, 'cup', '面粉'],
+      // Not what one of them weighs.
+      ['2 slices (60 g) ham', 2, 'slice', '(60 g) ham'],
+      ['1 cup (packed) brown sugar', 1, 'cup', '(packed) brown sugar'],
     ])
   })
 
@@ -123,6 +129,22 @@ describe('parseIngredientLine', () => {
       ['- 1 egg', 1, null, 'egg'],
       ['1. 2 cups flour', 2, 'cup', 'flour'],
       ['1.5 cups flour', 1.5, 'cup', 'flour'],
+      ['1、排骨500克', 500, 'g', '排骨'],
+      ['1.鸡翅10个', 10, 'piece', '鸡翅'],
+      ['①排骨500克', 500, 'g', '排骨'],
+      ['（1）排骨500克', 500, 'g', '排骨'],
+      ['1.5个鸡蛋', 1.5, 'piece', '鸡蛋'],
+      ['2 cups - flour', 2, 'cup', 'flour'],
+      ['2 – eggs', 2, null, 'eggs'],
+    ])
+  })
+
+  // Not a hundred and eighty cups.
+  describe('knows how hot from how much', () => {
+    reads([
+      ['180C fan oven', null, null, '180°C fan oven'],
+      ['80 c water', null, null, '80°C water'],
+      ['2 c flour', 2, 'cup', 'flour'],
     ])
   })
 
@@ -172,6 +194,16 @@ describe('parseIngredientLine', () => {
       ['盐 各1/2茶匙', 0.5, 'tsp', '盐'],
       ['蒜头一整颗', 1, 'piece', '蒜头'],
       ['五花肉一条（约600克）', 1, 'piece', '五花肉（约600克）'],
+      ['五花肉（500克）', 500, 'g', '五花肉'],
+      ['五花肉(约500g左右)', 500, 'g', '五花肉'],
+      ['鸡蛋（2个，打散）', 2, 'piece', '鸡蛋（打散）'],
+      ['Butter (100g), softened', 100, 'g', 'Butter, softened'],
+      ['糖（半勺）', 0.5, 'tbsp', '糖'],
+      ['鸡蛋2～3个', 3, 'piece', '鸡蛋'],
+      ['2〜3个鸡蛋', 3, 'piece', '鸡蛋'],
+      ['盐：适量', null, 'to taste', '盐'],
+      ['盐 — 适量', null, 'to taste', '盐'],
+      ['盐（少许）', null, 'to taste', '盐'],
     ])
   })
 
@@ -182,6 +214,7 @@ describe('parseIngredientLine', () => {
       ['鸡蛋×2个', 2, 'piece', '鸡蛋'],
       ['eggs x 2', 2, null, 'eggs'],
       ['Eggs: 3', 3, null, 'Eggs'],
+      ['Eggs - 4', 4, null, 'Eggs'],
       ['Onions, 1', 1, null, 'Onions'],
       // Not every number at the end is one.
       ['Weetabix 2', null, null, 'Weetabix 2'],
@@ -232,4 +265,15 @@ describe('parseIngredientLine', () => {
 describe('isAmount', () => {
   it.each(['200 g', '2', '1½ cups', '约 200克', '半根', '3罐', '适量', '2-3 tbsp.'])('knows %s is all amount', (text) => expect(isAmount(text)).toBe(true))
   it.each(['200 g flour', 'flour', '半根葱', '', 'g', 'Step 1'])('knows “%s” isn’t', (text) => expect(isAmount(text)).toBe(false))
+})
+
+// After 五花肉： in a line that has them all.
+describe('isAmountFirst', () => {
+  it.each(['500克，葱：2根', '3个（打散）', '2勺 盐：适量', '适量、糖', '200g'])('finds one in “%s”', (text) => expect(isAmountFirst(text)).toBe(true))
+  it.each(['500克面粉', '2 cups flour', '葱2根', '半根葱', ''])('finds none in “%s”', (text) => expect(isAmountFirst(text)).toBe(false))
+})
+
+describe('isNumberFirst', () => {
+  it.each(['2勺生抽', '两根切段', '约200克', '½杯水'])('knows “%s” starts with one', (text) => expect(isNumberFirst(text)).toBe(true))
+  it.each(['三文鱼200克', '五花肉', '八角', '葱2根'])('knows “%s” doesn’t', (text) => expect(isNumberFirst(text)).toBe(false))
 })

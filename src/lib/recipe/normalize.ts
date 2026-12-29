@@ -71,14 +71,23 @@ const LETTER = /\p{L}/u
 const BETWEEN = /(?:[、；;]|，|,(?=\s*(?:\d|[¼-¾⅐-⅞])))(?![^(（]*[)）])/
 
 // Some pages have it all twice: for a wide screen and a narrow one, or in other
-// units, when it's the metric ones that are kept.
+// units, when it's the metric ones that are kept. That's all of it, or a long
+// piece line by line: two parts of a recipe may have a few of them in common, as
+// a cake and its frosting do, and a step may be there to do again.
 const METRIC = /\d\s*(?:g|kg|ml|l|克|毫升)\b/i
+const wordsOf = (row: string) => new Set(row.toLowerCase().match(/\p{Script=Han}|\p{L}+/gu))
+function alike(a: string, b: string): boolean {
+  const [one, other] = [wordsOf(a), wordsOf(b)]
+  const both = [...one].filter((word) => other.has(word)).length
+  return both * 2 > one.size + other.size - both
+}
 function once(rows: string[], same = (a: number, b: number) => rows[a] === rows[b]): string[] {
   for (let n = 2; n <= rows.length / 2; n++) {
     const copies = rows.flatMap((_, i) => (i >= n && same(i - n, i) ? [i] : []))
-    if (!copies.length || copies.length < rows.length * 0.3) continue
-    const [first, last] = [copies[0], copies.at(-1)!]
-    if (copies.length < (last - first + 1) * 0.7) continue
+    const alikes = copies.length < (rows.length - n) * 0.7 ? [] : rows.flatMap((row, i) => (i >= n && (copies.includes(i) || alike(rows[i - n], row)) ? [i] : []))
+    const all = alikes.length > 0 && alikes.length >= (rows.length - n) * 0.9
+    const [first, last] = all ? [n, alikes.at(-1)!] : [copies[0], copies.at(-1)!]
+    if (!all && (n < 5 || copies.length < n || last - first >= copies.length)) continue
     const [kept, other] = [rows.slice(first - n, first), rows.slice(first, first + n)]
     const metric = (block: string[]) => block.filter((row) => METRIC.test(row)).length
     return [...rows.slice(0, first - n), ...(metric(other) > metric(kept) ? other : kept), ...rows.slice(last + 1)]

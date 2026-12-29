@@ -137,6 +137,22 @@ describe('normalizeRecipe', () => {
     expect(recipe({ recipeIngredient: twice }).ingredients).toEqual(twice)
   })
 
+  it('keeps what two parts of a recipe have in common', () => {
+    const cake = ['2 cups flour', '1 cup butter', '1 cup sugar', '1 tsp vanilla', '3 eggs', '1/2 cup milk']
+    const both = [...cake, '1 cup butter', '1 cup sugar', '1 tsp vanilla', '2 cups icing sugar']
+    expect(recipe({ recipeIngredient: both }).ingredients).toEqual(both)
+    const again = ['Fold the dough', 'Rest for 30 minutes', 'Fold the dough', 'Rest for 30 minutes', 'Roll it out', 'Cut it', 'Bake for 20 minutes']
+    expect(recipe({ recipeInstructions: again }).instructions).toEqual(again)
+    const halves = ['100 g sugar', '2 eggs', '100 g flour', '50 g sugar', '2 yolks', '30 g starch']
+    expect(recipe({ recipeIngredient: halves }).ingredients).toEqual(halves)
+  })
+
+  // The headings of its parts may be in one of them alone.
+  it('takes a long list once that has the same again after something else', () => {
+    const list = ['200 g flour', '2 eggs', '1 tsp salt', '300 ml milk', '50 g butter', '1 tbsp sugar']
+    expect(recipe({ recipeIngredient: ['1 vanilla pod', ...list, ...list, 'Icing sugar'] }).ingredients).toEqual(['1 vanilla pod', ...list, 'Icing sugar'])
+  })
+
   it('stops at more rows than any recipe has', () => {
     const many = Array.from({ length: 20_000 }, (_, i) => `${i} g salt`)
     expect(recipe({ recipeIngredient: many, recipeInstructions: many })).toMatchObject({ ingredients: { length: 200 }, instructions: { length: 200 } })
