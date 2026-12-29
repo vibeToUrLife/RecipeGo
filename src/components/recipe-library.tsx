@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { X } from 'lucide-react'
 import type { LibraryRecipe } from '@/lib/db-types'
@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 import { DiceIcon, SearchIcon } from '@/components/icons'
 import { matches, NO_FILTER, searched } from '@/lib/recipe/filter'
-import { keepLook, lastLook } from '@/lib/recipe/last-look'
+import { useKeptLook } from '@/lib/kept-look'
+import { looks } from '@/lib/recipe/last-look'
 import { pinnedHeight } from '@/lib/pinned-height'
 import { useScrollKept } from '@/lib/use-scroll-kept'
 
@@ -24,13 +25,7 @@ const onResize = (changed: () => void) => {
 // Your own recipes, or a room's.
 export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryRecipe[]; roomId?: string | null }) {
   const t = useT()
-  const [look, setLook] = useState(() => lastLook(roomId))
-  // Kept as it changes, and once more on leaving, so the time it's kept for
-  // runs from then.
-  useEffect(() => {
-    keepLook(roomId, look)
-    return () => keepLook(roomId, look)
-  }, [roomId, look])
+  const [look, setLook] = useKeptLook(looks, roomId)
   useScrollKept()
   const { q, filter } = look
   const found = recipes.flatMap((recipe) => {

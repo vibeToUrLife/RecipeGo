@@ -26,6 +26,19 @@ export interface FillOptions {
   avoid?: FillPick[]
   // What was eaten in the weeks before (see weeksSince).
   lately?: Map<string, number>
+  // Given, what's at home goes first.
+  home?: HomeFirst
+}
+
+// What to go by for that.
+export interface HomeFirst {
+  // The day it is: a day that has passed uses up nothing.
+  today: string
+  // What each recipe uses of what's at home, and how many things it wants
+  // besides; not those that use nothing (see usesOf in lib/cook/at-home.ts).
+  recipes: Map<string, { uses: string[]; missing: number }>
+  // The recipes of the meals still to come: what they use is spoken for.
+  ahead: string[]
 }
 
 // The most of those worth keeping track of.
@@ -78,10 +91,15 @@ export function goneFrom<T extends Planned & { id: string }>(before: T[], after:
 // the week go first, so nothing repeats until every recipe has had its turn,
 // and of those a dish not on that day yet is taken over one that is, then one
 // not eaten lately over one that was, and that over one eaten more lately.
+//
+// With what's at home first, one that uses some of it is taken before those: if
+// nothing else is needed for it, then if up to three things are, then any. What
+// one dish uses isn't there for the next, or a dozen eggs would make a week of
+// egg dishes; once it's all spoken for, it goes on as ever.
 export function planRandomFill(
   existing: Planned[],
   recipeIds: string[],
-  { perMeal, slots, days, avoid = [], lately = new Map() }: FillOptions,
+  { perMeal, slots, days, avoid = [], lately = new Map(), home }: FillOptions,
   random: () => number = Math.random,
 ): FillPick[] {
   const pool = [...new Set(recipeIds)]
@@ -96,6 +114,13 @@ export function planRandomFill(
     if (uses.has(recipeId)) uses.set(recipeId, uses.get(recipeId)! + 1)
   }
   for (const e of existing) note(e.plan_date, e.meal_slot, e.recipe_id)
+  const usesOf = (recipeId: string) => home?.recipes.get(recipeId)?.uses ?? []
+  const spokenFor = new Set(home?.ahead.flatMap(usesOf))
+  const turn = (recipeId: string) => {
+    if (usesOf(recipeId).every((thing) => spokenFor.has(thing))) return 3
+    const { missing } = home!.recipes.get(recipeId)!
+    return missing === 0 ? 0 : missing <= 3 ? 1 : 2
+  }
 
   const picks: FillPick[] = []
   for (const date of [...new Set(days)]) {
@@ -112,12 +137,16 @@ export function planRandomFill(
         const leastUsed = free.filter((id) => uses.get(id) === fewest)
         const newToday = leastUsed.filter((id) => !onDay.get(date)?.has(id))
         const either = newToday.length ? newToday : leastUsed
-        const longest = Math.max(...either.map((id) => lately.get(id) ?? Infinity))
-        const from = either.filter((id) => (lately.get(id) ?? Infinity) === longest)
+        const ahead = home && date >= home.today
+        const first = ahead ? Math.min(...either.map(turn)) : 0
+        const next = ahead ? either.filter((id) => turn(id) === first) : either
+        const longest = Math.max(...next.map((id) => lately.get(id) ?? Infinity))
+        const from = next.filter((id) => (lately.get(id) ?? Infinity) === longest)
         // A random() of exactly 1 would be one past the end.
         const recipeId = from[Math.min(from.length - 1, Math.floor(random() * from.length))]
         picks.push({ planDate: date, slot, recipeId })
         note(date, slot, recipeId)
+        if (ahead) for (const thing of usesOf(recipeId)) spokenFor.add(thing)
       }
     }
   }

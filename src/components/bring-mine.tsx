@@ -4,7 +4,8 @@ import { copyMyPantryAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
 import { useLocale, useT } from '@/components/i18n-provider'
 import type { Answer } from '@/lib/attempt'
-import { normalizeIng, type AtHome } from '@/lib/cook/match'
+import { byName } from '@/lib/by-name'
+import type { HomeRow } from '@/lib/cook/match'
 
 // Once answered, a room doesn't ask again on this phone.
 const KEY = 'recipego:brought-mine:'
@@ -28,12 +29,11 @@ function remembered(roomId: string): boolean {
 
 // Offers to put what's on your own list in with what the room shares. Everyone in
 // the room sees it then, so that's for each of them to say.
-export function BringMine({ roomId, mine, displayOf, save }: {
+export function BringMine({ roomId, mine, save }: {
   roomId: string
   // What's on it that the room doesn't have.
-  mine: AtHome[]
-  displayOf: (key: string) => string
-  save: (changes: [key: string, amount: string][], run: () => Promise<Answer>, failed: () => void) => void
+  mine: HomeRow[]
+  save: (changes: [key: string, row: HomeRow][], run: () => Promise<Answer>, failed: () => void) => void
 }) {
   const t = useT()
   const locale = useLocale()
@@ -46,7 +46,7 @@ export function BringMine({ roomId, mine, displayOf, save }: {
     remember(roomId, done)
   }
 
-  const names = mine.map((i) => displayOf(normalizeIng(i.name))).sort((a, b) => a.localeCompare(b, locale))
+  const names = mine.map((row) => row.short).sort(byName(locale))
   return (
     <div className="space-y-2 rounded-lg bg-muted px-3 py-2.5 text-sm">
       <p className="wrap-anywhere">
@@ -58,7 +58,7 @@ export function BringMine({ roomId, mine, displayOf, save }: {
           size="sm"
           onClick={() => {
             settle(true)
-            save(mine.map((i) => [normalizeIng(i.name), i.amount ?? '']), () => copyMyPantryAction(roomId), () => settle(false))
+            save(mine.map((row) => [row.name, row]), () => copyMyPantryAction(roomId), () => settle(false))
           }}
         >
           {t('cook.bringMineYes')}

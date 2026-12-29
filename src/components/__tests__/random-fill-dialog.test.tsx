@@ -18,7 +18,7 @@ const ANY = { favourite: false, quick: false, category: null }
 const recipes = (n: number) => Array.from({ length: n }, (_, i) => aRecipe({ id: `r${i}` }))
 
 function open(props: Partial<Parameters<typeof RandomFillDialog>[0]> = {}) {
-  const view = render(<RandomFillDialog weekStartISO={WEEK} recipes={recipes(20)} roomId="room-1" {...props} />)
+  const view = render(<RandomFillDialog weekStartISO={WEEK} recipes={recipes(20)} roomId="room-1" atHome {...props} />)
   fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
   return view
 }
@@ -57,7 +57,7 @@ describe('RandomFillDialog', () => {
     expect(screen.queryByText('plan.randomPast')).toBeNull()
 
     await fill()
-    expect(asked()).toEqual([WEEK, 'room-1', { perMeal: 1, slots: MEALS, days: DAYS, avoid: [], filter: ANY }])
+    expect(asked()).toEqual([WEEK, 'room-1', { perMeal: 1, slots: MEALS, days: DAYS, avoid: [], filter: ANY, homeFirst: false }])
   })
 
   it('fills what was chosen: how many dishes, which meals, which days', async () => {
@@ -71,7 +71,7 @@ describe('RandomFillDialog', () => {
 
     await fill()
     // In the week's order, whatever order they were ticked in.
-    expect(asked()).toEqual([WEEK, null, { perMeal: 2, slots: ['lunch', 'dinner'], days: ['2026-06-30', '2026-07-04'], avoid: [], filter: ANY }])
+    expect(asked()).toEqual([WEEK, null, { perMeal: 2, slots: ['lunch', 'dinner'], days: ['2026-06-30', '2026-07-04'], avoid: [], filter: ANY, homeFirst: false }])
   })
 
   it('passes on the dishes lately taken off a meal, for another to be picked there', async () => {
@@ -224,7 +224,7 @@ describe('RandomFillDialog', () => {
     fireEvent.click(more()) // the days left as they came
     await fill()
     first.unmount()
-    expect(JSON.parse(localStorage.getItem('recipego:random-fill')!)).toEqual({ perMeal: 2, slots: MEALS, filter: ANY })
+    expect(JSON.parse(localStorage.getItem('recipego:random-fill')!)).toEqual({ perMeal: 2, slots: MEALS, filter: ANY, homeFirst: false })
 
     // The week after: not Wednesday to Sunday, but all of it.
     open({ weekStartISO: '2026-07-06' })
@@ -269,6 +269,42 @@ describe('RandomFillDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
     fireEvent.click(screen.getByRole('button', { name: 'plan.randomFill' }))
     expect(perMeal()).toBe('1')
+  })
+
+  describe('with what’s at home first', () => {
+    const chipHome = () => screen.getByRole('button', { name: 'plan.randomHome' })
+    const said = () => vi.mocked(toast.success).mock.calls.at(-1)![0]
+
+    it('is off until it’s tapped, and then stays on for the next time', async () => {
+      const first = open()
+      expect(chipHome()).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.queryByText('plan.randomHomeHint')).toBeNull()
+      fireEvent.click(chipHome())
+      expect(screen.getByText('plan.randomHomeHint')).toBeInTheDocument()
+      vi.mocked(randomFillAction).mockResolvedValue({ ids: ['n1', 'n2'], recipes: 20, home: 1 })
+      await fill()
+      expect(asked()[2].homeFirst).toBe(true)
+      expect(said()).toBe('plan.randomAddedHome')
+      first.unmount()
+
+      open()
+      expect(chipHome()).toHaveAttribute('aria-pressed', 'true')
+      vi.mocked(randomFillAction).mockResolvedValue({ ids: ['n1'], recipes: 20, home: 0 })
+      await fill()
+      expect(said()).toBe('plan.randomAddedNone')
+    })
+
+    it('says where to note what’s at home when nothing is, and fills all the same', async () => {
+      const view = open({ atHome: false })
+      fireEvent.click(chipHome())
+      expect(screen.queryByText('plan.randomHomeHint')).toBeNull()
+      expect(screen.getByRole('link', { name: 'plan.randomHomeAdd' })).toHaveAttribute('href', '/rooms/room-1/cook')
+      await fill()
+      expect(said()).toBe('plan.randomAdded')
+      view.unmount()
+      open({ atHome: false, roomId: null })
+      expect(screen.getByRole('link', { name: 'plan.randomHomeAdd' })).toHaveAttribute('href', '/cook')
+    })
   })
 
   it('goes from one dish a meal up to eight', () => {

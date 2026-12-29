@@ -173,7 +173,7 @@ You'll see `✓ Ready` and a local address. Open **http://localhost:3000** in yo
 
 > **Want to skip email confirmation** (handy while testing)? Supabase → **Authentication → Sign In / Providers → Email** → turn **Confirm email** off. Turn it back on before sharing the app publicly: a room's invites go by email address, so without it anyone could sign up with someone else's and accept theirs.
 
-**Try the features:** Add a recipe (＋ Add) or import one from a URL → open it and use the **＋ / –** servings stepper to scale ingredients → **🛒 Add ingredients to shopping list** → add a second recipe and watch duplicates merge by aisle → check items off as you shop.
+**Try the features:** Add a recipe (＋ Add) or import one from a URL → open it and use the **＋ / –** servings stepper to scale ingredients → **🛒 Add ingredients to shopping list** → add a second recipe and watch duplicates merge by aisle → check items off as you shop → open **Ingredients** and pick something you have at home, to see what you can cook with it.
 
 ---
 
@@ -328,7 +328,7 @@ Alternatively, drop and recreate the entire schema by re-running `supabase/setup
 | **Accept an invite** | The link asks them to sign in or up, then whether to join. An invite by email shows on every page once they're signed in with that address, and on their phone if it has notifications on. Either way they go straight into the room, as a member. |
 | **Add recipes** | Any member can create, edit, and delete recipes inside the room. Switch context using the room picker at the top of the recipes page. |
 | **Shared shopping list** | Each room has its own shopping list. Add ingredients from any room recipe and all members see the same list. |
-| **Shared ingredients** | What there is at home is one list for the whole room, on its **Ingredients** page: finishing a shop files the food there, and the shopping list marks what's on it. Everyone's own ingredients stay their own; the first time they open a room's page, it offers to put them in with the room's. |
+| **Shared ingredients** | What there is at home is one list for the whole room, on its **Ingredients** page: it shows what can be cooked with what's there and what's missing. Finishing a shop files the food there, ticking off a meal asks what's used up, and recipes and the shopping list mark what's on it. Everyone's own ingredients stay their own; the first time they open a room's page, it offers to put them in with the room's. |
 | **Personal recipes stay private** | Recipes without a `room_id` are only visible to their creator — Rooms do not affect personal data. The one exception is a recipe you share: whoever is signed in and has its link can read it and save a copy. |
 | **Leave or remove members** | Members can leave a room themselves; only the owner can remove other members or delete the room. |
 

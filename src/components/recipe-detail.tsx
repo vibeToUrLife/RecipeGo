@@ -3,7 +3,9 @@ import { useState } from 'react'
 import Link from 'next/link'
 import type { RecipeWithChildren } from '@/lib/db-types'
 import type { IngredientInput } from '@/lib/types'
+import type { HomeThing } from '@/lib/cook/match'
 import { AddToListButton } from '@/components/add-to-list-button'
+import { AtHome } from '@/components/at-home'
 import { DeleteRecipeButton } from '@/components/delete-recipe-button'
 import { FavouriteButton } from '@/components/favourite-button'
 import { ShareRecipeButton } from '@/components/share-recipe-button'
@@ -18,7 +20,11 @@ import { ChefHatIcon, TimerIcon } from '@/components/icons'
 import { RecipePhoto } from '@/components/recipe-photo'
 import { DIFFICULTY } from '@/lib/i18n'
 
-export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
+export function RecipeDetail({ recipe, atHome }: {
+  recipe: RecipeWithChildren
+  // What there is at home of its ingredients, by their names.
+  atHome?: Map<string, HomeThing[]>
+}) {
   const t = useT()
   const [servings, setServings] = useState(recipe.servings)
   const img = publicImageUrl(recipe.image_path)
@@ -90,8 +96,9 @@ export function RecipeDetail({ recipe }: { recipe: RecipeWithChildren }) {
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
           <ul className="space-y-1 text-sm">
             {scaled.map((ing, idx) => (
-              <li key={idx} className="border-b py-1 print:break-inside-avoid">
-                {formatQuantity(ing.quantity)} {ing.unit ? t('unit.' + ing.unit) : ''} {ing.name}
+              <li key={idx} className="flex flex-wrap items-center justify-between gap-x-2 border-b py-1 print:break-inside-avoid">
+                <span className="min-w-0">{formatQuantity(ing.quantity)} {ing.unit ? t('unit.' + ing.unit) : ''} {ing.name}</span>
+                <AtHome name={ing.name} atHome={atHome} />
               </li>
             ))}
           </ul>

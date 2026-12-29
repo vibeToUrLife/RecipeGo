@@ -5,6 +5,7 @@ import { RecipeViewDialog } from '@/components/recipe-view-dialog'
 import { getPlannedRecipeAction } from '@/app/plan/actions'
 import { addToListAction } from '@/app/shopping-list/actions'
 import { toast } from 'sonner'
+import type { HomeThing } from '@/lib/cook/match'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 const push = vi.fn()
@@ -16,7 +17,7 @@ vi.mock('@/app/shopping-list/actions', () => ({ addToListAction: vi.fn() }))
 const keepForOffline = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/offline-list', () => ({ keepForOffline }))
 
-const recipe = (roomId: string | null = null): RecipeWithChildren => ({
+const recipe = (roomId: string | null = null): RecipeWithChildren & { atHome: Map<string, HomeThing[]> } => ({
   id: 'r1',
   user_id: 'u1',
   title: 'Miso Soup',
@@ -37,6 +38,7 @@ const recipe = (roomId: string | null = null): RecipeWithChildren => ({
     { id: 'i1', recipe_id: 'r1', name: 'miso paste', quantity: 2, unit: 'tbsp', category: 'Pantry', position: 0 },
   ],
   steps: [{ id: 's1', recipe_id: 'r1', step_number: 1, text: 'Whisk the miso in.', image_path: null }],
+  atHome: new Map(),
 })
 
 const onClose = vi.fn()
@@ -100,4 +102,22 @@ describe('RecipeViewDialog shopping-list button', () => {
     // The copy kept of the list for the shop has to have it, though.
     expect(keepForOffline.mock.calls).toEqual([['/shopping-list']])
   })
+})
+
+it('marks the ingredients there are at home', async () => {
+  const its = recipe()
+  its.ingredients.push({ ...its.ingredients[0], id: 'i2', name: 'spring onion' })
+  its.atHome = new Map([['miso paste', [{ name: 'Miso', amount: 'half a tub', foods: ['miso'], keys: ['miso'], names: ['miso'] }]]])
+  vi.mocked(getPlannedRecipeAction).mockResolvedValue(its)
+  open()
+  expect((await screen.findByText(/miso paste/)).parentElement).toHaveTextContent('shop.atHomeAmount')
+  expect(screen.getByText(/spring onion/).parentElement).not.toHaveTextContent('shop.atHome')
+})
+
+// The app may have been updated since the page was opened, either way round.
+it('does without the marks when none come', async () => {
+  const { atHome: _, ...before } = recipe()
+  vi.mocked(getPlannedRecipeAction).mockResolvedValue(before as ReturnType<typeof recipe>)
+  open()
+  expect((await screen.findByText(/miso paste/)).parentElement).not.toHaveTextContent('shop.atHome')
 })

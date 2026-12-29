@@ -83,7 +83,8 @@ const FOODS = {
     水, 汁, 酒, 威士忌, 茶, 茶叶, 咖啡, 咖啡豆, 可乐, 豆浆, 豆奶, 饮料`,
 }
 
-const lastFood = lastOf(FOODS)
+// The last food there is in a name (written plainly), under its aisle.
+export const lastFood = lastOf(FOODS)
 
 const FROZEN = /\bfrozen\b|冷冻|速冻|急冻|冰冻|^冻/
 const TINNED = /\b(?:canned|tinned|(?:can|tin)s? of|in (?:\w+ ){0,2}(?:oil|water|brine|syrup))\b|罐装/

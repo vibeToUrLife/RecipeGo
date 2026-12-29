@@ -4,6 +4,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn(), pushConfigured: vi.fn(() => false) }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
+vi.mock('@/lib/data/pantry', () => ({ atHomeOf: vi.fn() }))
 vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string, v?: object) => (v ? `${k} ${JSON.stringify(v)}` : k) }))
 vi.mock('@/lib/data/meal-plan', () => ({
   addPlanEntry: vi.fn(),
@@ -33,13 +34,13 @@ const options = (nth: number) => vi.mocked(fillWeekAtRandom).mock.calls[nth][3]
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: ['n1', 'n2'], recipes: 5 })
+  vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: ['n1', 'n2'], recipes: 5, home: 0 })
 })
 
 describe('randomFillAction', () => {
   it('fills the week as chosen, and hands back what was added for the Undo', async () => {
-    expect(await randomFillAction(WEEK, 'room-1', all)).toEqual({ ids: ['n1', 'n2'], recipes: 5 })
-    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, 'room-1', ANY, { ...all, avoid: [] })
+    expect(await randomFillAction(WEEK, 'room-1', all)).toEqual({ ids: ['n1', 'n2'], recipes: 5, home: 0 })
+    expect(fillWeekAtRandom).toHaveBeenCalledWith(WEEK, 'room-1', ANY, { ...all, avoid: [], homeFirst: false })
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
   })
 
@@ -54,7 +55,14 @@ describe('randomFillAction', () => {
       slots: ['lunch', 'dinner'],
       days: ['2026-06-30', '2026-07-04'],
       avoid: [],
+      homeFirst: false,
     })
+  })
+
+  it('takes what’s at home first only when that’s asked for', async () => {
+    await randomFillAction(WEEK, null, { ...all, homeFirst: true })
+    await randomFillAction(WEEK, null, { ...all, homeFirst: 'yes' as unknown as boolean })
+    expect([options(0).homeFirst, options(1).homeFirst]).toEqual([true, false])
   })
 
   it('passes on what was lately taken off which meal, less anything that makes no sense', async () => {

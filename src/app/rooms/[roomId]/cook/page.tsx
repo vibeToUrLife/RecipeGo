@@ -3,21 +3,23 @@ import { AppNav } from '@/components/app-nav'
 import { getRoom } from '@/lib/data/rooms'
 import { listRecipesWithIngredients } from '@/lib/data/recipes'
 import { listPantry } from '@/lib/data/pantry'
-import { ingredientUniverse } from '@/lib/cook/match'
+import { listedFor } from '@/lib/data/shopping'
+import { cookRecipes, homeRows, ideasFrom } from '@/lib/cook/at-home'
 import { CookPlanner } from '@/components/cook-planner'
-import { getLocale, getT } from '@/lib/i18n-server'
+import { getT } from '@/lib/i18n-server'
 
 export default async function RoomCookPage({ params }: { params: Promise<{ roomId: string }> }) {
   const t = await getT()
   const { roomId } = await params
-  const [room, recipes, atHome, mine] = await Promise.all([
+  const [room, recipes, atHome, mine, listed] = await Promise.all([
     getRoom(roomId),
     listRecipesWithIngredients(roomId),
     listPantry(roomId),
     listPantry(),
+    listedFor(roomId).catch(() => ({})),
   ])
   if (!room) notFound()
-  const universe = ingredientUniverse(recipes, await getLocale())
+  const cook = cookRecipes(recipes)
   return (
     <>
       <AppNav />
@@ -29,7 +31,7 @@ export default async function RoomCookPage({ params }: { params: Promise<{ roomI
             {t('cook.introRoom')}
           </p>
         </section>
-        <CookPlanner recipes={recipes} universe={universe} atHome={atHome} roomId={roomId} mine={mine} />
+        <CookPlanner recipes={cook} hasRecipes={recipes.length > 0} ideas={ideasFrom(cook)} atHome={homeRows(atHome)} listed={listed} roomId={roomId} mine={homeRows(mine)} />
       </main>
     </>
   )

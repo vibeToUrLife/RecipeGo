@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
 import { addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, updatePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
+import { askUsedUp, mealTicked } from '@/components/used-up'
 import { toast } from 'sonner'
 import { aRecipe } from '@/lib/__tests__/a-recipe'
 import type { MealPlanEntryView } from '@/lib/db-types'
@@ -21,6 +22,7 @@ vi.mock('@/components/i18n-provider', () => ({
 const keepForOffline = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/offline-list', () => ({ keepForOffline }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('@/components/used-up', () => ({ askUsedUp: vi.fn(), mealTicked: vi.fn() }))
 vi.mock('@/app/plan/actions', () => ({
   addWeekToShoppingListAction: vi.fn(),
   clearWeekAction: vi.fn(),
@@ -77,7 +79,7 @@ vi.mock('@/components/random-fill-dialog', () => ({
   },
 }))
 
-const baseProps = { entries: [], recipes: [], roomId: null, weekStartsOn: 1 }
+const baseProps = { entries: [], recipes: [], roomId: null, weekStartsOn: 1, atHome: false }
 
 describe('WeekPlanner week-nav label', () => {
   it('shows the viewed week range and hides the jump button on the current week', () => {
@@ -281,6 +283,33 @@ describe('WeekPlanner eaten meals', () => {
     await waitFor(() => expect(mondayDinner()).toEqual(['Roast Chicken']))
   })
 
+  it('asks what’s used up of what it took, unless it’s unticked again meanwhile', async () => {
+    const used = [{ name: 'Chicken', amount: '', rows: [{ name: 'chicken', amount: null }] }]
+    vi.mocked(askUsedUp).mockClear()
+    vi.mocked(mealTicked).mockClear()
+    vi.mocked(setPlanEntryEatenAction).mockResolvedValue({ used })
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    const tick = () => fireEvent.click(screen.getByRole('button', { name: 'tick Roast Chicken' }))
+    tick()
+    await waitFor(() => expect(askUsedUp).toHaveBeenCalledExactlyOnceWith(null, 'e1', used))
+    expect(mealTicked).toHaveBeenLastCalledWith(null, 'e1', true)
+
+    rerender(<WeekPlanner {...week} entries={[eatenChicken, soup]} />)
+    vi.mocked(setPlanEntryEatenAction).mockResolvedValue({})
+    tick()
+    expect(mealTicked).toHaveBeenLastCalledWith(null, 'e1', false)
+    await act(async () => {})
+
+    // The answer to the first tick comes once it's unticked.
+    rerender(<WeekPlanner {...week} entries={[chicken, soup]} />)
+    const answers: ((a: object) => void)[] = []
+    vi.mocked(setPlanEntryEatenAction).mockImplementation(() => new Promise((ok) => { answers.push(ok) }))
+    tick()
+    tick()
+    await act(async () => answers.forEach((answer, i) => answer(i ? {} : { used })))
+    expect(askUsedUp).toHaveBeenCalledTimes(1)
+  })
+
   it('has nothing to add to the shopping list once every meal is eaten', () => {
     const addWeek = () => screen.getByRole('button', { name: 'plan.addWeekToList' })
     const { rerender } = render(<WeekPlanner {...week} entries={[eatenChicken, soup]} />)
@@ -467,8 +496,8 @@ describe('WeekPlanner random fill', () => {
 
   it('offers it beside copying last week, for the week in view and the plan’s own recipes', () => {
     const recipes = [aRecipe({ id: 'r1' }), aRecipe({ id: 'r2' }), aRecipe({ id: 'r3' })]
-    render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes, roomId: 'room-1', avoid: [] })
+    render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" atHome />)
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes, roomId: 'room-1', atHome: true, avoid: [] })
     const button = screen.getByRole('button', { name: 'random fill' })
     expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
     // With the other controls, off the printed plan.
@@ -477,7 +506,7 @@ describe('WeekPlanner random fill', () => {
 
   it('is for your own plan too', () => {
     render(<WeekPlanner {...week} />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes: [], roomId: null, avoid: [] })
+    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes: [], roomId: null, atHome: false, avoid: [] })
   })
 
   it('is told which dish has gone from which meal since the plan was opened, so another is picked there', () => {

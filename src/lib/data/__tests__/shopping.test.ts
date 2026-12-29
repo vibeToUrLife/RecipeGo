@@ -9,13 +9,13 @@ vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
 
 import { getRecipe } from '@/lib/data/recipes'
 import {
-  addRecipeToList, addShoppingItem, additionsFor, completeShopping, getShoppingList, setItemChecked, setItemName, setItemQuantity,
+  addMissingToList, addRecipeToList, addShoppingItem, additionsFor, completeShopping, getShoppingList, listedFor, setItemChecked, setItemName, setItemQuantity,
 } from '@/lib/data/shopping'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 // What's on the list, as asked for before adding; and what the database was
 // then told to add.
-let onList: { name: string; unit: string | null; total_quantity: number | null; is_food: boolean }[]
+let onList: { name: string; unit: string | null; total_quantity: number | null; is_food: boolean; checked?: boolean; source_recipe_ids?: string[] }[]
 let failing: string | null
 const queries = () => db.current.queries as Query[]
 const calls = (name: string) => queries().filter((q) => q.on === name).map((q) => argsOf(q, 'rpc')![0] as Record<string, unknown>)
@@ -109,6 +109,108 @@ describe('adding a recipe to the list', () => {
   })
 })
 
+describe('adding what’s missing of a recipe', () => {
+  const stew = () => recipe({
+    title: '红烧鸡', room_id: 'room-1',
+    ingredients: [
+      { name: '鸡腿肉，切块', quantity: 500, unit: 'g', category: 'Other' },
+      { name: '葱、姜、蒜', quantity: 3, unit: null, category: 'Other' },
+      { name: '黄油或牛奶', quantity: 20, unit: 'g', category: 'Other' },
+      { name: '生抽', quantity: 2, unit: 'tbsp', category: 'Other' },
+    ] as RecipeWithChildren['ingredients'],
+  })
+  const put = () => (added()[0]?.p_items as { name: string; quantity: number | null; unit: string | null }[] | undefined)?.map((i) => [i.name, i.quantity, i.unit].filter((x) => x !== null).join(' '))
+
+  it('is those the page says are, each as the recipe has it, on the recipe’s list', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    expect(await addMissingToList('r1', ['chicken/leg', 'butter|milk'])).toEqual({ roomId: 'room-1', title: '红烧鸡', added: 2 })
+    expect(put()).toEqual(['鸡腿肉，切块 500 g', '黄油或牛奶 20 g'])
+    expect(added()[0].p_room).toBe('room-1')
+    expect(added()[0].p_items).toContainEqual(expect.objectContaining({ category: 'Meat & Seafood', source_recipe_ids: ['r1'] }))
+  })
+
+  // Three of what, isn't said.
+  it('is only those of several in one name, with no amount', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    expect(await addMissingToList('r1', ['ginger', 'garlic'])).toMatchObject({ added: 2 })
+    expect(put()).toEqual(['姜', '蒜'])
+  })
+
+  // The 葱 there's a bunch of and that of 葱、姜、蒜 are one thing to buy.
+  it('has one it names twice once, with the amount', async () => {
+    const twice = stew()
+    twice.ingredients.push({ ...twice.ingredients[0], name: '姜 一大块', quantity: 50, unit: 'g' })
+    vi.mocked(getRecipe).mockResolvedValue(twice)
+    expect(await addMissingToList('r1', ['spring onion', 'ginger', 'garlic'])).toMatchObject({ added: 3 })
+    expect(put()).toEqual(['姜 一大块 50 g', '葱', '蒜'])
+  })
+
+  it('leaves out what every kitchen has, what isn’t in it, and what’s on the list for it already, ticked or not', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    onList = [
+      { name: 'Chicken thighs', unit: 'g', total_quantity: 500, is_food: true, source_recipe_ids: ['r2', 'r1'] },
+      { name: '蒜', unit: null, total_quantity: null, is_food: true, source_recipe_ids: ['r2'] },
+    ]
+    expect(await addMissingToList('r1', ['soy sauce', 'durian', 'butter', 'chicken/leg', 'garlic'])).toMatchObject({ added: 1 })
+    expect(put()).toEqual(['蒜'])
+    expect(asked(queries()[0], 'eq', 'is_food', true) && asked(queries()[0], 'eq', 'room_id', 'room-1')).toBe(true)
+    expect(argsOf(queries()[0], 'eq')).not.toContain('checked')
+  })
+
+  // Not a second line that says only 葱, below the one that says how much.
+  it('with no amount goes with what’s on the list of it, whatever it’s called there, unless that’s ticked', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    onList = [
+      { name: '香葱', unit: 'piece', total_quantity: 2, is_food: true, source_recipe_ids: [] },
+      { name: '老姜', unit: 'g', total_quantity: 50, is_food: true, checked: true, source_recipe_ids: ['r2'] },
+      { name: '蒜或葱', unit: null, total_quantity: null, is_food: true, source_recipe_ids: ['r2'] },
+      { name: '鸡腿', unit: 'piece', total_quantity: 4, is_food: true, source_recipe_ids: ['r2'] },
+    ]
+    expect(await addMissingToList('r1', ['spring onion', 'ginger', 'garlic', 'chicken/leg'])).toMatchObject({ added: 4 })
+    expect(put()).toEqual(['姜', '香葱 piece', '蒜', '鸡腿肉，切块 500 g'])
+  })
+
+  it('and the names of its parts', async () => {
+    const parts = stew()
+    parts.ingredients.unshift({ ...parts.ingredients[0], name: '葱油：', quantity: null, unit: null }, { ...parts.ingredients[0], name: 'For the chicken', quantity: null, unit: null })
+    vi.mocked(getRecipe).mockResolvedValue(parts)
+    await addMissingToList('r1', ['spring onion', 'chicken/leg'])
+    expect(put()).toEqual(['葱', '鸡腿肉，切块 500 g'])
+  })
+
+  it('may be nothing', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    expect(await addMissingToList('r1', ['durian'])).toMatchObject({ added: 0 })
+    expect(added()).toEqual([])
+  })
+
+  it('says when the recipe isn’t there any more, and adds nothing when the list can’t be read', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(null)
+    expect(await addMissingToList('r1', ['garlic'])).toBeNull()
+    vi.mocked(getRecipe).mockResolvedValue(stew())
+    failing = 'shopping_list_items'
+    await expect(addMissingToList('r1', ['garlic'])).rejects.toThrow('the database had a moment')
+    expect(added()).toEqual([])
+  })
+})
+
+describe('what’s on the list for each recipe', () => {
+  it('is the foods, by what they are, ticked or not', async () => {
+    onList = [
+      { name: '洋葱，切丝', unit: null, total_quantity: null, is_food: true, source_recipe_ids: ['r1', 'r2'] },
+      { name: '葱、姜', unit: null, total_quantity: null, is_food: true, source_recipe_ids: ['r1'] },
+      { name: '黄油或牛奶', unit: null, total_quantity: null, is_food: true, source_recipe_ids: ['r3'] },
+      { name: 'eggs', unit: null, total_quantity: null, is_food: true, source_recipe_ids: [] },
+    ]
+    expect(await listedFor('room-1')).toEqual({ r1: ['onion', 'spring onion', 'ginger'], r2: ['onion'], r3: ['butter|milk'] })
+    expect(asked(queries()[0], 'eq', 'room_id', 'room-1') && asked(queries()[0], 'eq', 'is_food', true)).toBe(true)
+    await listedFor(null)
+    expect(asked(queries()[1], 'is', 'room_id', null)).toBe(true)
+    failing = 'shopping_list_items'
+    await expect(listedFor(null)).rejects.toThrow('the database had a moment')
+  })
+})
+
 describe('adding an item by hand', () => {
   const add = (over: Partial<Parameters<typeof addShoppingItem>[0]> = {}) =>
     addShoppingItem({ name: ' olive oil ', isFood: true, quantity: 30, unit: 'ml', roomId: null, ...over })
@@ -159,14 +261,45 @@ describe('what several meals take', () => {
 })
 
 describe('finishing the shop', () => {
+  // What's ticked, by its name (! for a household thing), and what's at home already.
+  const bought = (ticked: string[], atHome: string[] = []) => {
+    db.current = fakeDb((q) => (q.on === 'complete_shopping' ? { data: ticked.length }
+      : q.on.endsWith('pantry_items') ? { data: atHome.map((name) => ({ name, amount: null })) }
+        : { data: ticked.map((name, i) => ({ id: `i${i}`, name: name.replace('!', ''), is_food: !name.startsWith('!') })) }))
+  }
+  const stored = () => calls('complete_shopping')[0].p_foods
+
   it('names the items it’s finishing, and the foods among them, each once', async () => {
-    db.current = fakeDb((q) => (q.on === 'complete_shopping' ? { data: 3 } : {
-      data: [
-        { id: 'a', name: 'Tofu', is_food: true }, { id: 'b', name: ' tofu', is_food: true }, { id: 'c', name: 'bin bags', is_food: false },
-      ],
-    }))
+    bought(['Tofu', ' tofu', '!bin bags'])
     expect(await completeShopping('room-1')).toEqual({ saved: 1, cleared: 3 })
-    expect(calls('complete_shopping')).toEqual([{ p_items: ['a', 'b', 'c'], p_foods: ['tofu'], p_room: 'room-1' }])
+    expect(calls('complete_shopping')).toEqual([{ p_items: ['i0', 'i1', 'i2'], p_foods: ['tofu'], p_room: 'room-1' }])
+  })
+
+  // The list has them by the recipe's name for them, which says how to cut them.
+  it('puts them at home by their plain names, one for each thing, but not what every kitchen has', async () => {
+    bought(['洋葱', '2 large onions, finely chopped', '葱、姜、蒜', '鸡腿肉 500克', '生抽', '盐', '料酒', '调料：', 'For the sauce'])
+    expect(await completeShopping()).toMatchObject({ saved: 5 })
+    expect(stored()).toEqual(['洋葱', '葱', '姜', '蒜', '鸡腿肉'])
+  })
+
+  // Any of the first few will do for each other in a recipe, but whoever bought all of them has all.
+  it('and every one of those that are only alike', async () => {
+    bought(['生菜', '菠菜', '上海青', '鸡蛋', '土鸡蛋', '鹌鹑蛋', '青椒', '红椒', '猪肝', '猪血', '鲈鱼', '翘嘴鱼'], ['青菜', '猪肉', '鱼'])
+    expect(await completeShopping()).toMatchObject({ saved: 12 })
+    expect(stored()).toHaveLength(12)
+  })
+
+  it('and not again if they’re there under another name, though they count as put there', async () => {
+    bought(['西红柿', '鸡腿', '牛奶'], ['番茄', '鸡胸肉'])
+    expect(await completeShopping('room-1')).toMatchObject({ saved: 3 })
+    expect(stored()).toEqual(['鸡腿', '牛奶'])
+    expect(asked(queries().find((q) => q.on === 'room_pantry_items')!, 'eq', 'room_id', 'room-1')).toBe(true)
+  })
+
+  it('finishes nothing when it can’t be told what’s there', async () => {
+    failing = 'pantry_items'
+    await expect(completeShopping()).rejects.toThrow('the database had a moment')
+    expect(calls('complete_shopping')).toEqual([])
   })
 
   it('files the food where the list belongs: the room’s ingredients, or your own', async () => {

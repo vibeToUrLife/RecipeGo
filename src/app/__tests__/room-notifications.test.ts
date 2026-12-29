@@ -5,8 +5,10 @@ vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn(), pushConfigured: vi.fn((
 vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/i18n-server', () => ({ getT: async () => (k: string) => k }))
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
+vi.mock('@/lib/data/pantry', () => ({ atHomeOf: vi.fn() }))
 vi.mock('@/lib/data/shopping', () => ({
   addRecipeToList: vi.fn(),
+  addMissingToList: vi.fn(),
   addShoppingItem: vi.fn(),
   completeShopping: vi.fn(),
   clearShoppingList: vi.fn(),
@@ -27,10 +29,11 @@ vi.mock('@/lib/data/meal-plan', () => ({
   addWeekToShoppingList: vi.fn(),
   getPlanEntryForNotice: vi.fn(),
   getRecipeTitle: vi.fn(),
+  usedByMeal: vi.fn(async () => []),
 }))
 
 import { notifyRoom, pushConfigured } from '@/lib/push/send'
-import { addRecipeToList, completeShopping } from '@/lib/data/shopping'
+import { addMissingToList, addRecipeToList, completeShopping } from '@/lib/data/shopping'
 import {
   addPlanEntry,
   addWeekToShoppingList,
@@ -43,6 +46,7 @@ import {
   updatePlanEntry,
 } from '@/lib/data/meal-plan'
 import {
+  addMissingAction,
   addShoppingItemAction,
   addToListAction,
   clearShoppingListAction,
@@ -83,6 +87,19 @@ describe('the shopping list tells the room', () => {
     vi.mocked(addRecipeToList).mockResolvedValue({ roomId: 'r1', title: 'Mapo tofu' })
     await addToListAction('rec1', 4)
     expect(told()).toEqual([{ roomId: 'r1', change: { kind: 'listRecipe', recipe: 'Mapo tofu' } }])
+  })
+
+  it('when only what’s missing of one does, unless it’s all there already', async () => {
+    vi.mocked(addMissingToList).mockResolvedValue({ roomId: 'r1', title: 'Mapo tofu', added: 2 })
+    expect(await addMissingAction('rec1', ['tofu', 'leek'])).toEqual({ added: 2 })
+    expect(addMissingToList).toHaveBeenCalledWith('rec1', ['tofu', 'leek'])
+    expect(told()).toEqual([{ roomId: 'r1', change: { kind: 'listRecipe', recipe: 'Mapo tofu' } }])
+    vi.mocked(addMissingToList).mockResolvedValue({ roomId: 'r1', title: 'Mapo tofu', added: 0 })
+    expect(await addMissingAction('rec1', ['tofu'])).toEqual({ added: 0 })
+    vi.mocked(addMissingToList).mockResolvedValue(null)
+    expect(await addMissingAction('rec1', ['tofu'])).toEqual({ error: 'plan.recipeGone' })
+    for (const foods of [[], null, 'tofu']) await expect(addMissingAction('rec1', foods as never)).rejects.toThrow()
+    expect(told()).toHaveLength(1)
   })
 
   it('when the shop is done, with how many items were bought', async () => {
@@ -168,13 +185,13 @@ describe('the plan tells the room', () => {
   })
 
   it('when the week is filled at random, with how many meals came', async () => {
-    vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: ['a', 'b', 'c', 'd'], recipes: 9 })
+    vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: ['a', 'b', 'c', 'd'], recipes: 9, home: 0 })
     await randomFillAction('2026-11-02', 'r1', { perMeal: 2, slots: ['dinner'], days: ['2026-11-02', '2026-11-03'] })
     expect(told()).toEqual([{ roomId: 'r1', change: { kind: 'planFilled', n: 4, week: '2026-11-02' } }])
   })
 
   it('not when every meal had enough and nothing was added', async () => {
-    vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: [], recipes: 9 })
+    vi.mocked(fillWeekAtRandom).mockResolvedValue({ ids: [], recipes: 9, home: 0 })
     await randomFillAction('2026-11-02', 'r1', { perMeal: 2, slots: ['dinner'], days: ['2026-11-02'] })
     expect(notifyRoom).not.toHaveBeenCalled()
   })

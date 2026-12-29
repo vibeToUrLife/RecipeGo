@@ -14,8 +14,9 @@ const holder = vi.hoisted(() => ({
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => holder.db.client }))
 vi.mock('@/lib/data/shopping', async (original) => ({ ...(await original<object>()), addToList: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ listLibraryRecipes: vi.fn(), getRecipe: vi.fn() }))
+vi.mock('@/lib/today', () => ({ todayISO: async () => '2026-06-30' }))
 import {
-  getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, removePlanEntries, setPlanEntryEaten, updatePlanEntry,
+  getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, removePlanEntries, setPlanEntryEaten, updatePlanEntry, usedByMeal,
 } from '@/lib/data/meal-plan'
 import { addToList } from '@/lib/data/shopping'
 import { listLibraryRecipes } from '@/lib/data/recipes'
@@ -108,7 +109,7 @@ describe('fillWeekAtRandom', () => {
     // Monday's breakfast has one of the two dishes asked for; r2 is all that's left to give it.
     holder.rows = [row({ plan_date: '2026-06-29', meal_slot: 'breakfast', recipe_id: 'r1' })]
     const result = await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, { perMeal: 2, slots: ['breakfast'], days: ['2026-06-29'] })
-    expect(result).toEqual({ ids: ['new0'], recipes: 2 })
+    expect(result).toEqual({ ids: ['new0'], recipes: 2, home: 0 })
     expect(listLibraryRecipes).toHaveBeenCalledWith('room-1')
     expect(inserted()).toEqual([
       { recipe_id: 'r2', plan_date: '2026-06-29', meal_slot: 'breakfast', servings: 4, room_id: 'room-1', note: null },
@@ -129,13 +130,13 @@ describe('fillWeekAtRandom', () => {
 
   it('saves nothing when every meal chosen has enough already', async () => {
     holder.rows = [row({ plan_date: '2026-06-29', meal_slot: 'dinner', recipe_id: 'r1' })]
-    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 2 })
+    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 1, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 2, home: 0 })
     expect(inserted()).toEqual([])
   })
 
   it('says there was nothing to pick from, with no recipes', async () => {
     vi.mocked(listLibraryRecipes).mockResolvedValue([])
-    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0 })
+    expect(await fillWeekAtRandom('2026-06-29', null, NO_FILTER, { perMeal: 2, slots: ['dinner'], days: ['2026-06-29'] })).toEqual({ ids: [], recipes: 0, home: 0 })
     expect(inserted()).toEqual([])
   })
 })
@@ -167,6 +168,62 @@ describe('fillWeekAtRandom, by what was eaten lately', () => {
   })
 })
 
+describe('fillWeekAtRandom, with what’s at home first', () => {
+  const dinners = { perMeal: 1, slots: ['dinner' as const], days: ['2026-06-30'] }
+  const named = (id: string, ...ingredient_names: string[]) => aRecipe({ id, ingredient_names })
+  const planned = (plan_date: string, recipe_id: string, eaten_at: string | null = null) => ({ plan_date, recipe_id, meal_slot: 'lunch', eaten_at })
+  // The first pick, over and over.
+  const picked = async (options: object = { homeFirst: true }) => {
+    const all = new Set<unknown>()
+    for (let i = 0; i < 12; i++) {
+      holder.db.queries.length = 0
+      await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, { ...dinners, ...options })
+      all.add(inserted()[0].recipe_id)
+    }
+    return [...all].sort()
+  }
+  let home: { name: string; amount: string | null }[], before: unknown[]
+  beforeEach(() => {
+    home = [{ name: '鸡蛋', amount: null }, { name: '猪肉', amount: null }]
+    before = []
+    holder.db = fakeDb((q) => {
+      const saved = argsOf(q, 'insert')?.[0] as unknown[] | undefined
+      if (saved) return { data: saved.map((_, i) => ({ id: `new${i}` })) }
+      return { data: q.on === 'room_pantry_items' ? home : asked(q, 'gte', 'plan_date', '2026-06-08') ? before : holder.rows }
+    })
+    vi.mocked(listLibraryRecipes).mockReset()
+    vi.mocked(listLibraryRecipes).mockResolvedValue([
+      named('steamed', '鸡蛋', '盐'), named('fried', '鸡蛋', '番茄'), named('pork', '五花肉', '土豆', '胡萝卜'), named('fish', '鲈鱼'), named('greens', '青菜'),
+    ])
+  })
+
+  it('picks a dish that uses the room’s, if that’s asked for', async () => {
+    expect(await picked()).toEqual(['steamed'])
+    expect(asked(queries().find((q) => q.on === 'room_pantry_items')!, 'eq', 'room_id', 'room-1')).toBe(true)
+    expect((await picked({})).length).toBeGreaterThan(1)
+    expect(queries().some((q) => q.on === 'room_pantry_items')).toBe(false)
+  })
+
+  it('leaves alone what the meals still to come are to use, this week or before it', async () => {
+    holder.rows = [planned('2026-07-01', 'fried')]
+    expect(await picked()).toEqual(['pork'])
+    holder.rows = []
+    before = [planned('2026-06-30', 'fried')]
+    expect(await picked()).toEqual(['pork'])
+    // Not those of days gone by, or eaten already.
+    holder.rows = [planned('2026-06-29', 'fried'), planned('2026-07-01', 'pork', '2026-07-01T04:00:00Z')]
+    before = []
+    expect(await picked()).toEqual(['steamed'])
+  })
+
+  it('says how many of them use what’s at home', async () => {
+    const week = { ...dinners, days: ['2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04'], homeFirst: true }
+    expect(await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, week)).toEqual({ ids: ['new0', 'new1', 'new2', 'new3', 'new4'], recipes: 5, home: 3 })
+    home = []
+    expect(await fillWeekAtRandom('2026-06-29', 'room-1', NO_FILTER, week)).toMatchObject({ recipes: 5, home: 0 })
+  })
+})
+
 describe('fillWeekAtRandom, from some of the recipes', () => {
   const dinner = { perMeal: 2, slots: ['dinner' as const], days: ['2026-06-29'] }
   beforeEach(() => {
@@ -178,13 +235,13 @@ describe('fillWeekAtRandom, from some of the recipes', () => {
   })
 
   it('picks from those asked for, and says how many there were', async () => {
-    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'soup' }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'soup' }, dinner)).toEqual({ ids: ['new0'], recipes: 1, home: 0 })
     expect(inserted().map((r) => r.recipe_id)).toEqual(['soup'])
   })
 
   it('leaves out what’s no meal, unless it’s asked for', async () => {
-    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, favourite: true }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
-    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'dessert' }, dinner)).toEqual({ ids: ['new0'], recipes: 1 })
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, favourite: true }, dinner)).toEqual({ ids: ['new0'], recipes: 1, home: 0 })
+    expect(await fillWeekAtRandom('2026-06-29', null, { ...NO_FILTER, category: 'dessert' }, dinner)).toEqual({ ids: ['new0'], recipes: 1, home: 0 })
     expect(inserted().map((r) => r.recipe_id)).toEqual(['fish', 'cake'])
   })
 })
@@ -223,6 +280,29 @@ describe('getWeekPlan', () => {
   it('has no name for a recipe this person can’t see', async () => {
     holder.rows = [row({ recipes: null })]
     expect((await getWeekPlan('2026-06-29', 'room-1'))[0].recipe_title).toBeNull()
+  })
+})
+
+describe('what a meal took of what’s at home', () => {
+  const home = (meal: unknown) => {
+    holder.db = fakeDb((q) => ({ data: q.on === 'meal_plan_entries' ? meal : q.on === 'room_pantry_items' ? [{ name: '番茄', amount: '2个' }] : [{ name: 'eggs', amount: null }] }))
+  }
+  const recipes = { ingredients: [{ name: '番茄，切块', position: 1 }, { name: '鸡蛋 3个', position: 0 }] }
+
+  it('is of the room’s ingredients for a meal on its plan, and of your own for yours', async () => {
+    home({ room_id: 'room-1', recipes })
+    expect((await usedByMeal('m1')).map((thing) => thing.name)).toEqual(['番茄'])
+    expect(asked(queries()[0], 'eq', 'id', 'm1')).toBe(true)
+    expect(asked(queries()[1], 'eq', 'room_id', 'room-1')).toBe(true)
+    home({ room_id: null, recipes })
+    expect((await usedByMeal('m1')).map((thing) => thing.rows)).toEqual([[{ name: 'eggs', amount: null }]])
+  })
+
+  it('is nothing when the meal has gone, or its recipe can’t be seen', async () => {
+    home(null)
+    expect(await usedByMeal('m1')).toEqual([])
+    home({ room_id: 'room-1', recipes: null })
+    expect(await usedByMeal('m1')).toEqual([])
   })
 })
 

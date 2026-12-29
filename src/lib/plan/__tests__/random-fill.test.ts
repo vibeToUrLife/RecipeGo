@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { goneFrom, planRandomFill, toPickFrom, weeksSince, type FillPick } from '@/lib/plan/random-fill'
+import { goneFrom, planRandomFill, toPickFrom, weeksSince, type FillPick, type HomeFirst } from '@/lib/plan/random-fill'
 import { NO_FILTER } from '@/lib/recipe/filter'
 import { aRecipe } from '@/lib/__tests__/a-recipe'
 import { MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
@@ -169,6 +169,77 @@ describe('planRandomFill, by what was eaten lately', () => {
   it('and one of last week than the dish just taken off that meal', () => {
     const avoid = [{ planDate: MON, slot: 'dinner' as const, recipeId: 'r1' }]
     expect(ids(planRandomFill([], recipes(2), { ...dinners(1), avoid, lately: new Map([['r2', 1]]) }, seeded()))).toEqual(['r2'])
+  })
+})
+
+describe('planRandomFill, with what’s at home first', () => {
+  const ids = (picks: FillPick[]) => picks.map((p) => p.recipeId)
+  // What each recipe uses of what's at home, and how many things it wants besides.
+  const home = (recipes: Record<string, [string[], number]>, over: Partial<HomeFirst> = {}): HomeFirst => ({
+    today: MON, ahead: [], ...over, recipes: new Map(Object.entries(recipes).map(([id, [uses, missing]]) => [id, { uses, missing }])),
+  })
+  const dinners = { perMeal: 1, slots: ['dinner' as const], days: WEEK }
+  const every = (run: (seed: number) => void) => { for (let seed = 1; seed <= 25; seed++) run(seed) }
+
+  it('takes those that use some of it first, the less they want besides the sooner', () => {
+    every((seed) => {
+      const picks = ids(planRandomFill([], recipes(12), { ...dinners, home: home({ r3: [['fish'], 9], r7: [['egg'], 3], r9: [['pork'], 0], r12: [['leek'], 1] }) }, seeded(seed)))
+      expect(picks[0]).toBe('r9')
+      expect(new Set(picks.slice(1, 3))).toEqual(new Set(['r7', 'r12']))
+      expect(picks[3]).toBe('r3')
+      expect(new Set(picks).size).toBe(7)
+    })
+  })
+
+  it('counts on each thing once: a dozen eggs don’t make a week of egg dishes', () => {
+    const eggs = Object.fromEntries(recipes(8).map((id) => [id, [['egg'], 0] as [string[], number]]))
+    const seen = new Set<string>()
+    every((seed) => {
+      const picks = ids(planRandomFill([], recipes(40), { ...dinners, home: home({ ...eggs, r9: [['egg', 'leek'], 2] }) }, seeded(seed)))
+      // One with nothing to buy, then the leek's, and from there on any at all.
+      expect(Number(picks[0].slice(1))).toBeLessThanOrEqual(8)
+      expect(picks[1]).toBe('r9')
+      for (const id of picks.slice(2)) seen.add(id)
+    })
+    expect(seen.size).toBeGreaterThan(30)
+  })
+
+  it('leaves alone what a meal still to come is to use', () => {
+    const recipesAtHome = { r1: [['egg'], 0], r2: [['leek'], 3], r3: [['egg'], 1] } as Record<string, [string[], number]>
+    every((seed) => {
+      const fill = (ahead: string[]) => ids(planRandomFill([], recipes(9), { ...dinners, days: [TUE], home: home(recipesAtHome, { ahead }) }, seeded(seed)))
+      expect(fill([])).toEqual(['r1'])
+      // Its recipe may be one that isn't picked from, or has gone.
+      expect(fill(['r3', 'gone'])).toEqual(['r2'])
+    })
+  })
+
+  it('uses nothing up for a day that has passed', () => {
+    const uses = home({ r1: [['egg'], 0] }, { today: WED })
+    every((seed) => {
+      const picks = planRandomFill([], recipes(2), { ...dinners, days: [MON, TUE, WED], perMeal: 1, home: uses, lately: new Map([['r1', 1]]) }, seeded(seed))
+      expect(ids(picks).slice(0, 2)).toEqual(['r2', 'r1']) // as without
+      // By Wednesday it's its turn, unless it came up by chance before.
+      expect(ids(planRandomFill([], recipes(30), { ...dinners, days: [MON, TUE, WED], home: uses }, seeded(seed)))).toContain('r1')
+    })
+  })
+
+  it('still repeats nothing before every recipe has had its turn, nor puts back what was taken off', () => {
+    const uses = home({ r1: [['egg'], 0] })
+    every((seed) => {
+      expect(ids(planRandomFill([meal(MON, 'lunch', 'r1')], recipes(8), { ...dinners, home: uses }, seeded(seed)))).not.toContain('r1')
+      const avoid = [{ planDate: MON, slot: 'dinner' as const, recipeId: 'r1' }]
+      expect(ids(planRandomFill([], recipes(8), { ...dinners, days: [MON], avoid, home: uses }, seeded(seed)))).not.toContain('r1')
+    })
+  })
+
+  it('goes by what was eaten lately among those as good', () => {
+    const uses = home({ r1: [['egg'], 0], r2: [['leek'], 0], r3: [['pork'], 0] })
+    every((seed) => expect(ids(planRandomFill([], recipes(20), { ...dinners, lately: new Map([['r1', 1], ['r3', 2]]), home: uses }, seeded(seed))).slice(0, 3)).toEqual(['r2', 'r3', 'r1']))
+  })
+
+  it('is as ever with nothing at home that any recipe uses', () => {
+    expect(planRandomFill([], recipes(30), { ...dinners, home: home({}) }, seeded(4))).toEqual(planRandomFill([], recipes(30), dinners, seeded(4)))
   })
 })
 

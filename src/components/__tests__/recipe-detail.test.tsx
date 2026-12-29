@@ -82,3 +82,24 @@ describe('RecipeDetail text', () => {
     expect(screen.getByText(/First/)).toHaveClass('whitespace-pre-line')
   })
 })
+
+describe('RecipeDetail, what’s at home', () => {
+  const of = (name: string) => screen.getByText(new RegExp(name)).parentElement!
+  const ingredients = ['Miso paste', 'eggs', 'spring onion, sliced', 'dashi'].map((name, i) => ({ ...recipe.ingredients[0], id: `i${i}`, name }))
+  const atHome = new Map([
+    ['Miso paste', [{ name: 'Miso', amount: 'half a tub', foods: ['miso'], keys: ['miso'], names: ['miso paste'], said: true as const }]],
+    ['eggs', [{ name: 'Eggs', amount: '', foods: ['egg'], keys: ['egg'], names: ['eggs'], said: true as const }]],
+    ['spring onion, sliced', [{ name: 'Chives', amount: '', foods: ['spring onion'], keys: ['spring onion'], names: ['chives'] }, { name: 'Leeks', amount: '2', foods: ['leek'], keys: ['leek'], names: ['leeks'] }]],
+  ])
+
+  // Its text, with what goes into it (the test's t() leaves that out).
+  it('marks the ingredients there are, with how much and which where that’s to be said', () => {
+    render(<RecipeDetail recipe={{ ...recipe, ingredients }} atHome={atHome} />)
+    expect(of('Miso paste')).toHaveTextContent(/shop\.atHomeAmount$/)
+    expect(of('eggs')).toHaveTextContent(/shop\.atHome$/)
+    expect(of('spring onion')).toHaveTextContent(/shop\.atHomeAmount$/)
+    expect(of('dashi')).not.toHaveTextContent('shop.atHome')
+    // Of no use on paper.
+    for (const mark of screen.getAllByText(/shop\.atHome/)) expect(mark).toHaveClass('print:hidden')
+  })
+})

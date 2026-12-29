@@ -1,10 +1,12 @@
 import type { ReactElement, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { atHomeOf } from '@/lib/data/pantry'
 import { getRecipe, getSharedRecipe } from '@/lib/data/recipes'
 import { RecipeDetail } from '@/components/recipe-detail'
 import { SharedRecipe } from '@/components/shared-recipe'
 
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn(), getSharedRecipe: vi.fn() }))
+vi.mock('@/lib/data/pantry', () => ({ atHomeOf: vi.fn() }))
 vi.mock('@/components/app-nav', () => ({ AppNav: () => null }))
 vi.mock('@/components/recipe-detail', () => ({ RecipeDetail: () => null }))
 vi.mock('@/lib/i18n-server', () => ({ getT: async () => (key: string) => key }))
@@ -26,8 +28,13 @@ describe('RecipePage', () => {
   })
 
   it('shows your own recipe, asking no further', async () => {
+    const atHome = new Map([['laksa paste', []]])
     vi.mocked(getRecipe).mockResolvedValue(recipe)
-    expect((await shown()).type).toBe(RecipeDetail)
+    vi.mocked(atHomeOf).mockResolvedValue(atHome)
+    const view = await shown()
+    expect(view.type).toBe(RecipeDetail)
+    expect(view.props).toEqual({ recipe, atHome })
+    expect(atHomeOf).toHaveBeenCalledExactlyOnceWith(recipe)
     expect(getSharedRecipe).not.toHaveBeenCalled()
   })
 

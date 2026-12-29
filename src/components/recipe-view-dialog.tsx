@@ -4,11 +4,11 @@ import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ServingsStepper } from '@/components/servings-stepper'
 import { AddToListButton } from '@/components/add-to-list-button'
+import { AtHome } from '@/components/at-home'
 import { getPlannedRecipeAction } from '@/app/plan/actions'
 import { scaleIngredients } from '@/lib/scaling'
 import { formatQuantity } from '@/lib/fraction'
 import { publicImageUrl } from '@/lib/image-url'
-import type { RecipeWithChildren } from '@/lib/db-types'
 import type { IngredientInput } from '@/lib/types'
 import { useT } from '@/components/i18n-provider'
 import { TimerIcon } from '@/components/icons'
@@ -32,7 +32,7 @@ export function RecipeViewDialog({
   onClose: () => void
 }) {
   const t = useT()
-  const [recipe, setRecipe] = useState<RecipeWithChildren | null>(null)
+  const [recipe, setRecipe] = useState<Awaited<ReturnType<typeof getPlannedRecipeAction>>>(null)
   const [loading, setLoading] = useState(true)
   const [servings, setServings] = useState(plannedServings)
 
@@ -101,8 +101,9 @@ export function RecipeViewDialog({
               <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
               <ul className="space-y-1 text-sm">
                 {scaled.map((ing, idx) => (
-                  <li key={idx} className="border-b py-1">
-                    {formatQuantity(ing.quantity)} {ing.unit ? t('unit.' + ing.unit) : ''} {ing.name}
+                  <li key={idx} className="flex flex-wrap items-center justify-between gap-x-2 border-b py-1">
+                    <span className="min-w-0">{formatQuantity(ing.quantity)} {ing.unit ? t('unit.' + ing.unit) : ''} {ing.name}</span>
+                    <AtHome name={ing.name} atHome={recipe.atHome} />
                   </li>
                 ))}
               </ul>

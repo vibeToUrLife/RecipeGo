@@ -12,22 +12,25 @@ import {
   addShoppingItemAction,
 } from '@/app/shopping-list/actions'
 import { catchUp } from '@/lib/catch-up'
-import { setPantryItemAction } from '@/app/cook/actions'
+import { usedUpAction } from '@/app/cook/actions'
+import { atHomeFor } from '@/lib/cook/at-home'
 import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
 import { isUuid } from '@/lib/is-uuid'
 import { LEAVING } from '@/lib/leaving'
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/components/i18n-provider', () => ({
-  useT: () => (k: string, values?: { n?: number; amount?: string }) =>
-    (k === 'shop.clearBody' ? `${values?.n} to go` : k === 'shop.atHomeAmount' ? `${k} ${values?.amount}` : k),
+  useT: () => (k: string, values?: { n?: number; amount?: string; name?: string }) =>
+    (k === 'shop.clearBody' ? `${values?.n} to go` : k === 'shop.atHomeAmount' ? `${k} ${values?.amount}`
+      : k === 'shop.usedUpOne' ? `${k} ${values?.name}` : k === 'common.comma' ? ', ' : k),
 }))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
-vi.mock('@/app/cook/actions', () => ({ setPantryItemAction: vi.fn() }))
+vi.mock('@/app/cook/actions', () => ({ usedUpAction: vi.fn() }))
 vi.mock('@/app/shopping-list/actions', () => ({
   toggleItemAction: vi.fn(),
   removeItemAction: vi.fn(),
@@ -799,7 +802,7 @@ describe('ShoppingListView with no signal', () => {
 describe('what’s at home already', () => {
   const eggs = row({ id: 'eggs', name: ' Eggs' })
   const list = (items: ShoppingListRow[], atHome: Record<string, string | null>, roomId?: string) => (
-    <ShoppingListView items={items} roomId={roomId} atHome={Object.entries(atHome).map(([name, amount]) => ({ name, amount }))} />
+    <ShoppingListView items={items} roomId={roomId} atHome={atHomeFor(items.map((i) => i.name), Object.entries(atHome).map(([name, amount]) => ({ name, amount })))} />
   )
   const marks = () => screen.queryAllByRole('button', { name: /shop\.atHome/ }).map((b) => b.getAttribute('aria-label')!.trim())
   const choose = async (what: string) => {
@@ -809,7 +812,7 @@ describe('what’s at home already', () => {
 
   beforeEach(() => {
     vi.mocked(removeItemAction).mockReset().mockResolvedValue({})
-    vi.mocked(setPantryItemAction).mockReset().mockResolvedValue({})
+    vi.mocked(usedUpAction).mockReset().mockResolvedValue({})
     vi.mocked(completeShoppingAction).mockReset()
     vi.mocked(toast.success).mockClear()
   })
@@ -823,6 +826,19 @@ describe('what’s at home already', () => {
     expect(marks()).toEqual([])
   })
 
+  // It used to be only what went by the very same name.
+  it('is, by whatever name it goes there, which it then says', () => {
+    const { rerender } = render(list([eggs], { 鸡蛋: '6' }))
+    expect(marks()).toEqual(['Eggs: shop.atHomeAmount 鸡蛋 6'])
+    rerender(list([row({ name: '鸡腿肉，切块' })], { 鸡肉: null }))
+    expect(marks()).toEqual(['鸡腿肉，切块: shop.atHomeAmount 鸡肉'])
+    // Its own name, with how it's cut.
+    rerender(list([row({ name: '2 carrots, diced' })], { '2 carrots, diced': '1 left' }))
+    expect(marks()).toEqual(['2 carrots, diced: shop.atHomeAmount 1 left'])
+    rerender(list([row({ name: '葱、姜、蒜' })], { 葱: '一把', 蒜: null }))
+    expect(marks()).toEqual(['葱、姜、蒜: shop.atHomeAmount 葱 一把, 蒜'])
+  })
+
   it('is food: a daily thing by the same name isn’t', () => {
     render(list([row({ name: 'Mint', is_food: false })], { mint: null }))
     expect(marks()).toEqual([])
@@ -834,25 +850,36 @@ describe('what’s at home already', () => {
     render(list([eggs], { eggs: null }, 'room-1'))
     await choose('shop.dontBuy')
     expect(removeItemAction).toHaveBeenCalledExactlyOnceWith('eggs')
-    expect(setPantryItemAction).not.toHaveBeenCalled()
+    expect(usedUpAction).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByText('Eggs')).toBeNull())
     await act(async () => done())
   })
 
   it('or is used up after all: it stays to be bought, and off the ingredients it goes', async () => {
     let done!: () => void
-    vi.mocked(setPantryItemAction).mockImplementation(() => new Promise((ok) => { done = () => ok({}) }))
+    vi.mocked(usedUpAction).mockImplementation(() => new Promise((ok) => { done = () => ok({}) }))
     render(list([eggs], { eggs: '2 left' }, 'room-1'))
     await choose('shop.usedUp')
-    expect(setPantryItemAction).toHaveBeenCalledExactlyOnceWith('room-1', 'eggs', false)
+    expect(usedUpAction).toHaveBeenCalledExactlyOnceWith('room-1', ['eggs'])
     expect(removeItemAction).not.toHaveBeenCalled()
     await waitFor(() => expect(marks()).toEqual([]))
     expect(nameButton('Eggs')).toBeInTheDocument()
     await act(async () => done())
   })
 
+  it('is used up under all its names at once, and each of several by itself', async () => {
+    let done!: () => void
+    vi.mocked(usedUpAction).mockImplementation(() => new Promise((ok) => { done = () => ok({}) }))
+    render(list([row({ name: '葱、西红柿' })], { 番茄: '2个', 西红柿: null, 葱: null }))
+    expect(marks()).toEqual(['葱、西红柿: shop.atHomeAmount 番茄 2个, 葱'])
+    await choose('shop.usedUpOne 番茄')
+    expect(usedUpAction).toHaveBeenCalledExactlyOnceWith(null, ['番茄', '西红柿'])
+    await waitFor(() => expect(marks()).toEqual(['葱、西红柿: shop.atHomeAmount 葱']))
+    await act(async () => done())
+  })
+
   it('stays marked when that couldn’t be saved', async () => {
-    vi.mocked(setPantryItemAction).mockRejectedValue(new TypeError('Load failed'))
+    vi.mocked(usedUpAction).mockRejectedValue(new TypeError('Load failed'))
     render(list([eggs], { eggs: null }))
     await choose('shop.usedUp')
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('cook.saveFailed'))

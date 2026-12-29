@@ -144,6 +144,9 @@
   --info-text: hsl(210 92% 42%);
 }
 
+/* What a toast asks waits while there's a pop-up open (components/used-up.tsx). */
+body:has([data-slot="dialog-content"]) .under-dialogs { visibility: hidden; }
+
 /* Something carried about the page (lib/use-carry.ts): a closed hand wherever
    the mouse takes it, and no text selected on the way. */
 html[data-carrying],

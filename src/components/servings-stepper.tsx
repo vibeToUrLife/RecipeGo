@@ -8,7 +8,7 @@ import { MAX_SERVINGS } from '@/lib/recipe/limits'
 export function ServingsStepper({ value, onChange, label }: { value: number; onChange: (n: number) => void; label?: string }) {
   const t = useT()
   return (
-    <div className="flex items-center gap-3 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span className="text-muted-foreground">{label ?? t('detail.servings')}</span>
       <Stepper value={value} onChange={onChange} max={MAX_SERVINGS} fewer={t('detail.fewer')} more={t('detail.more')} />
       {!label && <span className="text-xs text-muted-foreground">{t('detail.autoScale')}</span>}

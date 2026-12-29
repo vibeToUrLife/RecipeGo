@@ -12,6 +12,7 @@ import { RecipeViewDialog } from '@/components/recipe-view-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
 import { PrintButton } from '@/components/print-button'
+import { askUsedUp, mealTicked } from '@/components/used-up'
 import {
   weekDays, startOfWeek, fromISODate, toISODate, addWeeks, dayName, dayOfMonth,
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
@@ -45,7 +46,7 @@ const noSubscribe = () => () => {}
 const localToday = () => toISODate(new Date())
 
 export function WeekPlanner({
-  weekStartISO, todayWeekISO, entries, recipes, roomId, weekStartsOn,
+  weekStartISO, todayWeekISO, entries, recipes, roomId, weekStartsOn, atHome,
 }: {
   weekStartISO: string
   todayWeekISO: string
@@ -53,6 +54,8 @@ export function WeekPlanner({
   recipes: LibraryRecipe[]
   roomId: string | null
   weekStartsOn: number
+  // Whether there's anything at home to choose a dish by.
+  atHome: boolean
 }) {
   const t = useT()
   const locale = useLocale()
@@ -61,6 +64,7 @@ export function WeekPlanner({
   const [optimistic, setOptimistic] = useOptimistic(entries)
   const [, startMove] = useRequest()
   const [, startEaten] = useRequest()
+  const lastTick = useRef(new Map<string, boolean>())
   const [copying, startCopy] = useRequest()
   const [clearing, startClear] = useRequest()
   const [dropCell, setDropCell] = useState<string | null>(null)
@@ -173,14 +177,18 @@ export function WeekPlanner({
   }
 
   // ✓ ticks a meal as eaten, or unticks it. It stays where it is either way,
-  // shown faded while ticked, and changes at once.
+  // shown faded while ticked, and changes at once. What it took of what there is
+  // at home may be used up now, which is asked about, unless it's unticked again.
   function toggleEaten(entry: MealPlanEntryView) {
     const eaten = !entry.eaten_at
+    lastTick.current.set(entry.id, eaten)
+    mealTicked(roomId, entry.id, eaten)
     startEaten(async () => {
       setOptimistic((prev) => prev.map((x) => (x.id === entry.id
         ? { ...x, eaten_at: eaten ? new Date().toISOString() : null }
         : x)))
-      await attempt(() => setPlanEntryEatenAction(entry.id, eaten), t('common.errorRetry'))
+      const res = await attempt(() => setPlanEntryEatenAction(entry.id, eaten), t('common.errorRetry'))
+      if (res?.used && lastTick.current.get(entry.id)) askUsedUp(roomId, entry.id, res.used)
     })
   }
 
@@ -227,7 +235,7 @@ export function WeekPlanner({
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
-          <RandomFillDialog key={`fill ${weekStartISO}`} weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} avoid={seen.gone} />
+          <RandomFillDialog key={`fill ${weekStartISO}`} weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} atHome={atHome} avoid={seen.gone} />
           <ClearWeekButton key={weekStartISO} count={optimistic.length} inRoom={!!roomId} disabled={clearing} onConfirm={clearWeek} />
           <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
@@ -235,6 +243,7 @@ export function WeekPlanner({
           <Button
             disabled={pending || optimistic.every((e) => e.eaten_at)}
             onClick={addWeekToList}
+            className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
           >
             {t('plan.addWeekToList')}
           </Button>

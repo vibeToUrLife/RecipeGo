@@ -2,6 +2,10 @@ import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import { addToList, additionsFor, type MealToShopFor } from '@/lib/data/shopping'
 import { listLibraryRecipes } from '@/lib/data/recipes'
+import { listPantry } from '@/lib/data/pantry'
+import { usedOf, usesOf } from '@/lib/cook/at-home'
+import { todayISO } from '@/lib/today'
+import type { UsedThing } from '@/lib/cook/match'
 import { weekDays, fromISODate, toISODate, addWeeks, type MealSlot } from '@/lib/plan/week'
 import { planRandomFill, toPickFrom, weeksSince, WEEKS_BACK, type FillOptions } from '@/lib/plan/random-fill'
 import type { RecipeFilter } from '@/lib/recipe/filter'
@@ -65,6 +69,21 @@ export async function updatePlanEntry(
 // the plan either way. False if it isn't there any more.
 export async function setPlanEntryEaten(id: string, eaten: boolean): Promise<boolean> {
   return changeEntry(id, { eaten_at: eaten ? new Date().toISOString() : null })
+}
+
+// What a planned meal took of what there is at home: the room's, on its plan.
+export async function usedByMeal(id: string): Promise<UsedThing[]> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('meal_plan_entries')
+    .select('room_id, recipes(ingredients(name, position))')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  const meal = data as unknown as { room_id: string | null; recipes: { ingredients: { name: string; position: number }[] } | null } | null
+  if (!meal?.recipes) return []
+  const ingredients = meal.recipes.ingredients.sort((a, b) => a.position - b.position).map((i) => i.name)
+  return usedOf(ingredients, await listPantry(meal.room_id))
 }
 
 // What's undefined isn't sent, and stays as it is.
@@ -164,11 +183,13 @@ export async function copyPreviousWeek(
 }
 
 // What was on the plan in the weeks before this one: which recipe, which day.
-async function plannedBefore(weekStartISO: string, roomId: string | null): Promise<{ plan_date: string; recipe_id: string }[]> {
+async function plannedBefore(
+  weekStartISO: string, roomId: string | null,
+): Promise<{ plan_date: string; recipe_id: string; eaten_at: string | null }[]> {
   const supabase = await createClient()
   const q = supabase
     .from('meal_plan_entries')
-    .select('plan_date, recipe_id')
+    .select('plan_date, recipe_id, eaten_at')
     .gte('plan_date', toISODate(addWeeks(fromISODate(weekStartISO), -WEEKS_BACK)))
     .lt('plan_date', weekStartISO)
     .order('plan_date', { ascending: false })
@@ -181,20 +202,27 @@ async function plannedBefore(weekStartISO: string, roomId: string | null): Promi
 // at random (see planRandomFill): from the plan's own recipes, or those of them
 // the filter lets through (see toPickFrom), each for as many people as the
 // recipe serves. It reads the week as it is now, so a meal someone else just
-// filled isn't filled twice over. `ids` are the new meals, for an Undo;
-// `recipes` is how many there were to pick from.
+// filled isn't filled twice over. With homeFirst, what uses up what there is at
+// home goes first. `ids` are the new meals, for an Undo; `recipes` is how many
+// there were to pick from, and `home` how many of the new ones use some of that.
 export async function fillWeekAtRandom(
   weekStartISO: string,
   roomId: string | null,
   filter: RecipeFilter,
-  options: Omit<FillOptions, 'lately'>,
-): Promise<{ ids: string[]; recipes: number }> {
-  const [current, before, all] = await Promise.all([
+  { homeFirst = false, ...options }: Omit<FillOptions, 'lately' | 'home'> & { homeFirst?: boolean },
+): Promise<{ ids: string[]; recipes: number; home: number }> {
+  const [current, before, all, pantry, today] = await Promise.all([
     getWeekPlan(weekStartISO, roomId), plannedBefore(weekStartISO, roomId), listLibraryRecipes(roomId),
+    homeFirst ? listPantry(roomId) : [], todayISO(),
   ])
   const recipes = toPickFrom(all, filter)
   const serves = new Map(recipes.map((r) => [r.id, r.servings]))
-  const rows = planRandomFill(current, [...serves.keys()], { ...options, lately: weeksSince(weekStartISO, before) }).map((pick) => ({
+  const uses = usesOf(all.map(({ id, title, ingredient_names }) => ({ id, title, ingredients: ingredient_names })), pantry)
+  const ahead = [...before, ...current].filter((e) => e.plan_date >= today && !e.eaten_at).map((e) => e.recipe_id)
+  const picks = planRandomFill(current, [...serves.keys()], {
+    ...options, lately: weeksSince(weekStartISO, before), ...(homeFirst && { home: { today, recipes: uses, ahead } }),
+  })
+  const rows = picks.map((pick) => ({
     recipe_id: pick.recipeId,
     plan_date: pick.planDate,
     meal_slot: pick.slot,
@@ -202,11 +230,15 @@ export async function fillWeekAtRandom(
     room_id: roomId,
     note: null,
   }))
-  if (rows.length === 0) return { ids: [], recipes: recipes.length }
+  if (rows.length === 0) return { ids: [], recipes: recipes.length, home: 0 }
   const supabase = await createClient()
   const { data, error } = await supabase.from('meal_plan_entries').insert(rows).select('id')
   if (error) throw error
-  return { ids: (data ?? []).map((r: { id: string }) => r.id), recipes: recipes.length }
+  return {
+    ids: (data ?? []).map((r: { id: string }) => r.id),
+    recipes: recipes.length,
+    home: picks.filter((pick) => uses.has(pick.recipeId)).length,
+  }
 }
 
 // Puts what every meal of the week takes on the plan's shopping list, all in one

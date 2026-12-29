@@ -2,6 +2,7 @@
 import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { House, Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
+import { useAtHomeText } from '@/components/at-home'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
 import { AppleIcon, BasketIcon } from '@/components/icons'
@@ -19,10 +20,10 @@ import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { listAmount } from '@/lib/units'
 import { uuid } from '@/lib/uuid'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
-import { normalizeIng, type AtHome } from '@/lib/cook/match'
+import type { HomeThing } from '@/lib/cook/match'
 import { keepForOffline, keepNow, keepOnceSettled, sendTick, sendUnsentTicks, ticksSettled, unsentTicks, useOnline, useSentTicks, useUnsentTicks } from '@/lib/offline-list'
 import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
-import { setPantryItemAction } from '@/app/cook/actions'
+import { usedUpAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -51,7 +52,7 @@ function stackInto(rows: ShoppingListRow[], added: ShoppingListRow): ShoppingLis
 const KEPT = 'data-kept'
 const STALE_MS = 60_000
 
-const NOTHING: AtHome[] = []
+const NOTHING = new Map<string, HomeThing[]>()
 
 // The tick, the name, the amount, its unit and ✕ stand in the same columns all
 // down the list, whichever aisle a row is in. The amount's and the unit's are as
@@ -64,8 +65,9 @@ const ROW = `${IN_COLUMNS} gap-x-2 not-supports-[grid-template-columns:subgrid]:
 
 export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
-  // What there is at home already: the room's ingredients for a room's list.
-  atHome?: AtHome[]
+  // What there is at home already of each thing on it, by its name: from the
+  // room's ingredients for a room's list.
+  atHome?: Map<string, HomeThing[]>
   roomId?: string | null
   // Whose phone it is: ticks made with no signal are kept for them.
   userId?: string
@@ -91,10 +93,8 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   const unsent = items.filter((i) => i.id in waiting).length
   const anyWaiting = Object.keys(waiting).length > 0
   const [optimistic, setOptimistic] = useOptimistic(shown)
-  const [stocked, usedUp] = useOptimistic(
-    useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount])), [atHome]),
-    (now, key: string) => new Map([...now].filter(([k]) => k !== key)),
-  )
+  const [stocked, usedUp] = useOptimistic(atHome, (now, gone: HomeThing) =>
+    new Map([...now].map(([name, things]) => [name, things.filter((thing) => thing.names[0] !== gone.names[0])])))
   const rid = roomId ?? null
   const path = listPath(rid)
   const [, request] = useRequest()
@@ -251,10 +251,10 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     })
   }
 
-  function takeFromHome(key: string) {
+  function takeFromHome(thing: HomeThing) {
     start(async () => {
-      usedUp(key)
-      await attempt(() => setPantryItemAction(rid, key, false), t('cook.saveFailed'))
+      usedUp(thing)
+      await attempt(() => usedUpAction(rid, thing.names), t('cook.saveFailed'))
     })
   }
 
@@ -299,7 +299,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   }
 
   function renderRow(row: ShoppingListRow) {
-    const key = normalizeIng(row.name)
+    const things = row.is_food ? stocked.get(row.name) ?? [] : []
     return (
       <li key={row.id} className={cn(ROW, 'items-center border-b py-2 text-sm')}>
         <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
@@ -313,9 +313,9 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
         <span className="text-muted-foreground">{row.unit && t('unit.' + row.unit)}</span>
         <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="relative pl-1 text-muted-foreground after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive">✕</button>
         {/* On a line of its own: on a phone there's little room beside the amount. */}
-        {row.is_food && stocked.has(key) && (
+        {things.length > 0 && (
           <div className="col-[2/-1] pt-1 pl-1">
-            <AtHomeMark row={row} amount={stocked.get(key)} onSkip={() => removeRow(row.id)} onUsedUp={() => takeFromHome(key)} />
+            <AtHomeMark row={row} things={things} onSkip={() => removeRow(row.id)} onUsedUp={takeFromHome} />
           </div>
         )}
       </li>
@@ -489,16 +489,17 @@ function ClearAllButton({ count, inRoom, onConfirm }: { count: number; inRoom: b
   )
 }
 
-// Says there's some of an item at home already, and how much if that's noted. A
-// tap offers what follows from it: not to buy it, or that it's used up after all.
-function AtHomeMark({ row, amount, onSkip, onUsedUp }: {
+// Says there's some of an item at home already, and how much if that's noted; and
+// what it is, where that goes by another name than the item. A tap offers what
+// follows from it: not to buy it, or that it's used up after all.
+function AtHomeMark({ row, things, onSkip, onUsedUp }: {
   row: ShoppingListRow
-  amount?: string | null
+  things: HomeThing[]
   onSkip: () => void
-  onUsedUp: () => void
+  onUsedUp: (thing: HomeThing) => void
 }) {
   const t = useT()
-  const says = amount ? t('shop.atHomeAmount', { amount }) : t('shop.atHome')
+  const says = useAtHomeText()(things)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -512,7 +513,11 @@ function AtHomeMark({ row, amount, onSkip, onUsedUp }: {
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-auto max-w-(--available-width)">
         <DropdownMenuItem className="py-2" onClick={onSkip}>{t('shop.dontBuy')}</DropdownMenuItem>
-        <DropdownMenuItem className="py-2" onClick={onUsedUp}>{t('shop.usedUp')}</DropdownMenuItem>
+        {things.map((thing) => (
+          <DropdownMenuItem key={thing.names[0]} className="py-2" onClick={() => onUsedUp(thing)}>
+            {things.length === 1 ? t('shop.usedUp') : t('shop.usedUpOne', { name: thing.name })}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )

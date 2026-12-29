@@ -1,91 +1,99 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { matchRecipes, ingredientUniverse, normalizeIng, type RecipeIngredients } from '@/lib/cook/match'
+import { homeThings, isOneOf, kitchen, matchRecipes, normalizeIng, notThere, type CookRecipe, type HomeRow } from '@/lib/cook/match'
 
-const recipes: RecipeIngredients[] = [
-  { id: 'a', title: 'Pancakes', room_id: null, ingredients: ['Flour', 'Milk', 'Egg'] },
-  { id: 'b', title: 'Omelette', room_id: null, ingredients: ['Egg', 'Butter', 'Salt'] },
-  { id: 'c', title: 'Toast', room_id: 'r1', ingredients: ['Bread'] },
-  { id: 'd', title: 'No ingredients', room_id: null, ingredients: [] },
-]
+// By the foods alone: "egg", "pan?" for one that needn't be, "butter|oil" for either.
+const recipe = (title: string, ...foods: string[]): CookRecipe => ({
+  id: title, title, staples: ['salt', 'flour'], also: [],
+  needs: foods.map((food) => ({ name: food, foods: food.replace('?', '').split('|'), ...(food.endsWith('?') && { optional: true }) })),
+})
+const row = (name: string, ...foods: string[]): HomeRow => ({ name, amount: null, short: name, foods: foods.length ? foods : [name], keys: foods.length ? foods : [name] })
+const home = (...names: string[]) => homeThings(names.map((name) => row(name)))
+const match = (recipes: CookRecipe[], have: string[], picked: string[] = [], locale: 'en' | 'zh' = 'en') => {
+  const things = home(...have)
+  const { ready, almost, more } = matchRecipes(recipes, things, things.filter((thing) => picked.includes(thing.name)), locale)
+  return { ready: ready.map((r) => r.title), almost: almost.map((r) => r.title), more: more.map((r) => r.title), all: [...ready, ...almost, ...more] }
+}
 
-describe('normalizeIng', () => {
-  it('lowercases and trims', () => {
-    expect(normalizeIng('  Flour ')).toBe('flour')
+it('normalizes a name', () => expect(normalizeIng('  Flour ')).toBe('flour'))
+
+describe('a kitchen', () => {
+  it('has a food as such if there’s any kind of it, and any kind if there’s that, but one kind isn’t another', () => {
+    const has = kitchen(['chicken/breast', 'pork'])
+    expect([['chicken/breast'], ['chicken'], ['pork/belly'], ['beef', 'pork']].map(has)).toEqual([true, true, true, true])
+    expect([['chicken/wing'], ['beef'], []].map(has)).toEqual([false, false, false])
+  })
+
+  it('has any sort of it that’s wanted if there’s another', () => {
+    const has = kitchen(['stock~beef', 'mushroom/shiitake~dried'])
+    expect([['stock~chicken'], ['stock'], ['mushroom/shiitake'], ['mushroom'], ['mushroom/oyster']].map(has)).toEqual([true, true, true, true, false])
+  })
+
+  // Pork may be ribs, but whoever has only ribs hasn't any pork.
+  it('has a cut that’s a thing of its own if there’s the meat, but not the other way round', () => {
+    expect(kitchen(['pork'])(['pork>rib'])).toBe(true)
+    expect([['pork'], ['pork/belly'], ['pork>rib']].map(kitchen(['pork>rib']))).toEqual([false, false, true])
+  })
+
+  it('has a food where one of the things is it, or a kind of it, not where one would only do for it', () => {
+    const things = home('chicken', 'fish/cod', 'pork>rib', 'stock~beef')
+    expect(['chicken', 'chicken/breast', 'chicken>wing', 'fish', 'fish/cod', 'fish/tuna', 'pork', 'pork>rib', 'stock', 'egg'].filter((food) => isOneOf(food, things)))
+      .toEqual(['chicken', 'fish', 'fish/cod', 'pork>rib', 'stock'])
   })
 })
 
-describe('ingredientUniverse', () => {
-  it('returns distinct names (case-insensitive), sorted, with first-seen display casing', () => {
-    const u = ingredientUniverse(recipes, 'en')
-    expect(u).toEqual(['Bread', 'Butter', 'Egg', 'Flour', 'Milk', 'Salt'])
+describe('what there is at home', () => {
+  it('is one thing however many names it’s there under, by the shortest', () => {
+    expect(homeThings([{ ...row('西红柿', 'tomato'), amount: '2个' }, row('葱姜', 'spring onion', 'ginger'), { ...row('番茄', 'tomato'), amount: '一盒' }, row('姜葱', 'ginger', 'spring onion')])).toEqual([
+      { name: '番茄', amount: '2个 + 一盒', foods: ['tomato'], keys: ['tomato'], names: ['西红柿', '番茄'] },
+      { name: '葱姜', amount: '', foods: ['spring onion', 'ginger'], keys: ['spring onion', 'ginger'], names: ['葱姜', '姜葱'] },
+    ])
   })
 
-  it('dedupes across recipes regardless of casing', () => {
-    const u = ingredientUniverse([
-      { id: '1', title: 'x', room_id: null, ingredients: ['Egg'] },
-      { id: '2', title: 'y', room_id: null, ingredients: ['egg', 'EGG'] },
-    ], 'en')
-    expect(u).toEqual(['Egg'])
+  it('is several where they’re only of one food', () => {
+    expect(homeThings([row('鸡蛋', 'egg'), { ...row('土鸡蛋', 'egg'), keys: ['egg=土鸡蛋'] }]).map((thing) => thing.name)).toEqual(['鸡蛋', '土鸡蛋'])
   })
 
-  it('sorts by the page’s language', () => {
-    const cooked = [{ id: '1', title: '炒饭', room_id: null, ingredients: ['酱油', '米', '白菜'] }]
-    expect(ingredientUniverse(cooked, 'zh')).toEqual(['白菜', '酱油', '米'])
+  it('has some things in it already, under whatever name', () => {
+    const [eggs, both, milk] = [row('鸡蛋', 'egg'), row('eggs and milk', 'egg', 'milk'), row('milk')]
+    expect(notThere([eggs, both, milk], [row('eggs', 'egg')])).toEqual([both, milk])
   })
 })
 
-describe('matchRecipes', () => {
-  it('puts fully-covered recipes in ready', () => {
-    const { ready } = matchRecipes(recipes, ['flour', 'milk', 'egg', 'bread'], 'en')
-    expect(ready.map((r) => r.id).sort()).toEqual(['a', 'c'])
+describe('what can be cooked', () => {
+  const omelette = recipe('Omelette', 'egg', 'butter|oil', 'chive?'), pancakes = recipe('Pancakes', 'egg', 'milk'), stew = recipe('Stew', 'beef', 'carrot', 'potato', 'onion', 'stock')
+
+  it('is all there for, whichever of two will do, and without what needn’t be', () => {
+    expect(match([omelette, pancakes, stew], ['egg', 'oil'])).toMatchObject({ ready: ['Omelette'], almost: ['Pancakes'], more: [] })
   })
 
-  it('puts recipes missing 1–3 ingredients in almost, with the missing list', () => {
-    const { almost } = matchRecipes(recipes, ['egg'], 'en')
-    const omelette = almost.find((r) => r.id === 'b')
-    expect(omelette).toBeTruthy()
-    expect(omelette!.missing.sort()).toEqual(['butter', 'salt'])
-    expect(omelette!.total).toBe(3)
+  it('says what of it is there and what’s missing', () => {
+    const [found] = match([omelette], ['egg', 'chive']).all
+    expect([found.uses.map((need) => need.name), found.missing.map((need) => need.name)]).toEqual([['egg', 'chive?'], ['butter|oil']])
   })
 
-  it('is case-insensitive when matching what you have', () => {
-    const { ready } = matchRecipes([recipes[2]], ['BREAD'], 'en')
-    expect(ready.map((r) => r.id)).toEqual(['c'])
+  it('or wants up to three things, or more, but nothing if none of it is there', () => {
+    expect(match([stew], ['onion', 'stock'])).toMatchObject({ almost: ['Stew'], more: [] })
+    expect(match([stew], ['onion'])).toMatchObject({ almost: [], more: ['Stew'] })
+    expect(match([stew, pancakes], ['fish'])).toMatchObject({ ready: [], almost: [], more: [] })
   })
 
-  it('skips recipes that have no ingredients', () => {
-    const { ready, almost } = matchRecipes(recipes, ['flour', 'milk', 'egg', 'butter', 'salt', 'bread'], 'en')
-    expect([...ready, ...almost].some((r) => r.id === 'd')).toBe(false)
+  it('comes with the least missing first, then what uses the most up, then by its title in the page’s language', () => {
+    const recipes = [recipe('酱油炒饭', 'rice', 'x'), recipe('米汤', 'rice', 'y'), recipe('白粥', 'rice', 'z'), recipe('three', 'rice', 'egg', 'x'), recipe('two', 'rice', 'x', 'y')]
+    expect(match(recipes, ['rice', 'egg'], [], 'zh').almost).toEqual(['three', '白粥', '酱油炒饭', '米汤', 'two'])
   })
 
-  it('does not show a recipe in almost when you have none of its ingredients', () => {
-    // empty pantry → nothing is "almost", even small recipes
-    const { almost } = matchRecipes(recipes, [], 'en')
-    expect(almost).toHaveLength(0)
-    // a 1-ingredient recipe you have none of is also excluded
-    const { almost: a2 } = matchRecipes(recipes, ['egg'], 'en')
-    expect(a2.some((r) => r.id === 'c')).toBe(false) // Toast (bread) — you have 0 of it
+  it('is only what uses what’s picked, that with the most of it first', () => {
+    const recipes = [recipe('Egg drop soup', 'egg', 'stock', 'x'), recipe('Boiled egg', 'egg'), recipe('Egg and tomato', 'egg', 'tomato', 'y'), recipe('Fried rice', 'rice'), recipe('Tomato salad', 'tomato', 'x')]
+    const have = ['egg', 'tomato', 'rice', 'stock']
+    expect(match(recipes, have, ['egg'])).toMatchObject({ ready: ['Boiled egg'], almost: ['Egg and tomato', 'Egg drop soup'] })
+    expect(match(recipes, have, ['egg', 'tomato'])).toMatchObject({ ready: ['Boiled egg'], almost: ['Egg and tomato', 'Egg drop soup', 'Tomato salad'] })
+    expect(match(recipes, have, ['stock'])).toMatchObject({ ready: [], almost: ['Egg drop soup'] })
   })
 
-  it('excludes recipes missing more than 3 ingredients', () => {
-    const big: RecipeIngredients = { id: 'big', title: 'Big', room_id: null, ingredients: ['a', 'b', 'c', 'd', 'e'] }
-    const { ready, almost } = matchRecipes([big], ['a'], 'en')
-    expect(ready).toHaveLength(0)
-    expect(almost).toHaveLength(0)
-  })
-
-  it('sorts almost by fewest missing first', () => {
-    const rs: RecipeIngredients[] = [
-      { id: 'two', title: 'Two', room_id: null, ingredients: ['a', 'b', 'c'] },
-      { id: 'one', title: 'One', room_id: null, ingredients: ['a', 'b'] },
-    ]
-    const { almost } = matchRecipes(rs, ['a'], 'en')
-    expect(almost.map((r) => r.id)).toEqual(['one', 'two'])
-  })
-
-  it('and the rest by title, in the page’s language', () => {
-    const rs: RecipeIngredients[] = ['酱油炒饭', '米汤', '白粥'].map((title) => ({ id: title, title, room_id: null, ingredients: ['米'] }))
-    expect(matchRecipes(rs, ['米'], 'zh').ready.map((r) => r.title)).toEqual(['白粥', '酱油炒饭', '米汤'])
+  // Nobody has to note it, but some do, and want to know what to bake.
+  it('goes by what every kitchen has only when it’s picked', () => {
+    expect(match([stew, pancakes], ['flour'])).toMatchObject({ almost: [], more: [] })
+    expect(match([stew, pancakes], ['flour'], ['flour'])).toMatchObject({ almost: ['Pancakes'], more: ['Stew'] })
   })
 })

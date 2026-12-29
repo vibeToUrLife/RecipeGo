@@ -5,6 +5,7 @@ import { WeekPlanner } from '@/components/week-planner'
 import { RememberPlanWeek } from '@/components/remember-plan-week'
 import { getWeekPlan } from '@/lib/data/meal-plan'
 import { listLibraryRecipes } from '@/lib/data/recipes'
+import { isAnyToUseUp } from '@/lib/data/pantry'
 import { getWeekStartsOn } from '@/lib/data/profile'
 import { weekToOpen } from '@/lib/plan/last-week'
 import { thisWeekISO } from '@/lib/today'
@@ -24,14 +25,16 @@ export default async function PlanPage({
   // reloadable. Only fires when the remembered week moved us off today.
   if (!week && weekStartISO !== todayWeekISO) redirect(`/plan?week=${weekStartISO}`)
 
-  const [entries, recipes, t] = await Promise.all([getWeekPlan(weekStartISO), listLibraryRecipes(), getT()])
+  const [entries, recipes, atHome, t] = await Promise.all([
+    getWeekPlan(weekStartISO), listLibraryRecipes(), isAnyToUseUp(), getT(),
+  ])
   return (
     <>
       <RememberPlanWeek weekStartISO={weekStartISO} />
       <AppNav />
       <main className="mx-auto max-w-3xl px-4 py-6">
         <h1 className="mb-4 font-serif text-2xl text-primary">{t('plan.title')}</h1>
-        <WeekPlanner weekStartISO={weekStartISO} todayWeekISO={todayWeekISO} entries={entries} recipes={recipes} roomId={null} weekStartsOn={weekStartsOn} />
+        <WeekPlanner weekStartISO={weekStartISO} todayWeekISO={todayWeekISO} entries={entries} recipes={recipes} roomId={null} weekStartsOn={weekStartsOn} atHome={atHome} />
       </main>
     </>
   )

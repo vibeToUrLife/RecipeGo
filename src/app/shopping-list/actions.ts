@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import {
+  addMissingToList,
   addRecipeToList,
   setItemChecked,
   setItemQuantity,
@@ -47,6 +48,17 @@ export async function addToListAction(recipeId: string, servings: number): Promi
   revalidatePath('/', 'layout')
   notifyRoom({ roomId: added.roomId, change: { kind: 'listRecipe', recipe: added.title } })
   return {}
+}
+
+// Only what's missing of a recipe, seeing what there is at home. `added` is how
+// much of it wasn't on the list yet.
+export async function addMissingAction(recipeId: string, foods: string[]): Promise<Answer<{ added: number }>> {
+  if (!Array.isArray(foods) || foods.length === 0) throw new Error('Nothing missing')
+  const added = await addMissingToList(recipeId, foods)
+  if (!added) return { error: (await getT())('plan.recipeGone') }
+  revalidatePath('/', 'layout')
+  if (added.added > 0) notifyRoom({ roomId: added.roomId, change: { kind: 'listRecipe', recipe: added.title } })
+  return { added: added.added }
 }
 
 // `at` is when, for a copy of the list kept on the phone to be told older by.

@@ -7,7 +7,7 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (name: string) => (name === 'time_zone' && request.cookie ? { value: request.cookie } : undefined) }),
   headers: async () => ({ get: (name: string) => (name === 'x-vercel-ip-timezone' ? request.header : null) }),
 }))
-import { thisWeekISO } from '@/lib/today'
+import { thisWeekISO, todayISO } from '@/lib/today'
 
 beforeEach(() => {
   request.cookie = undefined
@@ -19,9 +19,9 @@ afterEach(() => vi.useRealTimers())
 
 it('goes by the day it is where the person is', async () => {
   request.cookie = 'Asia/Kuala_Lumpur'
-  expect(await thisWeekISO(1)).toBe('2026-12-28')
+  expect([await todayISO(), await thisWeekISO(1)]).toEqual(['2026-12-28', '2026-12-28'])
   request.cookie = 'America/New_York'
-  expect(await thisWeekISO(1)).toBe('2026-12-21')
+  expect([await todayISO(), await thisWeekISO(1)]).toEqual(['2026-12-27', '2026-12-21'])
 })
 
 it('goes by where they seem to be until the phone has said', async () => {

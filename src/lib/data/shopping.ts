@@ -5,7 +5,10 @@ import { scaleIngredients } from '@/lib/scaling'
 import { mergeIngredients } from '@/lib/merge'
 import { findStackTarget } from '@/lib/stack'
 import { convert } from '@/lib/units'
-import { normalizeIng } from '@/lib/cook/match'
+import { homeRows, isNoFood } from '@/lib/cook/at-home'
+import { isStaple, needsOf } from '@/lib/cook/food'
+import { homeThings, keyOf, normalizeIng, notThere } from '@/lib/cook/match'
+import { listPantry } from '@/lib/data/pantry'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
 import type { IngredientInput, Aisle, Unit } from '@/lib/types'
 
@@ -112,6 +115,54 @@ export async function addRecipeToList(
   return { roomId: recipe.room_id, title: recipe.title }
 }
 
+// The foods on a list, ticked or not, and which each is.
+async function foodsOn(roomId: string | null) {
+  const supabase = await createClient()
+  const q = supabase.from('shopping_list_items').select('name, unit, checked, source_recipe_ids').eq('is_food', true)
+  const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null))
+  if (error) throw error
+  return (data as Pick<ShoppingListRow, 'name' | 'unit' | 'checked' | 'source_recipe_ids'>[])
+    .map((row) => ({ ...row, foods: needsOf(row.name).map(keyOf) }))
+}
+
+// Those on it for each recipe, by its id: what needn't be put on for it again.
+export async function listedFor(roomId: string | null): Promise<Record<string, string[]>> {
+  const listed: Record<string, string[]> = {}
+  for (const { foods, source_recipe_ids } of await foodsOn(roomId)) {
+    for (const id of source_recipe_ids) (listed[id] ??= []).push(...foods)
+  }
+  return listed
+}
+
+// Only what's missing of it: the foods the page says are, each as keyOf has it.
+// One of several the recipe names in one go, the 姜 of 葱、姜、蒜, comes without an
+// amount, unless the recipe has it on its own as well. With no amount there's
+// nothing to add to a food that's on the list, whatever it's called there: that's
+// for this recipe too, then. What's on it for the recipe already isn't put on
+// again; `added` is how many were.
+export async function addMissingToList(
+  recipeId: string,
+  foods: string[],
+): Promise<{ roomId: string | null; title: string; added: number } | null> {
+  const recipe = await getRecipe(recipeId)
+  if (!recipe) return null
+  const onList = await foodsOn(recipe.room_id)
+  const listed = onList.filter((row) => row.source_recipe_ids.includes(recipeId)).flatMap((row) => row.foods)
+  const missing = new Set(foods.filter((food) => !listed.includes(food)))
+  const rows = recipe.ingredients.filter((i) => !isNoFood(i.name)).map((i) => ({ ...i, needs: needsOf(i.name) }))
+  const alone = rows.filter(({ needs }) => needs.length === 1 && !isStaple(needs[0]) && missing.has(keyOf(needs[0])))
+  for (const { needs } of alone) missing.delete(keyOf(needs[0]))
+  const others = rows.flatMap(({ needs }) => needs).filter((need) => !isStaple(need) && missing.delete(keyOf(need)))
+  const ingredients = [...alone, ...others.map(({ name }) => ({ name, quantity: null, unit: null }))]
+  const additions = additionsFor([{ recipe: { ...recipe, ingredients }, servings: recipe.servings }])
+  await addToList(recipe.room_id, additions.map((item) => {
+    const food = needsOf(item.name).map(keyOf).join()
+    const row = item.quantity === null && onList.find((row) => !row.checked && row.foods.join() === food)
+    return row ? { ...item, name: row.name, unit: row.unit } : item
+  }))
+  return { roomId: recipe.room_id, title: recipe.title, added: additions.length }
+}
+
 // Manually add an extra item (food or non-food "daily") to the list, with an
 // optional quantity + unit.
 export async function addShoppingItem(input: {
@@ -128,7 +179,9 @@ export async function addShoppingItem(input: {
 
 // Finish a shopping trip: save the ticked FOOD items to the pantry (Ingredients),
 // the room's for a room's list, then remove the ticked items, both or neither.
-// Returns how many were saved/cleared.
+// They go there by what they are for short, "onions" for "2 onions, chopped", but
+// for those that are there already, and what every kitchen has, salt say, which nobody
+// needs to note. Returns how many were saved/cleared.
 export async function completeShopping(
   roomId: string | null = null,
 ): Promise<{ saved: number; cleared: number }> {
@@ -138,11 +191,13 @@ export async function completeShopping(
   if (error) throw error
   const rows = (data ?? []) as { id: string; name: string; is_food: boolean }[]
 
-  // Dedupe food names (case-insensitively) so the saved count is accurate.
-  const foods = [...new Set(rows.filter((r) => r.is_food).map((r) => normalizeIng(r.name)))]
+  // Each thing once, so the saved count is accurate.
+  const needs = rows.filter((r) => r.is_food && !isNoFood(r.name)).flatMap((r) => needsOf(r.name)).filter((need) => !isStaple(need))
+  const bought = homeThings(homeRows([...new Set(needs.map((need) => normalizeIng(need.name)))].map((name) => ({ name, amount: null }))))
+  const foods = notThere(bought, homeRows(await listPantry(roomId))).map((thing) => thing.names[0])
   const { data: cleared, error: doneError } = await supabase.rpc('complete_shopping', { p_items: rows.map((r) => r.id), p_foods: foods, p_room: roomId })
   if (doneError) throw doneError
-  return { saved: foods.length, cleared: cleared as number }
+  return { saved: bought.length, cleared: cleared as number }
 }
 
 // Empty the whole list: ticked and unticked, food and daily alike. Unlike

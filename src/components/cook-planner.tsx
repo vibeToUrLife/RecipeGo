@@ -1,25 +1,46 @@
 'use client'
-import { useMemo, useOptimistic, useState } from 'react'
+import { useEffect, useMemo, useOptimistic, useRef, useState, type ClipboardEvent, type ReactNode, type RefObject } from 'react'
 import Link from 'next/link'
-import { Plus, X, Check, ChevronRight } from 'lucide-react'
-import { setPantryItemAction, setPantryAmountAction } from '@/app/cook/actions'
-import { matchRecipes, MAX_AMOUNT, normalizeIng, type AtHome, type RecipeIngredients } from '@/lib/cook/match'
+import { ArrowDown, Check, ChevronRight, Plus, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { addTypedAction, setPantryAmountAction, usedUpAction } from '@/app/cook/actions'
+import { addMissingAction } from '@/app/shopping-list/actions'
+import { capital, homeThings, isOneOf, keyOf, kitchen, matchRecipes, MAX_AMOUNT, normalizeIng, notThere, type CookMatch, type CookRecipe, type HomeRow, type HomeThing, type Idea } from '@/lib/cook/match'
+import { MAX_TYPED, typedThings } from '@/lib/cook/typed'
 import { attempt, type Answer } from '@/lib/attempt'
+import { byName } from '@/lib/by-name'
+import { keptLooks, useKeptLook } from '@/lib/kept-look'
+import { listPath } from '@/lib/nav-pages'
+import { keepForOffline } from '@/lib/offline-list'
+import { useKeyboardUp } from '@/lib/use-keyboard-up'
 import { useRequest } from '@/lib/use-request'
+import { useScrollKept } from '@/lib/use-scroll-kept'
 import { isComposing } from '@/lib/ime'
+import { cn } from '@/lib/utils'
 import { BringMine } from '@/components/bring-mine'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLocale, useT } from '@/components/i18n-provider'
-import { AlmostIcon, BasketIcon, InfoIcon } from '@/components/icons'
+import { AlmostIcon, BasketIcon, CartIcon, InfoIcon } from '@/components/icons'
 
-// \b takes only a to z for letters: it would have "Baker'S Yeast" and "CrèMe".
-function titleCase(s: string) {
-  return s.replace(/(^|[^\p{L}\p{M}\p{N}'’])\p{L}/gu, (start) => start.toUpperCase())
-}
+// A thing at home, under its normalized name, as it's to be; null: it's gone.
+type Change = [key: string, row: HomeRow | null]
 
-function CountBadge({ children, tone = 'primary' }: { children: React.ReactNode; tone?: 'primary' | 'secondary' | 'accent' }) {
+type Kind = 'ready' | 'almost' | 'more'
+// How many of each kind of match show to begin with, and how many more each time.
+const FIRST = 10, NEXT = 20
+// Up to this many things at home, there are more on offer to be added with a tap.
+const FEW = 12
+// Two taps closer together than this are one that hit twice. Where the first has
+// put something else in that place, the second isn't meant for it.
+const TWICE_MS = 300
+// How the page was looked at last: what's picked of what's at home, by name, and
+// how many matches show where that's more than the first few.
+interface Look { picked: string[]; shown: Partial<Record<Kind, number>> }
+export const looks = keptLooks<Look>({ picked: [], shown: {} })
+
+function CountBadge({ children, tone = 'primary' }: { children: ReactNode; tone?: 'primary' | 'secondary' | 'accent' }) {
   const tones = { primary: 'bg-primary/10', secondary: 'bg-secondary/15', accent: 'bg-accent/25' }
   return (
     <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold text-foreground ${tones[tone]}`}>
@@ -30,257 +51,466 @@ function CountBadge({ children, tone = 'primary' }: { children: React.ReactNode;
 
 export function CookPlanner({
   recipes,
-  universe,
+  hasRecipes,
+  ideas,
   atHome,
+  listed = {},
   roomId = null,
   mine = [],
 }: {
-  recipes: RecipeIngredients[]
-  universe: string[]
+  recipes: CookRecipe[]
+  // Whether there are any at all: one with no ingredients isn't among them.
+  hasRecipes: boolean
+  // What the recipes take, the most used first, to say it's at home with a tap.
+  ideas: Idea[]
   // What there is at home: in a room, what its members share; else your own.
-  atHome: AtHome[]
+  atHome: HomeRow[]
+  // What's on the shopping list for each recipe, by its id (listedFor).
+  listed?: Record<string, string[]>
   roomId?: string | null
   // In a room, what's on your own list, to put in with the room's.
-  mine?: AtHome[]
+  mine?: HomeRow[]
 }) {
   const t = useT()
   const locale = useLocale()
-  // normalized name -> free-text amount ('' = no amount noted)
-  const saved = useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount ?? ''])), [atHome])
+  const saved = useMemo(() => new Map(atHome.map((row) => [normalizeIng(row.name), row])), [atHome])
   // A change shows at once, over what the server last said, till it says so too:
-  // in a room, what the others change comes in meanwhile. (null: it's gone.)
-  const [have, change] = useOptimistic(saved, (now, changes: [key: string, amount: string | null][]) => {
+  // in a room, what the others change comes in meanwhile.
+  const [have, change] = useOptimistic(saved, (now, changes: Change[]) => {
     const next = new Map(now)
-    for (const [key, amount] of changes) {
-      if (amount === null) next.delete(key)
-      else next.set(key, amount)
+    for (const [key, row] of changes) {
+      if (row === null) next.delete(key)
+      else next.set(key, row)
     }
     return next
   })
-  const [typed, setTyped] = useState({ name: '', amount: '' })
+  const [look, setLook] = useKeptLook(looks, roomId)
+  const [editing, setEditing] = useState(false)
+  if (editing && have.size === 0) setEditing(false)
+  const lastGone = useRef(-TWICE_MS)
   const [, start] = useRequest()
+  const results = useRef<HTMLDivElement>(null)
+  useScrollKept()
 
-  // normalized name -> nice display label (recipe casing if known, else title-cased)
-  const displayOf = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const label of universe) m.set(normalizeIng(label), label)
-    return (n: string) => m.get(n) ?? titleCase(n)
-  }, [universe])
+  const { things, picked, found } = useMemo(() => {
+    const inOrder = byName(locale)
+    const things = homeThings(have.values()).sort((a, b) => inOrder(a.name, b.name))
+    const picked = things.filter((thing) => isPicked(thing, look.picked))
+    return { things, picked, found: matchRecipes(recipes, things, picked, locale) }
+  }, [have, look.picked, recipes, locale])
 
-  // Matching depends only on WHICH ingredients you have, not their amounts, so
-  // editing an amount doesn't re-run the match.
-  const haveKeysStr = useMemo(() => [...have.keys()].sort().join('\n'), [have])
-  const { ready, almost } = useMemo(
-    () => matchRecipes(recipes, haveKeysStr ? haveKeysStr.split('\n') : [], locale),
-    [recipes, haveKeysStr, locale],
-  )
-
-  function save(changes: [key: string, amount: string | null][], run: () => Promise<Answer>, failed?: () => void) {
+  function save(changes: Change[], run: () => Promise<Answer>, failed?: () => void) {
     start(async () => {
       change(changes)
       if (!(await attempt(run, t('cook.saveFailed')))) failed?.()
     })
   }
 
-  function setAmount(key: string, amount: string, failed?: () => void) {
-    save([[key, amount]], () => setPantryAmountAction(roomId, key, amount), failed)
+  // What's just been added is what they want to cook with: it's picked as well.
+  // Which things are in what's typed, and which food each is, the server says. Till
+  // then it's shown as it looks to be, with no foods unless it's one of the recipes'.
+  function add(typed: string, failed: () => void) {
+    const rows = typedThings(typed).map(({ name, amount }): HomeRow => {
+      const key = normalizeIng(name), had = have.get(key)
+      const foods = ideas.filter((idea) => normalizeIng(idea.name) === key).map((idea) => idea.food)
+      return had ? { ...had, amount: amount ?? had.amount } : { name: key, amount, short: capital(name), foods, keys: [foods[0] ?? key] }
+    })
+    const pickAll = (names: string[]) => setLook((now) => ({ picked: [...new Set([...now.picked, ...names])], shown: {} }))
+    pickAll(rows.map((row) => row.name))
+    const changed = rows.filter((row) => row.amount !== have.get(row.name)?.amount)
+    if (changed.length === 0) return
+    save(changed.map((row) => [row.name, row]), async () => {
+      const answer = await addTypedAction(roomId, typed)
+      const others = (answer.names ?? []).filter((name) => !rows.some((row) => row.name === name))
+      if (others.length > 0) pickAll(others)
+      return answer
+    }, failed)
   }
 
-  function add(name: string, amount = '', failed?: () => void) {
-    const key = normalizeIng(name)
-    if (amount) setAmount(key, amount, failed)
-    // What's there already stays, with the amount noted.
-    else if (!have.has(key)) save([[key, '']], () => setPantryItemAction(roomId, key, true), failed)
+  function pick(thing: HomeThing) {
+    setLook((now) => ({
+      picked: isPicked(thing, now.picked) ? now.picked.filter((name) => !thing.names.includes(name)) : [...now.picked, thing.names[0]],
+      shown: {},
+    }))
   }
 
-  function onAdd() {
-    const name = typed.name.trim()
-    if (!name) return
-    setTyped({ name: '', amount: '' })
-    // Put back if it couldn't be saved, unless the next is being typed already.
-    add(name, typed.amount.trim(), () => setTyped((now) => (now.name || now.amount ? now : typed)))
+  // Once it's gone the next one is in its place, for a tap that hit twice to take
+  // off as well.
+  function takeOff(name: string, at: number) {
+    if (at - lastGone.current < TWICE_MS) return
+    lastGone.current = at
+    save([[name, null]], () => usedUpAction(roomId, [name]))
   }
 
-  const haveList = [...have.keys()].sort((a, b) => displayOf(a).localeCompare(displayOf(b), locale))
-  const suggestions = universe.filter((label) => !have.has(normalizeIng(label)))
-
+  const matches = found.ready.length + found.almost.length + found.more.length
+  const wouldDo = kitchen(things.flatMap((thing) => thing.foods))
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-      {/* LEFT: your ingredients */}
-      <div className="space-y-6">
-      {/* Your ingredients — type to add (always available) */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 font-serif text-lg text-primary">
-            <BasketIcon className="size-5" /> {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{have.size}</CountBadge>
+            <BasketIcon className="size-5" /> {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{things.length}</CountBadge>
           </CardTitle>
+          {have.size > 0 && (
+            <CardAction>
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(!editing)}>{t(editing ? 'cook.editDone' : 'common.edit')}</Button>
+            </CardAction>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={typed.name}
-              onChange={(e) => setTyped({ ...typed, name: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isComposing(e)) {
-                  e.preventDefault()
-                  onAdd()
-                }
-              }}
-              placeholder={t('cook.addPlaceholder')}
-              className="min-w-[10rem] flex-1"
-            />
-            <Input
-              value={typed.amount}
-              onChange={(e) => setTyped({ ...typed, amount: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isComposing(e)) {
-                  e.preventDefault()
-                  onAdd()
-                }
-              }}
-              placeholder={t('cook.amountPlaceholder')}
-              maxLength={MAX_AMOUNT}
-              aria-label={t('cook.amountPlaceholder')}
-              className="w-32"
-            />
-            <Button type="button" onClick={onAdd} className="shrink-0">
-              <Plus className="size-4" /> {t('common.add')}
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground"><InfoIcon className="mr-1" />{t('cook.amountNote')}</p>
-          {roomId && <BringMine roomId={roomId} mine={mine.filter((i) => !have.has(normalizeIng(i.name)))} displayOf={displayOf} save={save} />}
-          {haveList.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t('cook.haveHint')}
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {haveList.map((key) => (
-                <div key={key} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5">
-                  <span className="flex-1 truncate text-sm font-medium">{displayOf(key)}</span>
-                  <AmountField amount={have.get(key)!} label={t('cook.amountAria', { name: displayOf(key) })} onSave={(amount, failed) => setAmount(key, amount, failed)} />
+          {/* Once there's something, fewer: what can be cooked is to be seen as well. */}
+          <AddToHome ideas={ideas} isThere={({ food }) => isOneOf(food, things)} isOfUse={({ food }) => !wouldDo([food])} offer={things.length === 0 ? 8 : things.length < FEW ? 4 : 0} searchOnly={editing} onAdd={add} />
+          {editing ? (
+            <ul className="space-y-1.5">
+              {things.flatMap((thing) => thing.names).map((name) => have.get(name)!).map((row) => (
+                <li key={row.name} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5">
+                  <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{capital(row.name)}</span>
+                  <AmountField
+                    amount={row.amount ?? ''}
+                    label={t('cook.amountAria', { name: capital(row.name) })}
+                    onSave={(amount, failed) => save([[row.name, { ...row, amount: amount || null }]], () => setPantryAmountAction(roomId, row.name, amount), failed)}
+                  />
                   <button
                     type="button"
-                    onClick={() => save([[key, null]], () => setPantryItemAction(roomId, key, false))}
-                    aria-label={t('cook.removeAria', { name: displayOf(key) })}
+                    onClick={(e) => takeOff(row.name, e.timeStamp)}
+                    aria-label={t('cook.removeAria', { name: capital(row.name) })}
                     className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive"
                   >
                     <X className="size-4" />
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
+          ) : (
+            <>
+              {roomId && <BringMine roomId={roomId} mine={notThere(mine, things)} save={save} />}
+              {things.length > 0 && (
+                <div role="group" aria-label={t('cook.pickHint')} className="flex flex-wrap gap-2">
+                  {things.map((thing) => {
+                    const on = picked.includes(thing)
+                    return (
+                      <button
+                        key={thing.names[0]}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => pick(thing)}
+                        className={cn(
+                          'min-h-9 max-w-full rounded-2xl border px-3 py-1 text-left text-sm wrap-anywhere transition-colors',
+                          on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-muted',
+                        )}
+                      >
+                        {thing.name}{thing.amount && <span className={cn('ml-1.5 text-xs', !on && 'text-muted-foreground')}>{thing.amount}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {/* Below what's tapped, so that stays where it is when these go. */}
+              {picked.length === 0 && (
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  {things.length > 0 && recipes.length > 0 && <p>{t('cook.pickHint')}</p>}
+                  <p><InfoIcon className="mr-1" />{t('cook.staplesNote')}</p>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
 
-      {/* Quick add — exact ingredient names from your recipes (ensures matches) */}
-      {suggestions.length > 0 && (
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t('cook.quickAdd')}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {suggestions.map((label) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => add(label)}
-                className="inline-flex max-w-full items-center gap-1 rounded-2xl border border-dashed border-primary/40 bg-background px-3 py-1 text-left text-sm wrap-anywhere text-foreground transition hover:border-primary hover:bg-accent/15"
-              >
-                <Plus className="size-3.5 shrink-0 text-primary" /> {label}
-              </button>
-            ))}
+      <div ref={results} tabIndex={-1} className="space-y-6 outline-none">
+        {recipes.length === 0 ? (
+          <div className="space-y-4 rounded-2xl border border-dashed p-10 text-center">
+            <p className="text-sm text-muted-foreground">{t(hasRecipes ? 'cook.noIngredients' : 'cook.noRecipes')}</p>
+            <Button asChild><Link href={roomId ? `/recipes/new?room=${roomId}` : '/recipes/new'}>{t('lib.addRecipe')}</Link></Button>
           </div>
-        </div>
-      )}
-      </div>
-
-      {/* RIGHT: what you can cook */}
-      <div className="space-y-6">
-      {/* Matches */}
-      {recipes.length === 0 ? (
-        <div className="rounded-2xl border border-dashed p-10 text-center">
-          <p className="text-sm text-muted-foreground">
-            {t('cook.noRecipes')}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* Ready to cook */}
-          <section>
-            <div className="mb-3 flex items-center gap-2">
-              <span className="inline-flex size-7 items-center justify-center rounded-full bg-secondary/15 text-secondary">
-                <Check className="size-4" />
-              </span>
-              <h2 className="font-serif text-lg text-primary">{t('cook.ready')}</h2>
-              <CountBadge tone="secondary">{ready.length}</CountBadge>
-            </div>
-            {ready.length === 0 ? (
-              <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                {t('cook.readyEmpty')}
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {ready.map((r) => (
-                  <Link
-                    key={r.id}
-                    href={`/recipes/${r.id}`}
-                    className="group flex items-center justify-between gap-2 rounded-xl border border-secondary/30 bg-secondary/5 px-4 py-3 transition hover:border-secondary/60 hover:bg-secondary/10 hover:shadow-sm"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Check className="size-4 shrink-0 text-secondary" />
-                      <span className="truncate font-medium">{r.title}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                      {t('cook.items', { n: r.total })}
-                      <ChevronRight className="size-4 transition group-hover:translate-x-0.5" />
-                    </span>
-                  </Link>
-                ))}
+        ) : things.length === 0 ? (
+          <Hint>{t('cook.start')}</Hint>
+        ) : (
+          <>
+            {picked.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <p className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{t('cook.using', { names: picked.map((thing) => thing.name).join(t('common.comma')) })}</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => setLook({ picked: [], shown: {} })}>{t('cook.showAll')}</Button>
               </div>
             )}
-          </section>
+            {matches === 0 && <Hint>{t(picked.some((thing) => thing.foods.length === 0) ? 'cook.looking' : 'cook.nothing')}</Hint>}
+            {(['ready', 'almost', 'more'] as const).map((kind) => (
+              <Matches
+                key={kind}
+                kind={kind}
+                matches={found[kind]}
+                shown={look.shown[kind] ?? FIRST}
+                onMore={() => setLook((now) => ({ ...now, shown: { ...now.shown, [kind]: (now.shown[kind] ?? FIRST) + NEXT } }))}
+                listed={listed}
+                roomId={roomId}
+              />
+            ))}
+          </>
+        )}
+      </div>
+      {things.length > 0 && matches > 0 && !editing && <ToResults results={results} matches={matches} />}
+    </div>
+  )
+}
 
-          {/* Almost there */}
-          {almost.length > 0 && (
-            <section>
-              <div className="mb-3 flex items-center gap-2">
-                <span className="inline-flex size-7 items-center justify-center rounded-full bg-accent/25 text-accent" aria-hidden>
-                  <AlmostIcon className="size-4" />
-                </span>
-                <h2 className="font-serif text-lg text-primary">{t('cook.almost')}</h2>
-                <CountBadge tone="accent">{almost.length}</CountBadge>
-              </div>
-              <div className="space-y-2">
-                {almost.map((r) => (
-                  <Link
-                    key={r.id}
-                    href={`/recipes/${r.id}`}
-                    className="group block rounded-xl border bg-card px-4 py-3 transition hover:border-accent/50 hover:bg-accent/5 hover:shadow-sm"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">{r.title}</span>
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-muted-foreground">{t('cook.stillNeed')}</span>
-                      {r.missing.map((m) => (
-                        <span key={m} className="max-w-full rounded-2xl bg-accent/20 px-2 py-0.5 text-xs font-medium wrap-anywhere text-foreground">
-                          {displayOf(m)}
-                        </span>
-                      ))}
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </section>
+// On a phone, what can be cooked is often further down than the screen shows, and
+// a tap on something at home would seem to do nothing. This says what it did, and
+// leads there.
+function ToResults({ results, matches }: { results: RefObject<HTMLDivElement | null>; matches: number }) {
+  const t = useT()
+  const typing = useKeyboardUp()
+  const [below, setBelow] = useState(false)
+  useEffect(() => {
+    // A heading that only just shows above the bar at the foot isn't enough.
+    const seen = new IntersectionObserver(([entry]) => setBelow(!entry.isIntersecting && entry.boundingClientRect.top > 0), { rootMargin: '0px 0px -160px' })
+    seen.observe(results.current!)
+    return () => seen.disconnect()
+  }, [results])
+
+  function go() {
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }
+
+  if (!below || typing) return null
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--pinned-foot)+0.75rem)] z-10 flex justify-center lg:hidden print:hidden">
+      <Button type="button" onClick={go} className="pointer-events-auto rounded-full shadow-lg">{t('cook.seeMatches', { n: matches })} <ArrowDown /></Button>
+    </div>
+  )
+}
+
+const isPicked = (thing: HomeThing, picked: string[]) => thing.names.some((name) => picked.includes(name))
+
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{children}</p>
+}
+
+const KINDS: Record<Kind, { tone: 'secondary' | 'accent' | 'primary'; mark: string; icon: ReactNode }> = {
+  ready: { tone: 'secondary', mark: 'bg-secondary/15 text-secondary', icon: <Check className="size-4" /> },
+  almost: { tone: 'accent', mark: 'bg-accent/25 text-accent', icon: <AlmostIcon className="size-4" /> },
+  more: { tone: 'primary', mark: 'bg-primary/10 text-primary', icon: <BasketIcon className="size-4" /> },
+}
+
+function Matches({ kind, matches, shown, onMore, listed, roomId }: {
+  kind: Kind
+  matches: CookMatch[]
+  shown: number
+  onMore: () => void
+  listed: Record<string, string[]>
+  roomId: string | null
+}) {
+  const t = useT()
+  const { tone, mark, icon } = KINDS[kind]
+  if (matches.length === 0) return null
+  return (
+    <section>
+      <div className="mb-3 flex items-center gap-2">
+        <span className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-full', mark)} aria-hidden>{icon}</span>
+        <h2 className="font-serif text-lg text-primary">{t('cook.' + kind)}</h2>
+        <CountBadge tone={tone}>{matches.length}</CountBadge>
+      </div>
+      <ul className="space-y-2">
+        {matches.slice(0, shown).map((match) => <Match key={match.id} match={match} listed={listed[match.id]} roomId={roomId} />)}
+      </ul>
+      {matches.length > shown && (
+        <Button type="button" variant="outline" size="sm" className="mt-3 w-full" onClick={onMore}>{t('cook.showMore', { n: Math.min(NEXT, matches.length - shown) })}</Button>
+      )}
+    </section>
+  )
+}
+
+// A recipe, with what it uses of what's at home and what it wants besides. It's a
+// link all over, but for the button that puts the latter on the shopping list.
+function Match({ match, listed = [], roomId }: { match: CookMatch; listed?: string[]; roomId: string | null }) {
+  const t = useT()
+  const [pending, start] = useRequest()
+  const names = (needs: { name: string }[]) => needs.map((need) => need.name).join(t('common.comma'))
+  const { uses, missing, also } = match
+  const wanted = missing.map(keyOf).filter((food) => !listed.includes(food))
+  const onList = wanted.length === 0
+
+  function putOnList() {
+    start(async () => {
+      const answer = await attempt(() => addMissingAction(match.id, wanted), t('detail.addToListFailed'))
+      if (!answer) return
+      if (answer.added) toast.success(t('detail.addedToList'))
+      else toast.info(t('cook.onListAlready'))
+      keepForOffline(listPath(roomId))
+    })
+  }
+
+  return (
+    <li className={cn(
+      'group relative space-y-1.5 rounded-xl border px-4 py-3 transition hover:shadow-sm',
+      missing.length === 0 ? 'border-secondary/30 bg-secondary/5 hover:border-secondary/60' : 'bg-card hover:border-accent/50',
+    )}>
+      <div className="flex items-center justify-between gap-2">
+        <Link href={`/recipes/${match.id}`} className="min-w-0 font-medium wrap-anywhere after:absolute after:inset-0 after:rounded-xl">{match.title}</Link>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
+      </div>
+      {uses.length > 0 && <p className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{t('cook.uses', { names: names(uses) })}</p>}
+      {missing.length > 3 && <p className="line-clamp-3 text-xs wrap-anywhere">{t('cook.missing', { n: missing.length, names: names(missing) })}</p>}
+      {missing.length > 0 && missing.length <= 3 && (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">{t('cook.stillNeed')}</span>
+          {missing.map((need) => <span key={need.name} className="max-w-full rounded-2xl bg-accent/20 px-2 py-0.5 font-medium wrap-anywhere">{need.name}</span>)}
+        </p>
+      )}
+      {also.length > 0 && <p className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{t('cook.seasonings', { names: also.join(t('common.comma')) })}</p>}
+      {missing.length > 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={pending || onList}
+          onClick={putOnList}
+          aria-label={onList ? undefined : t('cook.toListAria', { recipe: match.title })}
+          // Tapped again when there's nothing more to add, it isn't the link beneath.
+          className="relative mt-1 h-auto min-h-7 max-w-full py-0.5 whitespace-normal disabled:pointer-events-auto"
+        >
+          {onList ? <Check /> : <CartIcon />} {t(pending ? 'detail.addingToList' : onList ? 'cook.onList' : 'cook.toList')}
+        </Button>
+      )}
+    </li>
+  )
+}
+
+// Says what there is at home: typed, with how much or several at once, or with a
+// tap on one of the foods the recipes take. A few of these show to start with,
+// and those that go with what's typed as it's typed.
+function AddToHome({ ideas, isThere, isOfUse, offer, searchOnly, onAdd }: {
+  ideas: Idea[]
+  isThere: (idea: Idea) => boolean
+  // Whether more could be cooked with it than with what's there.
+  isOfUse: (idea: Idea) => boolean
+  offer: number
+  searchOnly: boolean
+  onAdd: (typed: string, failed: () => void) => void
+}) {
+  const t = useT()
+  const field = useRef<HTMLInputElement>(null)
+  const [typed, setTyped] = useState('')
+  // The name that's looked for among them. With an input method, Chinese is in
+  // Latin letters till it's written out: what's offered stays as it is meanwhile,
+  // unless they're a food's (on Android, English is typed that way too).
+  const [sought, setSought] = useState('')
+  // Those that show to start with stay where they are once tapped, marked as
+  // there: were the next to move up, a tap meant for one would add another.
+  const others = (than: Idea[]) => ideas.filter((idea) => isOfUse(idea) && !than.some(({ food }) => food === idea.food))
+  const [most] = useState(offer)
+  const [offered, setOffered] = useState(() => others([]).slice(0, offer))
+  const [seen, setSeen] = useState<Idea[]>([])
+  if (offered.length === 0 && others([]).length > 0 && offer > 0) setOffered(others([]).slice(0, offer))
+  const taken = useRef(-TWICE_MS)
+
+  function showOthers() {
+    const now = [...seen, ...offered], next = others(now)
+    setSeen(next.length > 0 ? now : [])
+    setOffered((next.length > 0 ? next : others([])).slice(0, Math.max(most, offer)))
+  }
+
+  function type(text: string, writtenOut: boolean) {
+    setTyped(text)
+    const name = lastName(text)
+    if (writtenOut || thatGoWith(name, ideas).length > 0) setSought(name)
+  }
+
+  function add(text: string) {
+    if (typedThings(text).length === 0) return
+    type('', true)
+    // Put back if it couldn't be saved, unless the next is being typed already.
+    onAdd(text, () => setTyped((now) => now || text))
+  }
+
+  // Several lines would run into one another: the field has only one.
+  function paste(e: ClipboardEvent<HTMLInputElement>) {
+    const text = e.clipboardData.getData('text').trim()
+    if (!text.includes('\n')) return
+    e.preventDefault()
+    const { selectionStart, selectionEnd } = e.currentTarget
+    const list = text.split(/\s*\n\s*/).join(t('common.comma'))
+    type((typed.slice(0, selectionStart ?? typed.length) + list + typed.slice(selectionEnd ?? typed.length)).slice(0, MAX_TYPED), true)
+  }
+
+  // In place of the name being typed, with what's typed besides it.
+  function take(idea: Idea, at: number) {
+    if (at - taken.current < TWICE_MS) return
+    // The ones to start with take the place of those that went with the name.
+    if (sought) taken.current = at
+    field.current?.blur() // on a phone, the keyboard goes with it
+    const name = lastName(typed), start = name ? typed.lastIndexOf(name) : -1
+    add(start < 0 ? idea.name : typed.slice(0, start) + idea.name + typed.slice(start + name.length))
+  }
+
+  const showing = sought ? thatGoWith(sought, others([])).slice(0, 8) : searchOnly ? [] : offered
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-2">
+        <Input
+          ref={field}
+          value={typed}
+          onChange={(e) => type(e.target.value, !(e.nativeEvent as InputEvent).isComposing)}
+          onCompositionEnd={(e) => type(e.currentTarget.value, true)}
+          onPaste={paste}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !isComposing(e)) {
+              e.preventDefault()
+              add(typed)
+            }
+          }}
+          placeholder={t('cook.addPlaceholder')}
+          aria-label={t('cook.addAria')}
+          maxLength={MAX_TYPED}
+          enterKeyHint="done"
+          className="min-w-0 flex-1"
+        />
+        <Button type="button" onClick={() => add(typed)} className="shrink-0"><Plus className="size-4" /> {t('common.add')}</Button>
+      </div>
+      {showing.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {showing.map((idea) => {
+            const there = isThere(idea)
+            return (
+              <button
+                key={idea.food}
+                type="button"
+                disabled={there}
+                // Else the field is left at the press, that ends the input method's
+                // letters, and this one is gone before the click.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => take(idea, e.timeStamp)}
+                className={cn(
+                  'inline-flex min-h-9 max-w-full items-center gap-1 rounded-2xl border px-3 py-1 text-left text-sm wrap-anywhere transition',
+                  there ? 'border-transparent bg-muted text-muted-foreground' : 'border-dashed border-primary/40 bg-background text-foreground hover:border-primary hover:bg-accent/15',
+                )}
+              >
+                {there ? <Check className="size-3.5 shrink-0" /> : <Plus className="size-3.5 shrink-0 text-primary" />} {idea.name}
+              </button>
+            )
+          })}
+          {showing === offered && others([...seen, ...offered]).length + seen.length > 0 && (
+            <button type="button" onClick={showOthers} className="min-h-9 px-2 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">{t('cook.otherIdeas')}</button>
           )}
         </div>
       )}
-      </div>
     </div>
   )
+}
+
+// What's typed last, without how much there is of it.
+const lastName = (typed: string) => typedThings(typed).at(-1)?.name ?? ''
+
+// The foods whose names have what's typed in them, those that start with it first.
+// In Latin script only words that do: "ice" isn't looking for rice.
+function thatGoWith(typed: string, ideas: Idea[]): Idea[] {
+  const text = typed.toLowerCase(), latin = /^\p{Script=Latin}/u.test(text)
+  const found = ideas.filter(({ name }) => {
+    const its = name.toLowerCase()
+    return latin ? ` ${its}`.includes(` ${text}`) : its.includes(text)
+  })
+  const starts = ({ name }: Idea) => (name.toLowerCase().startsWith(text) ? 0 : 1)
+  return found.sort((a, b) => starts(a) - starts(b))
 }
 
 // How much there is of something, written over in place, and saved on leaving the

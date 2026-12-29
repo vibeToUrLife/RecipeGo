@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { getRecipe, getSharedRecipe } from '@/lib/data/recipes'
+import { atHomeOf } from '@/lib/data/pantry'
 import { AppNav } from '@/components/app-nav'
 import { RecipeDetail } from '@/components/recipe-detail'
 import { SharedRecipe } from '@/components/shared-recipe'
@@ -14,7 +15,7 @@ export default async function RecipePage({ params }: { params: Promise<{ id: str
     <>
       <AppNav roomId={recipe?.room_id} />
       <main className="mx-auto max-w-3xl px-4 py-6">
-        {recipe ? <RecipeDetail recipe={recipe} /> : <SharedRecipe id={id} recipe={shared!} />}
+        {recipe ? <RecipeDetail recipe={recipe} atHome={await atHomeOf(recipe)} /> : <SharedRecipe id={id} recipe={shared!} />}
       </main>
     </>
   )

@@ -28,7 +28,7 @@ export function AddToListButton({
   const router = useRouter()
   return (
     <Button
-      className="w-full"
+      className="h-auto min-h-8 w-full py-1 whitespace-normal"
       disabled={pending}
       onClick={() => start(async (stillHere) => {
         if (!(await attempt(() => addToListAction(recipeId, servings), t('detail.addToListFailed')))) return

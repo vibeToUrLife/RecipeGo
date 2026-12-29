@@ -13,9 +13,11 @@ import {
   addWeekToShoppingList,
   getPlanEntryForNotice,
   getRecipeTitle,
+  usedByMeal,
 } from '@/lib/data/meal-plan'
 import { notifyRoom, pushConfigured } from '@/lib/push/send'
 import { getRecipe } from '@/lib/data/recipes'
+import { atHomeOf } from '@/lib/data/pantry'
 import { MEAL_SLOTS, fromISODate, isPlanDay, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
@@ -23,6 +25,7 @@ import { asFilter, type RecipeFilter } from '@/lib/recipe/filter'
 import { MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
+import type { HomeThing, UsedThing } from '@/lib/cook/match'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -89,11 +92,15 @@ export async function updatePlanEntryAction(
   return {}
 }
 
-// Tick a meal as eaten (true) or untick it (false). It stays on the plan.
-export async function setPlanEntryEatenAction(id: string, eaten: boolean): Promise<Answer> {
+// Tick a meal as eaten (true) or untick it (false). It stays on the plan. `used`
+// is what an eaten one took of what there is at home, to ask what's used up; if
+// that can't be told, it isn't asked.
+export async function setPlanEntryEatenAction(id: string, eaten: boolean): Promise<Answer<{ used: UsedThing[] }>> {
   const there = await setPlanEntryEaten(id, eaten === true)
   revalidatePath('/', 'layout')
-  return there ? {} : { error: (await getT())('plan.mealGone') }
+  if (!there) return { error: (await getT())('plan.mealGone') }
+  if (eaten !== true) return {}
+  return { used: await usedByMeal(id).catch(() => []) }
 }
 
 export async function removePlanEntryAction(id: string): Promise<Answer> {
@@ -129,9 +136,10 @@ export async function removePlanEntriesAction(ids: string[]): Promise<Answer> {
 
 // Fill the week at random: each of the chosen meals, on each of the chosen days
 // of this week, topped up to perMeal dishes from the recipes the filter lets
-// through (see fillWeekAtRandom). `avoid` is what the page saw taken off which
-// meal, so the same dish doesn't go straight back. `ids` are what was added, for
-// the Undo, which is removePlanEntriesAction.
+// through (see fillWeekAtRandom), with homeFirst those that use what's at home
+// before the others. `avoid` is what the page saw taken off which meal, so the
+// same dish doesn't go straight back. `ids` are what was added, for the Undo,
+// which is removePlanEntriesAction.
 export async function randomFillAction(
   weekStartISO: string,
   roomId: string | null,
@@ -141,8 +149,9 @@ export async function randomFillAction(
     days: string[]
     avoid?: { planDate: string; slot: string; recipeId: string }[]
     filter?: RecipeFilter
+    homeFirst?: boolean
   },
-): Promise<Answer<{ ids: string[]; recipes: number }>> {
+): Promise<Answer<{ ids: string[]; recipes: number; home: number }>> {
   const { perMeal } = options
   const slots = MEAL_SLOTS.filter((slot) => options.slots.includes(slot))
   // Only this week's days, in its order.
@@ -155,7 +164,9 @@ export async function randomFillAction(
     .filter((a) => ISO_DATE.test(a?.planDate ?? '') && isSlot(a.slot) && typeof a.recipeId === 'string' && a.recipeId.length <= 64)
     .slice(-MAX_AVOID)
     .map((a) => ({ planDate: a.planDate, slot: a.slot as MealSlot, recipeId: a.recipeId }))
-  const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, asFilter(options.filter), { perMeal, slots, days, avoid })
+  const result = await fillWeekAtRandom(weekStartISO, roomId ?? null, asFilter(options.filter), {
+    perMeal, slots, days, avoid, homeFirst: options.homeFirst === true,
+  })
   revalidatePath('/', 'layout')
   if (result.ids.length) notifyRoom({ roomId, change: { kind: 'planFilled', n: result.ids.length, week: weekStartISO } })
   return result
@@ -188,12 +199,14 @@ export async function addWeekToShoppingListAction(
 }
 
 // Full recipe (with ingredients + steps) for the "view recipe" modal reachable
-// from a planned meal. RLS scopes the read; a missing/forbidden id returns null.
+// from a planned meal, and what there is at home of its ingredients. RLS scopes
+// the read; a missing/forbidden id returns null.
 export async function getPlannedRecipeAction(
   recipeId: string,
-): Promise<RecipeWithChildren | null> {
+): Promise<RecipeWithChildren & { atHome: Map<string, HomeThing[]> } | null> {
   if (!recipeId) return null
-  return getRecipe(recipeId)
+  const recipe = await getRecipe(recipeId)
+  return recipe && { ...recipe, atHome: await atHomeOf(recipe) }
 }
 
 export async function setWeekStartAction(weekStartsOn: number): Promise<Answer> {
