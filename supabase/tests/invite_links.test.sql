@@ -5,7 +5,7 @@
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(40);
+select plan(42);
 
 --   A  owner of the room   B  a member   C  someone sent the link   X  a stranger
 insert into auth.users (
@@ -96,6 +96,20 @@ select is_empty( $$ select * from public.room_of_link(pg_temp.the_link()) $$, 'a
 select throws_ok( $$ select public.join_by_link(pg_temp.the_link()) $$, 'P0001', null, 'and lets no one in' );
 select pg_temp.act_as('a');
 select isnt( public.room_link('e6000000-0000-0000-0000-000000000001'), current_setting('test.link')::uuid, 'and the owner gets another in its place' );
+-- Taken out at the very moment they ask, so that the link was still there when they did.
+reset role;
+create function pg_temp.out_meanwhile() returns trigger language plpgsql as $$
+begin
+  delete from public.room_links where room_id = new.room_id;
+  return new;
+end; $$;
+create trigger out_meanwhile before insert on public.room_members for each row execute function pg_temp.out_meanwhile();
+set local role authenticated;
+select pg_temp.act_as('c');
+select throws_ok( $$ select public.join_by_link(pg_temp.the_link()) $$, 'P0001', 'this link no longer works', 'someone just being taken out gets no further with it either' );
+reset role;
+select is_empty( $$ select * from public.room_members where user_id = 'c6000000-0000-0000-0000-000000000003' $$, 'and is out' );
+drop trigger out_meanwhile on public.room_members;
 
 -- ============ an account made on the way in ============
 reset role;

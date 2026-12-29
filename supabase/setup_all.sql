@@ -241,6 +241,10 @@ begin
   insert into public.room_members (room_id, user_id, role)
   values (v_room, (select auth.uid()), 'member')
   on conflict (room_id, user_id) do nothing;
+  -- That waits for someone who is just being taken out, which ends the link.
+  if not exists (select from public.room_links l where l.token = p_token) then
+    raise exception 'this link no longer works';
+  end if;
   -- An invite by email to the same room has nothing left to ask.
   update public.room_invites set status = 'accepted'
   where room_id = v_room and status = 'pending' and lower(email) = lower((select auth.email()));
