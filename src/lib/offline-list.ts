@@ -97,7 +97,10 @@ function noteSent(who: string | undefined, id: string, checked: boolean, at: num
   change(sentKeyOf(who), { ...Object.fromEntries(lately), [id]: { checked, at } })
 }
 
-// Another tab of the app keeping or sending ticks counts here too.
+// Another tab of the app keeping or sending ticks counts here too, for as long
+// as this page lasts: with no list open, it still has those it read last, and
+// would save them over the other's.
+let listening = false
 function fromOtherTab(e: StorageEvent) {
   if (e.key !== null && !e.key.startsWith(KEY) && !e.key.startsWith(SENT_KEY)) return
   kept.clear()
@@ -105,12 +108,10 @@ function fromOtherTab(e: StorageEvent) {
 }
 
 function subscribe(changed: () => void) {
-  if (!listeners.size) window.addEventListener('storage', fromOtherTab)
+  if (!listening) window.addEventListener('storage', fromOtherTab)
+  listening = true
   listeners.add(changed)
-  return () => {
-    listeners.delete(changed)
-    if (!listeners.size) window.removeEventListener('storage', fromOtherTab)
-  }
+  return () => { listeners.delete(changed) }
 }
 
 export function useUnsentTicks(who: string | undefined): Ticks {
@@ -129,7 +130,10 @@ type Send = (id: string, checked: boolean) => Promise<Sent>
 // Ticks on their way there. They go one after another (Next.js runs a page's
 // server actions in turn), so on a weak signal a few made in a hurry are still
 // waiting for each other when the app is closed, which was the end of them.
-const underWay = new Map<string, { who: string | undefined; checked: boolean }>()
+const underWay = new Map<string, { who: string | undefined; checked: boolean; sent: Promise<Sent | null> }>()
+
+// Once all those made so far have arrived, or been kept.
+export const ticksSettled = () => Promise.all([...underWay.values()].map((tick) => tick.sent))
 
 // The page is being left, if only for another app: a phone may well not come
 // back to it. They're kept like those made with no signal, till they've arrived.
@@ -148,13 +152,13 @@ export async function sendTick(who: string | undefined, id: string, checked: boo
     return null
   }
 
-  const tick = { who, checked }
+  const tick = { who, checked, sent: send(id, checked).catch(() => null) } // null: no signal after all
   if (!underWay.size) {
     document.addEventListener('visibilitychange', keepUnderWay)
     window.addEventListener('pagehide', keepUnderWay)
   }
   underWay.set(id, tick)
-  const answer = await send(id, checked).catch(() => null) // no signal after all
+  const answer = await tick.sent
   if (underWay.get(id) === tick) {
     underWay.delete(id)
     if (answer) forgetTick(who, id)
@@ -185,7 +189,8 @@ async function sendEach(who: string | undefined, send: Send) {
     for (let id = Object.keys(unsentTicks(who))[0]; id !== undefined; id = Object.keys(unsentTicks(who))[0]) {
       const checked = unsentTicks(who)[id]
       const { at } = await send(id, checked)
-      if (unsentTicks(who)[id] === checked) forgetTick(who, id)
+      // One made since is on its way after it, and is what's to be kept.
+      if (unsentTicks(who)[id] === checked && !underWay.has(id)) forgetTick(who, id)
       if (at) noteSent(who, id, checked, at)
     }
   } catch {
@@ -193,10 +198,28 @@ async function sendEach(who: string | undefined, send: Send) {
   }
 }
 
-// Asks the service worker to keep a fresh copy of this list for offline. It
-// may still be starting up on the first visit, so this waits for it.
+// Asks the service worker to keep a fresh copy of a list for offline. It may
+// still be starting up on the first visit, so this waits for it.
 export function keepForOffline(path: string) {
   navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'keep', path })).catch(() => {})
+}
+
+// The same once the list has settled, or as soon as it's left: the next time
+// it's opened may well be in the shop, with no signal.
+const SETTLED_MS = 2000
+let due: { path: string; timer: ReturnType<typeof setTimeout> } | null = null
+
+export function keepOnceSettled(path: string) {
+  if (due?.path === path) clearTimeout(due.timer)
+  else keepNow()
+  due = { path, timer: setTimeout(keepNow, SETTLED_MS) }
+}
+
+export function keepNow() {
+  if (!due) return
+  clearTimeout(due.timer)
+  keepForOffline(due.path)
+  due = null
 }
 
 // The rooms they're in now: the lists kept of any other, left or deleted since,

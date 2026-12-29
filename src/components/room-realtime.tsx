@@ -1,6 +1,7 @@
 'use client'
 import { useEffect } from 'react'
 import { refreshPageAction } from '@/app/actions'
+import { noAnswer } from '@/lib/no-answer'
 import { createClient } from '@/utils/supabase/client'
 
 // Out of touch for at least this long, the page catches up on what it may have
@@ -34,11 +35,11 @@ export function RoomRealtime({ roomId }: { roomId: string }) {
 }
 
 /**
- * The same for your own plan, which only you can see: a meal ticked as eaten
- * (or added, moved or changed) on your phone shows on the plan open on your
- * computer, or in another tab, without reloading.
+ * The same for your own plan and shopping list, which only you can see: a meal
+ * ticked as eaten on your phone, say, shows on the plan open on your computer,
+ * or in another tab, without reloading.
  */
-export function PlanRealtime() {
+export function OwnRealtime() {
   useEffect(() => refreshOnChange((userId) => `plan:${userId}`), [])
 
   return null
@@ -65,10 +66,10 @@ function refreshOnChange(channelFor: (userId: string) => string): () => void {
     try {
       await refreshPageAction()
     } catch (e) {
-      // The signal failed it (a TypeError, from fetch), and the phone may never
-      // say it's back online. Any other failure is an answer from the server,
-      // which would only be the same again.
-      if (e instanceof TypeError && navigator.onLine && !cancelled && !refreshTimer) scheduleRefresh(RETRY_MS)
+      // The signal failed it, and the phone may never say it's back online; or
+      // the server couldn't be reached. An error of its own would only be the
+      // same again.
+      if (noAnswer(e) && navigator.onLine && !cancelled && !refreshTimer) scheduleRefresh(RETRY_MS)
     }
   }
 

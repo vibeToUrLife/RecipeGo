@@ -2,6 +2,8 @@
 import { useRouter } from 'next/navigation'
 import { addToListAction } from '@/app/shopping-list/actions'
 import { attempt } from '@/lib/attempt'
+import { listPath } from '@/lib/nav-pages'
+import { keepForOffline } from '@/lib/offline-list'
 import { useRequest } from '@/lib/use-request'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
@@ -31,9 +33,12 @@ export function AddToListButton({
       onClick={() => start(async (stillHere) => {
         if (!(await attempt(() => addToListAction(recipeId, servings), t('detail.addToListFailed')))) return
         toast.success(t('detail.addedToList'))
-        if (!stillHere()) return
+        // The list asks for a copy of it to be kept as it's opened. Not opened, it
+        // still has to be there in the shop.
+        const list = listPath(recipeRoomId)
+        if (!stillHere()) return keepForOffline(list)
         onAdded?.()
-        router.push(recipeRoomId ? `/rooms/${recipeRoomId}/shopping-list` : '/shopping-list')
+        router.push(list)
       })}
     >
       <CartIcon />

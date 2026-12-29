@@ -17,6 +17,7 @@ import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
 import { isUuid } from '@/lib/is-uuid'
+import { LEAVING } from '@/lib/leaving'
 
 vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string, values?: { n?: number; amount?: string }) =>
@@ -399,6 +400,7 @@ describe('ShoppingListView with no signal', () => {
     vi.mocked(completeShoppingAction).mockResolvedValue({ saved: 0, cleared: 1 })
     vi.mocked(removeItemAction).mockReset()
     vi.mocked(catchUp).mockClear()
+    vi.mocked(toast.success).mockClear()
   })
   afterEach(() => {
     delete (navigator as unknown as Record<string, unknown>).onLine
@@ -538,6 +540,42 @@ describe('ShoppingListView with no signal', () => {
     expect(unsentTicks('alex')).toEqual({ it1: true })
   })
 
+  // Unticked, and "Done" pressed at once: the server hadn't heard of it, and put
+  // away what they had just taken back out.
+  it('waits for ticks on their way before finishing the shop, and doesn’t if one couldn’t be sent', async () => {
+    let answer!: { come: (a: object) => void; fail: (e: Error) => void }
+    vi.mocked(toggleItemAction).mockImplementation(() => new Promise((come, fail) => { answer = { come, fail } }))
+    const items = [row({ id: 'it1', name: 'milk', checked: true }), row({ id: 'it2', name: 'eggs', checked: true })]
+    render(<ShoppingListView userId="alex" items={items} />)
+    const untickAndFinish = async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'shop.done' }))
+      await act(async () => {})
+      expect(completeShoppingAction).not.toHaveBeenCalled()
+    }
+    await untickAndFinish()
+    vi.mocked(toggleItemAction).mockRejectedValue(noSignal())
+    await act(async () => answer.fail(noSignal()))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shop.completeFailed'))
+    expect(completeShoppingAction).not.toHaveBeenCalled()
+
+    act(() => forgetTick('alex', 'it1'))
+    vi.mocked(toggleItemAction).mockImplementation(() => new Promise((come, fail) => { answer = { come, fail } }))
+    await untickAndFinish()
+    await act(async () => answer.come({}))
+    await waitFor(() => expect(completeShoppingAction).toHaveBeenCalledOnce())
+  })
+
+  // It may well have been done: the items were off the list, and still shown.
+  it('catches up when finishing the shop got no answer', async () => {
+    vi.mocked(completeShoppingAction).mockRejectedValueOnce(noSignal())
+    render(<ShoppingListView userId="alex" items={[row({ checked: true })]} renderedAt={Date.now()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'shop.done' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shop.completeFailed'))
+    expect(catchUp).toHaveBeenCalledOnce()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('says so when an item cannot be removed, and brings it back', async () => {
     vi.mocked(removeItemAction).mockRejectedValue(noSignal())
     render(<ShoppingListView userId="alex" items={[row()]} />)
@@ -639,14 +677,23 @@ describe('ShoppingListView with no signal', () => {
     })
   })
 
-  it('asks the service worker to keep a copy once the list has settled', async () => {
+  describe('the copy the service worker keeps', () => {
     const postMessage = vi.fn()
-    Object.defineProperty(navigator, 'serviceWorker', {
-      value: { ready: Promise.resolve({ active: { postMessage } }) },
-      configurable: true,
+    const KEEP = { type: 'keep', path: '/shopping-list' }
+    let hidden = false
+    beforeEach(() => {
+      postMessage.mockClear()
+      hidden = false
+      Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve({ active: { postMessage } }) }, configurable: true })
+      Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible'), configurable: true })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     })
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
+    afterEach(() => {
+      delete (navigator as unknown as Record<string, unknown>).serviceWorker
+      delete (document as unknown as Record<string, unknown>).visibilityState
+    })
+
+    it('is asked for once the list has settled', async () => {
       const { rerender } = render(<ShoppingListView userId="alex" items={[row()]} />)
       rerender(<ShoppingListView userId="alex" items={[row({ checked: true })]} />) // a change starts the wait again
       await act(async () => { vi.advanceTimersByTime(1999) })
@@ -654,10 +701,53 @@ describe('ShoppingListView with no signal', () => {
 
       await act(async () => { vi.advanceTimersByTime(1) })
       expect(postMessage).toHaveBeenCalledTimes(1)
-      expect(postMessage).toHaveBeenCalledWith({ type: 'keep', path: location.pathname })
-    } finally {
-      delete (navigator as unknown as Record<string, unknown>).serviceWorker
-    }
+      expect(postMessage).toHaveBeenCalledWith(KEEP)
+    })
+
+    // Something added at home, and the phone in the pocket: the copy opened in the
+    // shop was from before it.
+    it('is asked for at once when they leave it, or put the phone away', async () => {
+      const { unmount } = render(<ShoppingListView userId="alex" items={[row()]} />)
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(postMessage).not.toHaveBeenCalled()
+      hidden = true
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(postMessage).toHaveBeenCalledTimes(1)
+      unmount() // it's the same still
+      await act(async () => {})
+      expect(postMessage).toHaveBeenCalledTimes(1)
+
+      render(<ShoppingListView userId="alex" items={[row()]} roomId="r1" />).unmount()
+      await act(async () => {})
+      expect(postMessage).toHaveBeenCalledTimes(2)
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'keep', path: '/rooms/r1/shopping-list' })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(postMessage).toHaveBeenCalledTimes(2)
+    })
+
+    it('waits for the list to settle after what they did, while they’re on it', async () => {
+      render(<ShoppingListView userId="alex" items={[row()]} />)
+      await act(async () => { vi.advanceTimersByTime(2000) })
+      postMessage.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: 'shop.removeItem' }))
+      await act(async () => {})
+      expect(removeItemAction).toHaveBeenCalled()
+      expect(postMessage).not.toHaveBeenCalled()
+    })
+
+    it('is asked for again when what they did is answered only after they’ve left', async () => {
+      let answer!: (a: object) => void
+      vi.mocked(removeItemAction).mockImplementation(() => new Promise((res) => { answer = res }))
+      const { unmount } = render(<ShoppingListView userId="alex" items={[row()]} />)
+      fireEvent.click(screen.getByRole('button', { name: 'shop.removeItem' }))
+      window.dispatchEvent(new Event(LEAVING))
+      unmount()
+      await act(async () => {})
+      expect(postMessage).toHaveBeenCalledTimes(1)
+      await act(async () => answer({}))
+      expect(postMessage).toHaveBeenCalledTimes(2)
+      expect(postMessage).toHaveBeenLastCalledWith(KEEP)
+    })
   })
 
   describe('catching up with the server', () => {

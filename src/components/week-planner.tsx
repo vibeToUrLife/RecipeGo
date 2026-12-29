@@ -22,6 +22,8 @@ import {
   addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, removePlanEntriesAction, setPlanEntryEatenAction, updatePlanEntryAction,
 } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
+import { listPath } from '@/lib/nav-pages'
+import { keepForOffline } from '@/lib/offline-list'
 import { useRequest } from '@/lib/use-request'
 import { WeekStartSelector } from '@/components/week-start-selector'
 import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
@@ -191,7 +193,9 @@ export function WeekPlanner({
       const left = res.missing ? t('plan.mealsLeftOut', { n: res.missing }) : undefined
       if (!res.meals) { toast.info(left ?? t('plan.nothingToAdd')); return }
       toast.success(t('plan.addedMeals', { n: res.meals }), { description: left })
-      if (stillHere()) router.push(roomId ? `/rooms/${roomId}/shopping-list` : '/shopping-list')
+      const list = listPath(roomId)
+      if (stillHere()) router.push(list)
+      else keepForOffline(list)
     })
   }
 

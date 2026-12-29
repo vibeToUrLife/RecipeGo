@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { RoomRealtime, PlanRealtime } from '@/components/room-realtime'
+import { RoomRealtime, OwnRealtime } from '@/components/room-realtime'
 
 // --- mocks ---
 const refresh = vi.fn(async () => ({}))
@@ -117,7 +117,7 @@ describe('a connection that comes late, or ends', () => {
 
   // The token ran out in a tab left in the background, where nothing renews it.
   it('connects again, as whoever is signed in by then, when the server closes it', async () => {
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await settle()
     getSession.mockResolvedValue({ data: { session: { access_token: 'newer', user: { id: 'user-1' } } } })
     subscribeCb!('CLOSED')
@@ -132,7 +132,7 @@ describe('a connection that comes late, or ends', () => {
 
   it('keeps trying while there’s no signal to renew the token with', async () => {
     getSession.mockResolvedValue({ data: { session: null }, error: new Error('Failed to fetch') })
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await vi.advanceTimersByTimeAsync(15_000)
     expect(channels).toEqual([])
     getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } }, error: null })
@@ -141,7 +141,7 @@ describe('a connection that comes late, or ends', () => {
   })
 
   it('stops once the page is left', async () => {
-    const { unmount } = render(<PlanRealtime />)
+    const { unmount } = render(<OwnRealtime />)
     await settle()
     subscribeCb!('CLOSED')
     unmount()
@@ -157,7 +157,7 @@ describe('nobody signed in', () => {
   it('isn’t asked about again and again', async () => {
     vi.useFakeTimers()
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(getSession).toHaveBeenCalledTimes(1)
     expect(channels).toEqual([])
@@ -165,9 +165,9 @@ describe('nobody signed in', () => {
   })
 })
 
-describe('PlanRealtime', () => {
+describe('OwnRealtime', () => {
   it("listens to the signed-in user's own planned meals", async () => {
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     expect(setAuth).toHaveBeenCalledWith('tok')
     expect(channels).toEqual([['plan:user-1', { config: { private: true } }]])
@@ -175,7 +175,7 @@ describe('PlanRealtime', () => {
   })
 
   it('re-pulls the plan once for a burst of changes, such as a meal ticked as eaten elsewhere', async () => {
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
 
     vi.useFakeTimers()
@@ -189,14 +189,14 @@ describe('PlanRealtime', () => {
 
   it('opens no channel when no one is signed in', async () => {
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(getSession).toHaveBeenCalled())
     await act(async () => {}) // let the subscribe step that follows the session run
     expect(channels).toEqual([])
   })
 
   it('removes the channel on unmount', async () => {
-    const { unmount } = render(<PlanRealtime />)
+    const { unmount } = render(<OwnRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     unmount()
     expect(removeChannel).toHaveBeenCalledWith(channel)
@@ -230,7 +230,7 @@ describe('coming back to the page', () => {
   })
 
   it('but not after a moment away', async () => {
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     vi.useFakeTimers()
     setVisibility('hidden')
@@ -242,7 +242,7 @@ describe('coming back to the page', () => {
   })
 
   it('catches up on coming back online', async () => {
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     vi.useFakeTimers()
     window.dispatchEvent(new Event('online'))
@@ -262,7 +262,7 @@ describe('coming back to the page', () => {
     afterEach(() => delete (navigator as unknown as Record<string, unknown>).onLine)
 
     const unlock = async () => {
-      render(<PlanRealtime />)
+      render(<OwnRealtime />)
       await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
       vi.useFakeTimers()
       setVisibility('hidden')
@@ -305,8 +305,19 @@ describe('coming back to the page', () => {
       expect(refresh).toHaveBeenCalledTimes(2)
     })
 
-    it("doesn't ask again when the server answered, but not with the page (signed out, say)", async () => {
+    // A 502, 503 or 504: something on the way gave up.
+    it('tries again when the server couldn’t be reached', async () => {
       refresh.mockRejectedValueOnce(new Error('An unexpected response was received from the server.'))
+      await unlock()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(refresh).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['signed out', new Error('signed-out')],
+      ['an error of its own', Object.assign(new Error('An error occurred in the Server Components render.'), { digest: '123' })],
+    ])("doesn't ask again when the server answered, but not with the page: %s", async (_what, error) => {
+      refresh.mockRejectedValueOnce(error)
       await unlock()
       await vi.advanceTimersByTimeAsync(60_000)
       expect(refresh).toHaveBeenCalledTimes(1)
@@ -323,7 +334,7 @@ describe('coming back to the page', () => {
 
   it('leaves a page with nothing to watch (no one signed in) alone', async () => {
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<PlanRealtime />)
+    render(<OwnRealtime />)
     await waitFor(() => expect(getSession).toHaveBeenCalled())
     await act(async () => {})
     vi.useFakeTimers()

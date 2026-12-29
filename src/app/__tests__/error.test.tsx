@@ -1,5 +1,5 @@
 import type { ContextType } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ErrorBoundary as NextErrorBoundary } from 'next/dist/client/components/error-boundary'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,8 +23,24 @@ describe('the error page', () => {
   it('reloads by itself, over the welcome animation’s colour, rather than asking for a retry', () => {
     const { container } = render(<ErrorBoundary error={boom} reset={vi.fn()} retry={vi.fn()} />)
     expect(recover.reload).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('.splash-cover')).toBeInTheDocument()
+    // A <main>: a page with none is taken for blank, and loaded anew.
+    expect(container.querySelector('main.splash-cover')).toBeInTheDocument()
     expect(screen.queryByText('error.retry')).toBeNull()
+  })
+
+  // A phone may call the reload off. The colour then stayed, with nothing to press.
+  it.each([
+    ['', () => <ErrorBoundary error={boom} reset={vi.fn()} retry={vi.fn()} />, 'error.retry'],
+    [' of the layout itself', () => <GlobalError error={boom} />, '重新载入 · Reload'],
+  ])('shows the error%s after all when the reload gets nowhere', async (_which, Page, button) => {
+    vi.useFakeTimers()
+    render(<Page />, Page.name === '' ? { container: document.documentElement } : undefined)
+    await act(async () => { vi.advanceTimersByTime(29_999) })
+    expect(screen.queryByRole('button', { name: button })).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(1) })
+    expect(screen.getByRole('button', { name: button })).toBeInTheDocument()
+    expect(recover.reload).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
   })
 
   it('shows the error, with Retry, only once reloading has been tried enough', () => {

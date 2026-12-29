@@ -617,14 +617,14 @@ $$;
 grant execute on function public.get_shareable_recipe(uuid) to authenticated;
 
 -- ========== 6. LIVE PAGES ==========
--- An open page follows what others change in its room, and one's own plan what
--- one changes on another device. The database itself tells them, on a channel of
--- their own for each room, and for each person's own plan, that something has
--- changed. Not what: the page asks the server for itself again, which knows who
--- may see what.
+-- An open page follows what others change in its room, and one's own plan and
+-- shopping list what one changes on another device. The database itself tells
+-- them, on a channel of their own for each room, and for each person ("plan:"),
+-- that something has changed. Not what: the page asks the server for itself
+-- again, which knows who may see what.
 
--- Who may listen: a room's members to the room's channel, and everyone to that
--- of their own plan. Supabase asks as they join it, and again now and then.
+-- Who may listen: a room's members to the room's channel, and everyone to their
+-- own. Supabase asks as they join it, and again now and then.
 create policy "hear of changes" on realtime.messages for select to authenticated using (
   extension = 'broadcast' and (
     (select realtime.topic()) = 'plan:' || (select auth.uid())
@@ -669,7 +669,7 @@ begin
     ('room_members',        '''room:'' || room_id'),
     ('room_invites',        '''room:'' || room_id'),
     ('recipes',             '''room:'' || room_id'),
-    ('shopping_list_items', '''room:'' || room_id'),
+    ('shopping_list_items', 'coalesce(''room:'' || room_id, ''plan:'' || user_id)'),
     ('room_pantry_items',   '''room:'' || room_id'),
     ('meal_plan_entries',   'coalesce(''room:'' || room_id, ''plan:'' || user_id)')
   ) as t(table_name, channel) loop

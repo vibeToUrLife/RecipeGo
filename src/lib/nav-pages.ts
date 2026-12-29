@@ -9,6 +9,9 @@ export interface NavPage {
   label: string
 }
 
+// Your own shopping list, or a room's.
+export const listPath = (roomId?: string | null) => `${roomId ? `/rooms/${roomId}` : ''}/shopping-list`
+
 export function navPages(roomId: string | null): NavPage[] {
   const base = roomId ? `/rooms/${roomId}` : ''
   return [
@@ -16,7 +19,7 @@ export function navPages(roomId: string | null): NavPage[] {
     { href: base || '/?home=1', label: 'nav.recipes' },
     { href: `${base}/plan`, label: 'nav.plan' },
     { href: `${base}/cook`, label: 'nav.ingredients' },
-    { href: `${base}/shopping-list`, label: 'nav.shoppingList' },
+    { href: listPath(roomId), label: 'nav.shoppingList' },
     ...(roomId ? [{ href: `${base}/members`, label: 'rooms.members' }] : []),
   ]
 }

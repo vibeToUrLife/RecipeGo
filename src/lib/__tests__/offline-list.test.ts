@@ -4,11 +4,14 @@ import {
   forgetOfflineLists,
   forgetTick,
   keepForOffline,
+  keepNow,
+  keepOnceSettled,
   keepOnlyRooms,
   rememberTick,
   sendTick,
   sendUnsentTicks,
   sentTicks,
+  ticksSettled,
   unsentTicks,
   useOnline,
   useSentTicks,
@@ -62,6 +65,17 @@ describe('ticks kept on the phone', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
+  // With no list open here, nobody was listening: the next tick made here was
+  // saved over those of the other tab.
+  it('are picked up from another tab with no list open in this one, too', () => {
+    renderHook(() => useUnsentTicks(ALEX)).unmount()
+    rememberTick(ALEX, 'here', true)
+    localStorage.setItem(`${KEY}:alex`, JSON.stringify({ here: true, there: true }))
+    window.dispatchEvent(new StorageEvent('storage', { key: `${KEY}:alex` }))
+    rememberTick(ALEX, 'here too', true)
+    expect(unsentTicks(ALEX)).toEqual({ here: true, there: true, 'here too': true })
+  })
+
   it('are picked up from another tab of the app', () => {
     const { result } = renderHook(() => useUnsentTicks(ALEX))
     expect(result.current).toEqual({})
@@ -105,6 +119,22 @@ describe('sendUnsentTicks', () => {
     await sendUnsentTicks(ALEX, send)
 
     expect(send.mock.calls).toEqual([['a', true], ['a', false]])
+    expect(unsentTicks(ALEX)).toEqual({})
+  })
+
+  // Kept from before, sent again as it's ticked twice more, and the app closed
+  // before the last of those was there: it was forgotten with the first.
+  it('keeps one made meanwhile till that has arrived, though it’s the same', async () => {
+    rememberTick(ALEX, 'a', true)
+    const answers: ((a: object) => void)[] = []
+    const send = vi.fn(() => new Promise<object>((res) => { answers.push(res) }))
+    const all = sendUnsentTicks(ALEX, send)
+    void sendTick(ALEX, 'a', false, send)
+    const last = sendTick(ALEX, 'a', true, send)
+    await act(async () => answers[0]({}))
+    expect(unsentTicks(ALEX)).toEqual({ a: true })
+    for (const n of [1, 2, 3]) await act(async () => answers[n]({}))
+    await Promise.all([all, last])
     expect(unsentTicks(ALEX)).toEqual({})
   })
 
@@ -206,6 +236,19 @@ describe('sendTick', () => {
     expect(unsentTicks(ALEX)).toEqual({})
   })
 
+  it('can be waited for, those on their way arriving or being kept', async () => {
+    let settled = false
+    await ticksSettled() // none
+    void sendTick(ALEX, 'a', true, send)
+    void sendTick(ALEX, 'b', true, send)
+    void ticksSettled().then(() => { settled = true })
+    await asked[0].answer({})
+    expect(settled).toBe(false)
+    await asked[1].answer(noSignal)
+    expect(settled).toBe(true)
+    expect(unsentTicks(ALEX)).toEqual({ b: true })
+  })
+
   it('goes by the last tick of an item, however the one before it fared', async () => {
     void sendTick(ALEX, 'a', true, send)
     void sendTick(ALEX, 'a', false, send)
@@ -305,12 +348,52 @@ describe('messages to the service worker', () => {
     expect(postMessage).toHaveBeenNthCalledWith(3, { type: 'forget' })
   })
 
+  // The last thing added at home has to be on the copy opened in the shop.
+  it('ask it to keep a list once it has settled, or is left', async () => {
+    vi.useFakeTimers()
+    const kept: string[] = []
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { ready: Promise.resolve({ active: { postMessage: ({ path }: { path: string }) => kept.push(path) } }) },
+      configurable: true,
+    })
+    const after = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); return kept.splice(0) }
+    try {
+      keepOnceSettled('/a')
+      expect(await after(1500)).toEqual([])
+      keepOnceSettled('/a') // changed again
+      expect(await after(1999)).toEqual([])
+      expect(await after(1)).toEqual(['/a'])
+      expect(await after(10_000)).toEqual([])
+
+      keepOnceSettled('/a')
+      keepNow() // left
+      expect(await after(0)).toEqual(['/a'])
+      keepNow()
+      expect(await after(10_000)).toEqual([])
+
+      keepOnceSettled('/a')
+      await after(1500)
+      keepNow() // put away, and picked up again
+      keepOnceSettled('/a')
+      expect(await after(1999)).toEqual(['/a'])
+      expect(await after(1)).toEqual(['/a'])
+
+      keepOnceSettled('/a')
+      keepOnceSettled('/b') // on to another list
+      expect(await after(0)).toEqual(['/a'])
+      expect(await after(2000)).toEqual(['/b'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('do nothing where there is no service worker', () => {
     expect('serviceWorker' in navigator).toBe(false)
     expect(() => {
       keepForOffline('/shopping-list')
       keepOnlyRooms([])
       forgetOfflineLists()
+      keepNow()
     }).not.toThrow()
   })
 })

@@ -205,8 +205,8 @@ const reading = (kept, none) => within(READ_MS, kept, () => none).catch(() => no
 const keptIn = (cacheName, request) => reading(caches.match(request, { cacheName }))
 const keptLists = () => reading(caches.open(PAGES).then((pages) => pages.keys()), [])
 
-// When the signal last proved too weak: a list was too long in coming, or a
-// page broke off half way. For a while after, a kept list is opened at once
+// When the signal last proved too weak: a page was too long in coming, or one
+// broke off half way. For a while after, a kept list is opened at once
 // rather than waited for again; it catches up by itself.
 let weakAt = 0
 const patience = () => (Date.now() - weakAt < WEAK_MS ? 0 : SLOW_MS)
@@ -246,19 +246,27 @@ function page({ href }, fresh) {
   return within(LATE_MS, fresh, async () => {
     if (again || !(await keptLists()).length) return fresh
     gaveUpOn = href
+    weakAt = Date.now()
     return offlinePage()
   }).catch(() => offlinePage())
 }
 
-// One fetch per list at a time, however many changes ask for it.
+// One fetch per list at a time, however many changes ask for it. Asked for
+// meanwhile, it's fetched once more after that: the one under way may be from
+// before the last of them.
 const keeping = new Map()
+const keepAgain = new Set()
 function keep(path) {
-  if (!keeping.has(path)) {
+  if (keeping.has(path)) keepAgain.add(path)
+  else {
     const since = forgotten
     keeping.set(path, fetch(path, { credentials: 'same-origin' })
       .then((response) => store(path, response, since))
       .catch(() => {})
-      .finally(() => keeping.delete(path)))
+      .then(() => {
+        keeping.delete(path)
+        return keepAgain.delete(path) && keep(path)
+      }))
   }
   return keeping.get(path)
 }
@@ -291,10 +299,13 @@ function storeWelcome(response, since) {
   return storing
 }
 
+// At once, whatever is still being fetched to be kept, which can take for ever
+// on a weak signal; and again after that, as it may have been kept since.
 function forget() {
   forgotten++
-  storing = storing.then(() => Promise.all([caches.delete(PAGES), caches.delete(FILES), caches.delete(SHELL)])).catch(() => {})
-  return storing
+  const everything = () => Promise.all([PAGES, FILES, SHELL].map((name) => caches.delete(name))).catch(() => {})
+  storing = storing.then(everything)
+  return Promise.all([everything(), storing])
 }
 
 // A page as the server drew it: not a redirect (to the login page, say), nor
@@ -312,12 +323,30 @@ async function keepList(path, response) {
   const html = await response.text()
   if (!html.includes(PAGE_END)) return // it broke off
   const pages = await caches.open(PAGES)
-  // Marked as a copy, for the list to know to catch up once there's a signal
-  // (components/shopping-list-view.tsx).
-  if (html.includes('data-shopping-list')) await pages.put(path, new Response(html.replace('<html', '<html data-kept'), response))
-  else if (html.includes('<meta name="robots" content="noindex"')) await pages.delete(path)
+  if (html.includes('data-shopping-list')) {
+    // Its files come first. After a new version they're all new, and with the
+    // signal gone before they're here, the copy there is, with its own, is the
+    // better one.
+    if (!(await fetchFiles(html)) && (await pages.match(path))) return
+    // Marked as a copy, for the list to know to catch up once there's a signal
+    // (components/shopping-list-view.tsx).
+    await pages.put(path, new Response(html.replace('<html', '<html data-kept'), response))
+  } else if (html.includes('<meta name="robots" content="noindex"')) await pages.delete(path)
   else return
   await keepFiles()
+}
+
+// Keeps the files a page needs that aren't kept yet. False if the signal goes.
+async function fetchFiles(html) {
+  const files = await caches.open(FILES)
+  const all = await Promise.all([...new Set(html.match(BUILT_FILE))].map(async (path) => {
+    const file = new URL(path, self.location.origin).href
+    if (await files.match(file)) return true
+    const fetched = await fetch(file).catch(() => null)
+    if (fetched?.ok) await files.put(file, fetched)
+    return fetched !== null
+  }))
+  return all.every(Boolean)
 }
 
 async function keepWelcome(response) {
@@ -425,11 +454,17 @@ function welcomePage(html) {
 // So it loads what's at the address it's given; and, once there's a signal
 // again, what was asked for in the first place. The phone only says so when it
 // had none at all: after a weak one it's this that finds out, or they press the
-// button (opened from a home screen, there's none of the browser's).
-const OFFLINE_SCRIPT = `const again = () => location.reload()
+// button (opened from a home screen, there's none of the browser's). While a
+// page is on its way, that one or a list tapped here, it's let be: asking anew
+// would call it off, and one that's slow in coming would never be there.
+const OFFLINE_SCRIPT = `let since = -Infinity
+const onItsWay = () => performance.now() - since < 60_000
+const again = () => { since = performance.now(); location.reload() }
 for (const what of ['popstate', 'online']) addEventListener(what, again)
 document.querySelector('button').onclick = again
-setInterval(() => document.hidden || fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok && again(), () => {}), 5000)`
+addEventListener('click', (e) => { if (e.target.closest('a')) since = performance.now() })
+addEventListener('pageshow', () => { since = -Infinity })
+setInterval(() => document.hidden || onItsWay() || fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok && !onItsWay() && again(), () => {}), 5000)`
 
 async function offlinePage() {
   const links = []

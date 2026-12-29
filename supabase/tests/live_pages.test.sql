@@ -1,11 +1,11 @@
 -- supabase/tests/live_pages.test.sql
 -- pgTAP: open pages are told when something in their room, or on their own
--- plan, has changed: once for each change, without saying what, and no one else.
+-- plan or shopping list, has changed: once for each change, without saying what, and no one else.
 --
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(32);
+select plan(35);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password,
@@ -81,11 +81,16 @@ update public.rooms set name = 'Second' where id = 'd5000000-0000-0000-0000-0000
 select is( pg_temp.told(), 'room 2 x1', 'the room gets another name' );
 
 insert into public.recipes (id, user_id, title) values ('f5000000-0000-0000-0000-000000000002', 'a5000000-0000-0000-0000-000000000001', 'Soup');
-insert into public.shopping_list_items (user_id, name) values ('a5000000-0000-0000-0000-000000000001', 'salt');
-select is( pg_temp.told(), 'nothing', 'no page waits for one''s own recipes and list' );
+select is( pg_temp.told(), 'nothing', 'no page waits for one''s own recipes' );
+insert into public.shopping_list_items (id, user_id, name) values ('e5000000-0000-0000-0000-000000000002', 'a5000000-0000-0000-0000-000000000001', 'salt');
+select is( pg_temp.told(), 'owner''s plan x1', 'one''s own list has a channel, that of one''s plan' );
+update public.shopping_list_items set checked = true where id = 'e5000000-0000-0000-0000-000000000002';
+select is( pg_temp.told(), 'owner''s plan x1', 'for what''s ticked' );
+delete from public.shopping_list_items where id = 'e5000000-0000-0000-0000-000000000002';
+select is( pg_temp.told(), 'owner''s plan x1', 'and taken off too' );
 insert into public.meal_plan_entries (user_id, recipe_id, plan_date, meal_slot, servings)
   values ('a5000000-0000-0000-0000-000000000001', 'f5000000-0000-0000-0000-000000000002', '2026-12-28', 'lunch', 2);
-select is( pg_temp.told(), 'owner''s plan x1', 'but one''s own plan has its channel' );
+select is( pg_temp.told(), 'owner''s plan x1', 'and one''s own plan has it' );
 
 select is(
   (select count(*) from realtime.messages m join already using (id)

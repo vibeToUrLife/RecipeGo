@@ -13,6 +13,8 @@ vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({ getPlannedRecipeAction: vi.fn() }))
 vi.mock('@/app/shopping-list/actions', () => ({ addToListAction: vi.fn() }))
+const keepForOffline = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/offline-list', () => ({ keepForOffline }))
 
 const recipe = (roomId: string | null = null): RecipeWithChildren => ({
   id: 'r1',
@@ -80,6 +82,7 @@ describe('RecipeViewDialog shopping-list button', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'detail.addToList' }))
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/rooms/room-1/shopping-list'))
+    expect(keepForOffline).not.toHaveBeenCalled() // which the list sees to
   })
 
   // On a weak signal they've closed it, or gone to another page, by the time it's
@@ -94,5 +97,7 @@ describe('RecipeViewDialog shopping-list button', () => {
     expect(toast.success).toHaveBeenCalledWith('detail.addedToList')
     expect(push).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+    // The copy kept of the list for the shop has to have it, though.
+    expect(keepForOffline.mock.calls).toEqual([['/shopping-list']])
   })
 })

@@ -14,12 +14,13 @@ import { attempt } from '@/lib/attempt'
 import { useRequest } from '@/lib/use-request'
 import { catchUp } from '@/lib/catch-up'
 import { isComposing } from '@/lib/ime'
+import { listPath } from '@/lib/nav-pages'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { listAmount } from '@/lib/units'
 import { uuid } from '@/lib/uuid'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
 import { normalizeIng, type AtHome } from '@/lib/cook/match'
-import { keepForOffline, sendTick, sendUnsentTicks, unsentTicks, useOnline, useSentTicks, useUnsentTicks } from '@/lib/offline-list'
+import { keepForOffline, keepNow, keepOnceSettled, sendTick, sendUnsentTicks, ticksSettled, unsentTicks, useOnline, useSentTicks, useUnsentTicks } from '@/lib/offline-list'
 import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
 import { setPantryItemAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
@@ -94,8 +95,15 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     useMemo(() => new Map(atHome.map((i) => [normalizeIng(i.name), i.amount])), [atHome]),
     (now, key: string) => new Map([...now].filter(([k]) => k !== key)),
   )
-  const [, start] = useRequest()
   const rid = roomId ?? null
+  const path = listPath(rid)
+  const [, request] = useRequest()
+  // Answered only once they've gone on to another page, what's done here isn't
+  // in the copy kept of the list for offline.
+  const start = (run: () => Promise<void>) => request(async (stillHere) => {
+    await run()
+    if (!stillHere()) keepForOffline(path)
+  })
 
   // Waiting ticks go when there's a signal: on opening the list, when the phone
   // comes back online, and every 20 seconds while any are left (a weak signal
@@ -117,11 +125,19 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   }, [online, anyWaiting])
 
   // The service worker keeps a copy of this list to open with no signal, fetched
-  // afresh once it has settled after each change.
+  // afresh once it has settled after each change, or they leave it: for another
+  // page, or with the phone put away.
+  useEffect(() => keepOnceSettled(path), [items, path])
   useEffect(() => {
-    const timer = setTimeout(() => keepForOffline(location.pathname), 2000)
-    return () => clearTimeout(timer)
-  }, [items])
+    const putAway = () => {
+      if (document.visibilityState === 'hidden') keepNow()
+    }
+    document.addEventListener('visibilitychange', putAway)
+    return () => {
+      document.removeEventListener('visibilitychange', putAway)
+      keepNow()
+    }
+  }, [])
 
   // Opened from a copy kept for offline (with no signal, or one too weak to
   // bring the list in time), or back online after a while without, it may be
@@ -207,16 +223,17 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   function complete() {
     start(async () => {
       setOptimistic((prev) => prev.filter((i) => !i.checked))
-      try {
-        // The server finishes the items it knows are ticked, so ticks still
-        // waiting on this phone go first.
+      const done = await attempt(async () => {
+        // The server finishes the items it knows are ticked, so ticks on their
+        // way there go first, and those still waiting on this phone.
+        await ticksSettled()
         await sendUnsentTicks(userId, toggleItemAction)
         if (items.some((i) => i.id in unsentTicks(userId))) throw new Error('Ticks not sent yet')
-        const { saved = 0, cleared = 0 } = await completeShoppingAction(rid)
-        toast.success(saved > 0 ? t(rid ? 'shop.doneSavedRoom' : 'shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
-      } catch {
-        toast.error(t('shop.completeFailed'))
-      }
+        return completeShoppingAction(rid)
+      }, t('shop.completeFailed'))
+      if (!done) return
+      const { saved = 0, cleared = 0 } = done
+      toast.success(saved > 0 ? t(rid ? 'shop.doneSavedRoom' : 'shop.doneSavedFood', { n: saved }) : t('shop.doneCleared', { n: cleared }))
     })
   }
 

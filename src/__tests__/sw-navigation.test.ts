@@ -135,11 +135,11 @@ describe('the service worker opening pages', () => {
     // Opened, and its script run.
     const opened = async (fetch = vi.fn()) => {
       const page = await (await worker().open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
-      const heard: Record<string, () => void> = {}
+      const heard: Record<string, (event?: unknown) => void> = {}
       const button: { onclick?: () => void } = {}
       const phone = { hidden: false, querySelector: () => button }
       const reload = vi.fn()
-      const listen = (type: string, handler: () => void) => { heard[type] = handler }
+      const listen = (type: string, handler: (event?: unknown) => void) => { heard[type] = handler }
       new Function('addEventListener', 'location', 'document', 'fetch', page.match(/<script>([\s\S]*)<\/script>/)![1])(listen, { reload }, phone, fetch)
       expect(reload).not.toHaveBeenCalled()
       return { page, heard, button, phone, reload, fetch }
@@ -176,6 +176,56 @@ describe('the service worker opening pages', () => {
       expect(reload).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(5000)
       expect(reload).toHaveBeenCalledOnce()
+    })
+
+    // It used to load the page anew every five seconds, however far it had got:
+    // one that takes longer was never there.
+    describe('with a page on its way', () => {
+      const online = () => {
+        vi.useFakeTimers()
+        return opened(vi.fn(async () => ({ ok: true })))
+      }
+      const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000)
+
+      it('leaves it at that, for a minute', async () => {
+        const { fetch, reload } = await online()
+        await seconds(5)
+        expect(reload).toHaveBeenCalledTimes(1)
+        await seconds(55)
+        expect(reload).toHaveBeenCalledTimes(1)
+        expect(fetch).toHaveBeenCalledTimes(1) // nor asks for anything else on a weak signal
+        await seconds(10)
+        expect(reload).toHaveBeenCalledTimes(2)
+      })
+
+      it('doesn’t call off a list tapped, not even with a signal found just then', async () => {
+        const { heard, fetch, reload } = await online()
+        let found = (_: { ok: boolean }) => {}
+        fetch.mockReturnValueOnce(new Promise((resolve) => { found = resolve }))
+        await seconds(5)
+        heard.click({ target: { closest: (what: string) => (what === 'a' ? {} : null) } })
+        found({ ok: true })
+        await seconds(50)
+        expect(reload).not.toHaveBeenCalled()
+      })
+
+      it('goes on looking after a tap on anything else, and on coming back to it', async () => {
+        const { heard, reload } = await online()
+        heard.click({ target: { closest: () => null } })
+        await seconds(5)
+        expect(reload).toHaveBeenCalledTimes(1)
+        heard.pageshow()
+        await seconds(5)
+        expect(reload).toHaveBeenCalledTimes(2)
+      })
+
+      it('tries again when asked to all the same', async () => {
+        const { heard, button, reload } = await online()
+        await seconds(5)
+        button.onclick!()
+        heard.online()
+        expect(reload).toHaveBeenCalledTimes(3)
+      })
     })
   })
 
@@ -349,6 +399,93 @@ describe('the service worker opening pages', () => {
     expect(await (await open('/shopping-list', noSignal())).text()).toContain('购物清单')
   })
 
+  // One added to it a moment ago, and another right after: the copy under way was
+  // from before that.
+  it('fetches a list once more when it has changed again meanwhile', async () => {
+    const { fetch, fire, open } = await phone()
+    fetch.mockClear()
+    let answer = (_: Response) => {}
+    fetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const keep = () => fire('message', { data: { type: 'keep', path: '/shopping-list' } })
+    const first = keep()
+    const second = keep(), third = keep()
+    fetch.mockResolvedValueOnce(html(list('and butter', 'mine')))
+    answer(html(list('bread', 'mine')))
+    await Promise.all([first, second, third])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(await (await open('/shopping-list', noSignal())).text()).toContain('and butter')
+
+    fetch.mockResolvedValueOnce(html(list('nothing left', 'mine')))
+    await keep()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(await (await open('/shopping-list', noSignal())).text()).toContain('nothing left')
+  })
+
+  // A new version of the app has other files. With the signal gone before they
+  // had come, the list opened bare and dead in the shop.
+  describe('a list after a new version', () => {
+    const gone = async () => { throw new TypeError('Failed to fetch') }
+    const newer = () => Promise.resolve(html(list('购物清单 anew', 'new')))
+
+    it('stays as it was, with its files, till the new ones are here', async () => {
+      const { fetch, open, files } = await phone()
+      fetch.mockImplementationOnce(gone)
+      await open('/shopping-list', newer())
+      expect(await (await open('/shopping-list', noSignal())).text()).not.toContain('anew')
+      expect(files()).toContain(`${ORIGIN}/_next/static/chunks/mine.js`)
+
+      await open('/shopping-list', newer())
+      expect(await (await open('/shopping-list', noSignal())).text()).toContain('anew')
+      expect(files()).toEqual([`${ORIGIN}/_next/static/chunks/room.js`, `${ORIGIN}/_next/static/chunks/new.js`])
+    })
+
+    it('is kept all the same where one of its files isn’t there at all', async () => {
+      const { fetch, open } = await phone()
+      fetch.mockImplementation(async () => new Response('Not found', { status: 404 }))
+      await open('/shopping-list', newer())
+      expect(await (await open('/shopping-list', noSignal())).text()).toContain('anew')
+    })
+
+    it('is kept without them where there’s no other: bare, it can still be read', async () => {
+      const { open, files } = worker({ fetch: vi.fn(gone) }) as unknown as Awaited<ReturnType<typeof phone>>
+      void files
+      await open('/shopping-list', newer())
+      expect(await (await open('/shopping-list', noSignal())).text()).toContain('anew')
+    })
+  })
+
+  // Signed out: the next one to use the phone may be someone else.
+  it('forgets the lists at once, whatever is still being fetched, and what that brings', async () => {
+    const { fetch, fire, open, pages } = await phone()
+    let come = (_: Response) => {}
+    fetch.mockReturnValueOnce(new Promise((resolve) => { come = resolve }))
+    const opening = open('/shopping-list', Promise.resolve(html(list('购物清单 anew', 'new'))))
+    await vi.waitFor(() => expect(fetch).toHaveBeenLastCalledWith(`${ORIGIN}/_next/static/chunks/new.js`))
+    const forgotten = fire('message', { data: { type: 'forget' } })
+    await vi.waitFor(() => expect(pagesLeft()).toEqual([]))
+    come(new Response('new()'))
+    await Promise.all([opening, forgotten])
+    expect(pagesLeft()).toEqual([])
+    function pagesLeft() {
+      try { return pages() } catch { return [] } // no cache at all any more
+    }
+  })
+
+  it('forgets a list too that was still arriving then', async () => {
+    const { caches, fire, open } = await phone()
+    const [start, end] = whole(list('购物清单 anew', 'mine')).split(/(?= anew)/).map((part) => new TextEncoder().encode(part))
+    let body!: ReadableStreamDefaultController
+    const arriving = new Response(new ReadableStream({ start: (c) => { body = c; c.enqueue(start) } }), { headers: { 'Content-Type': 'text/html' } })
+    const opening = open('/shopping-list', Promise.resolve(arriving))
+    await new Promise((resolve) => setTimeout(resolve)) // the worker is reading it by now
+    const forgotten = fire('message', { data: { type: 'forget' } })
+    await vi.waitFor(() => expect(caches.stores.size).toBe(0))
+    body.enqueue(end)
+    body.close()
+    await Promise.all([opening, forgotten])
+    expect(caches.stores.size).toBe(0)
+  })
+
   it('lets go of the list of a room that’s gone, once told so', async () => {
     const { open, pages, files } = await phone()
     await open('/rooms/r1/shopping-list', Promise.resolve(html(NO_SUCH_ROOM)))
@@ -442,6 +579,8 @@ describe('the service worker opening pages', () => {
       expect(await soFar(opening)).toBe('waiting')
       await seconds(1)
       expect(await soFar(opening)).toContain('<a href="/rooms/r1/shopping-list">Southbay Kitchen — 购物清单</a>')
+      // Tapped there, it's opened at once: it's known by now what the signal's like.
+      expect(await soFar(ask('/rooms/r1/shopping-list', never()))).toContain('Southbay Kitchen')
 
       // Which it does from there, for as long as it takes.
       const again = ask('/?launch', new Promise((come) => setTimeout(() => come(html('the recipes')), 30_000)))

@@ -401,7 +401,8 @@ deleted somewhere, and by filtering on a guess (`name=eq.milk`) find out whether
 out and confirmed on a local Supabase; no setting closes it.
 
 ### 3b. The database's side (`migrations/20261227150000_tell_open_pages.sql`)
-- **One channel for each room, `room:<id>`, and one for each person's own plan, `plan:<user id>`.**
+- **One channel for each room, `room:<id>`, and one for each person, `plan:<user id>`**, for their
+  own plan and, since `20261229120000_own_list_live.sql`, their own shopping list.
 - **Triggers** on `rooms`, `room_members`, `room_invites`, `recipes`, `shopping_list_items`,
   `room_pantry_items` and `meal_plan_entries`, all running `tell_open_pages()`. They run once for each **statement**, not
   each row, and look at the rows it changed (its transition tables) to see whose channels to tell:
@@ -409,14 +410,15 @@ out and confirmed on a local Supabase; no setting closes it.
   A message leaves with the transaction that sent it: nothing is said of a change that's rolled
   back.
 - **The policy "hear of changes"** on `realtime.messages`: a room's channel is for its members, a
-  plan's for whose plan it is. There's no policy for sending, so no one but the database can.
+  person's for them alone. There's no policy for sending, so no one but the database can.
 - If telling the pages fails, the change is saved all the same.
 - The rows aren't published any more: `20261227160000_stop_publishing_rows.sql` took the tables out
   of `supabase_realtime`, after the site had moved over, which is why it's a migration of its own.
 - `supabase/tests/live_pages.test.sql` checks all of this, in CI too.
 
 ### 3c. The client flow (`components/room-realtime.tsx`, invisible `null`-rendering subscribers)
-`RoomRealtime` is mounted by the layout of a room's pages, `PlanRealtime` by that of your own plan.
+`RoomRealtime` is mounted by the layout of a room's pages, `OwnRealtime` by those of your own plan
+and your own shopping list.
 Both only name their channel; `refreshOnChange()` does the rest:
 1. **Auth the socket:** `getSession()`, then `supabase.realtime.setAuth(access_token)`. The token is
    what the policy sees you by.
@@ -502,8 +504,8 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,970 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 305 checks on a real database (who may do what, saves, limits,
+- **1,995 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 308 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -612,6 +614,11 @@ no slower. These were wrong:
 | **Cooking two dishes** | Cooking mode kept the place in one recipe only | One for each, for the evening (`cooking-place.ts`) |
 | **Back** | From a room to your own recipes, it led to the room again if anything had been changed there | To your own (`remember-collection.tsx`) |
 | **Photos** | On an older iPhone, a big photo went up as it was, or not at all | It's made smaller there too (`image-upload.tsx`) |
+| **The page for no signal** | It tried again every five seconds, and called off its own last try each time: on a weak signal the page never came. A list tapped there opened no sooner | It leaves a page that's on its way alone for a minute; a list kept on the phone opens at once (`public/sw.js`) |
+| **The copy for the shop** | What was added at home just before the phone went into the pocket wasn't in it. After an update of the app it could lose its files, and opened bare. Signed out with no signal, the lists could still be opened | Taken when the list is left or the phone put away; the old one stays until the new one is whole; signing out takes them away at once (`offline-list.ts`, `public/sw.js`) |
+| **"Done shopping"** | Pressed right after an untick, it took that item away too; with its answer lost, it was said to have failed | It waits for the ticks before it, and shows what the server has (`shopping-list-view.tsx`) |
+| **Two devices** | Your own shopping list, open on two of them, showed what was done on the other only after leaving it and coming back. After an error of the server's, live updates stopped | Within a second, as in rooms; it joins again (`20261229120000_own_list_live.sql`, `room-realtime.tsx`) |
+| **The error page** | It loaded the page twice, or stood there in one colour for good | Once, and after half a minute it says what's wrong (`use-recovery.ts`) |
 
 Left as they are, knowingly:
 - An item whose adding was saved but whose answer was lost, added again by hand, counts twice.

@@ -18,6 +18,8 @@ vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string) => k,
   useLocale: () => 'en',
 }))
+const keepForOffline = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/offline-list', () => ({ keepForOffline }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock('@/app/plan/actions', () => ({
   addWeekToShoppingListAction: vi.fn(),
@@ -658,6 +660,7 @@ describe('WeekPlanner adding the week to the shopping list', () => {
     vi.mocked(addWeekToShoppingListAction).mockReset()
     for (const say of [toast.success, toast.error, toast.info]) vi.mocked(say).mockClear()
     push.mockClear()
+    keepForOffline.mockClear()
   })
 
   it('says how many meals went, and goes to the list', async () => {
@@ -667,6 +670,7 @@ describe('WeekPlanner adding the week to the shopping list', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/rooms/room-1/shopping-list'))
     expect(addWeekToShoppingListAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
     expect(toast.success).toHaveBeenCalledWith('plan.addedMeals', { description: undefined })
+    expect(keepForOffline).not.toHaveBeenCalled() // which the list sees to
   })
 
   it('leaves them where they are once they’ve gone to another page', async () => {
@@ -678,6 +682,8 @@ describe('WeekPlanner adding the week to the shopping list', () => {
     await act(async () => answer({ meals: 2, missing: 0 }))
     expect(toast.success).toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
+    // The copy kept of the list for the shop has to have them, though.
+    expect(keepForOffline.mock.calls).toEqual([['/shopping-list']])
   })
 
   // A room's recipe that someone has since moved to their own used to fail the

@@ -1,21 +1,13 @@
 'use client'
-import { useEffect, useSyncExternalStore } from 'react'
-import { canReloadToRecover, reloadToRecover } from '@/lib/recover'
-
-const never = () => () => {}
+import { useRecovery } from '@/lib/use-recovery'
 
 // A failure in the root layout itself, which app/error.tsx sits inside and so
 // can't catch. It takes the layout's place, so it brings its own page, and no
 // stylesheet or language: it reloads like app/error.tsx does, over the welcome
-// animation's terracotta, and only after two tries in a minute says so, in both
+// animation's terracotta, and only when that doesn't help says so, in both
 // languages.
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
-  const reloading = useSyncExternalStore(never, canReloadToRecover, () => true)
-
-  useEffect(() => {
-    console.error(error)
-    if (reloading) reloadToRecover()
-  }, [error, reloading])
+  const reloading = useRecovery(error)
 
   return (
     <html lang="zh">
