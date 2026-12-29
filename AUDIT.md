@@ -502,8 +502,8 @@ nothing from then on, until December: now it joins again, with a new token.
   resolved-IP layer (C1).
 - **Host-header hardening** on the internal-recipe shortcut (`route.ts` uses the proxy-set host, not
   the client `Host`).
-- **1,792 passing tests** (128 at the audit) over the logic, the components, the server actions
-  and the service worker, and 303 checks on a real database (who may do what, saves, limits,
+- **1,923 passing tests** (128 at the audit) over the logic, the components, the server actions
+  and the service worker, and 305 checks on a real database (who may do what, saves, limits,
   photos, realtime); clean separation of `lib/` helpers.
 - **Graceful import degradation** — failures fall back to manual entry, saying why (L7), rather
   than erroring.
@@ -565,6 +565,44 @@ Left as they are, knowingly:
   from a cache for some hours.
 - A meal ticked as eaten is faded to 30%, less than small text should have: that's what tells it
   from the rest at a glance.
+
+---
+
+## 8. Random testing, 28 Dec 2026
+
+Everything §7 changed, and what was added after it (invitations by link, shared ingredients,
+pasted recipes, filters, the bar at the foot of a phone's screen), put through what nobody thinks
+to try. Made-up input for whatever works something out, in the hundreds of thousands. Random
+operations on the database, as each kind of person who could make one, and many at the same
+moment. Random taps, typing and drags in a real browser, from a small phone to a computer, in both
+languages, alone and three people at once. And all that again on a signal that's slow, breaks off
+half way, loses answers or lets nothing through, and on a server that keeps failing. Every page and
+dialog was measured on screens from 280 to 1,920 px, light and dark, with ordinary names and with
+the longest there can be. This is what it found; all of it is fixed, with a test unless it only
+shows on a real screen.
+
+| Area | What was wrong | What it does now |
+|---|---|---|
+| **Ticks in the shop** | Ticks made in a hurry on a weak signal were lost when the app was closed right after; one still on its way could undo a newer one made with no signal | Kept on the phone until the server has them; an item's last tick is the one that counts (`offline-list.ts`) |
+| **The shopping list** | An item just added couldn't be ticked, changed or taken off until the server had answered; very little of something was put down as 0 | It has its id from the start (`20261228150000_item_ids.sql`); never less than 0.01 |
+| **A weak signal** | Where the phone says it's connected and nothing gets through, the list kept for that was never shown; a page the signal went in the middle of stood there half drawn, or blank, and one of the app's files that didn't come left the page dead; a change whose answer was lost was said to have failed, when it had been saved | The kept list after a few seconds, and at once from then on; the page loads again, wherever it broke off, as soon as that helps; it's brought up to date with what the server has (`public/sw.js`, `missing-files.ts`, `catch-up.ts`) |
+| **Blank pages** | A link tapped while Next.js was still fetching its page ahead waited for that. If it failed, the page was blank, for good; if it hung, none opened | The tap calls that off, and the page is asked for anew; any that's blank all the same is loaded again (`fetched-ahead.ts`, `never-blank.tsx`) |
+| **A full phone** | Where the phone's storage was full, or couldn't be read, the app didn't open at all, even with a good signal | It opens as if nothing were kept there (`public/sw.js`) |
+| **Leaving in a hurry** | A recipe's heart pressed just before going to another page wasn't saved, and "Something went wrong" was said there. Next.js hands what's to be saved on to a page that can do it, `/`, and that sent it on to the room used last | Only visits are sent on from there (`src/utils/supabase/middleware.ts`) |
+| **Dragging a meal** | Pressed on a page still gliding from a swipe, the meal couldn't be taken anywhere: the page went along with the finger | The page is held meanwhile (`use-carry.ts`) |
+| **Dates** | Phones differ in how they write "Mon 28 Dec". Where that wasn't how the server does, the browser threw the plan away and drew it again | Written by the app itself (`week.ts`) |
+| **Long names** | On a computer, a room's name of some 22 letters or more pushed the app's own out of the header; an ingredient of one long word made its page wider than the phone; and a screen of 280 px left the names on the shopping list 40 of them | It's cut short there and whole in the menu it opens; ingredients wrap; the − and + make way |
+| **Pasted recipes** | 100,000 blank lines, or punctuation marks, held the page up for a long time; headings with nothing under them passed for a recipe | Read in no time; that's no recipe |
+| **Smaller** | "Try again" on the error page did nothing; the wheel made the page wider while turning; the smallest buttons were hard to hit; "Baker'S Yeast"; cooking mode's ingredients weren't a dialog to a screen reader, and the headings on the members' page skipped a level; the plan was printed with the grips for dragging on it, and long names cut off | Fixed |
+
+Left as they are, knowingly:
+- An item whose adding was saved but whose answer was lost, added again by hand, counts twice.
+- Of two people who press "Copy last week" or "Random fill" within a tenth of a second, both get
+  their meals in. Undo takes one's away again.
+- Several things pressed in the very moment the browser itself leaves the app: those still waiting
+  their turn go with it.
+- A message at the foot of the screen covers what's under it for the four seconds it's there.
+- Of a shopping list with more than a thousand items, the first thousand are shown.
 
 ---
 *The first audit was read-only: it wrote this report and changed nothing else.*

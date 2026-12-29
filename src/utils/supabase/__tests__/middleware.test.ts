@@ -102,6 +102,13 @@ describe('opening "/" in the room used last', () => {
     expect(state.asked).toHaveLength(0)
   })
 
+  // A recipe's heart, pressed on the way to another page: Next.js hands it to "/".
+  it('lets through what is to be saved there', async () => {
+    const headers = { 'next-action': 'abc', 'x-action-forwarded': '1', cookie: `last_collection=${ROOM}` }
+    const res = await updateSession(new NextRequest('http://localhost/', { method: 'POST', headers }))
+    expect(res.status).toBe(200)
+    expect(goesTo(res)).toBeNull()
+  })
 })
 
 describe('signed out', () => {

@@ -34,6 +34,10 @@ describe('mergeIngredients', () => {
     expect(mergeIngredients([sixth])[0].totalQuantity).toBe(0.17)
   })
 
+  it('leaves none of them at 0 for being so little', () => {
+    expect(mergeIngredients([{ name: 'saffron', quantity: 0.004, unit: 'g', recipeId: 'r1' }])[0].totalQuantity).toBe(0.01)
+  })
+
   it('splits a group when units are inconvertible', () => {
     const out = mergeIngredients([
       { name: 'flour', quantity: 100, unit: 'g', recipeId: 'r1' },

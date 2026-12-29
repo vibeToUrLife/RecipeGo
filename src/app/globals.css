@@ -152,6 +152,11 @@ html[data-carrying] * {
   -webkit-user-select: none !important;
   user-select: none !important;
 }
+/* And the page held, where the browser would scroll it along with the finger.
+   (It can still be scrolled from there.) */
+html[data-carrying="held"] {
+  overflow: hidden;
+}
 
 /* The welcome animation on opening the app (components/splash.tsx): the egg
    lands, the yolk drops in, the name rises (about 1.3s), and then it waits,

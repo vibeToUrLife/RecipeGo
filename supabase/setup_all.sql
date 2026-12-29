@@ -855,7 +855,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('shopping list ' || coalesce(p_room, v_me)::text, 0));
   for i in
     select * from jsonb_to_recordset(p_items)
-      as x(name text, quantity numeric, unit text, category text, is_food boolean, source_recipe_ids uuid[])
+      as x(id uuid, name text, quantity numeric, unit text, category text, is_food boolean, source_recipe_ids uuid[])
   loop
     select s.id into v_row
     from public.shopping_list_items s
@@ -877,9 +877,9 @@ begin
       where s.id = v_row;
     else
       insert into public.shopping_list_items
-        (name, total_quantity, unit, category, is_food, source_recipe_ids, room_id)
+        (id, name, total_quantity, unit, category, is_food, source_recipe_ids, room_id)
       values (
-        i.name, i.quantity, i.unit, coalesce(i.category, 'Other'), i.is_food,
+        coalesce(i.id, gen_random_uuid()), i.name, i.quantity, i.unit, coalesce(i.category, 'Other'), i.is_food,
         coalesce(i.source_recipe_ids, '{}'), p_room);
     end if;
   end loop;

@@ -6,7 +6,9 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorker } from "@/components/service-worker";
 import { Splash } from "@/components/splash";
 import { WatchAnswers } from "@/components/watch-answers";
+import { NeverBlank } from "@/components/never-blank";
 import { RememberTimeZone } from "@/components/remember-time-zone";
+import { MISSING_FILES_SCRIPT } from "@/lib/missing-files";
 import { WELCOMED_SCRIPT } from "@/lib/welcome";
 import { APPLE_WEB_APP_CAPABLE, launchStartupImages } from "@/lib/launch-screens";
 import { getLocale } from "@/lib/i18n-server";
@@ -51,6 +53,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         {/* Before anything paints: a session that has seen the welcome animation
             doesn't see it again (lib/welcome.ts). */}
         <script dangerouslySetInnerHTML={{ __html: WELCOMED_SCRIPT }} />
+        {/* And before a file of the app's can have failed to come. */}
+        <script dangerouslySetInnerHTML={{ __html: MISSING_FILES_SCRIPT }} />
         <I18nProvider locale={locale}>
           <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
             {/* After the theme's own script, so the dark theme's colour is set. */}
@@ -65,6 +69,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             />
             <ServiceWorker />
             <WatchAnswers />
+            <NeverBlank />
             <RememberTimeZone />
           </ThemeProvider>
         </I18nProvider>

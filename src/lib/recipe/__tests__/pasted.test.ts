@@ -27,7 +27,7 @@ describe('pastedRecipe', () => {
   })
 
   it('finds none where there is none', () => {
-    for (const text of ['', ' \n ', '今晚吃什么', 'See you at 7 then!', 'Ingredients', '材料：', '1. 2. 3.', '😋😋😋', 'Shall we make this one on Sunday? Dad says he’ll buy the chicken.']) {
+    for (const text of ['', ' \n ', '今晚吃什么', 'See you at 7 then!', 'Ingredients', '材料：', '1. 2. 3.', 'Ingredients\nStep 1\nStep 2', '材料\n第一步\n第二步', '😋😋😋', 'Shall we make this one on Sunday? Dad says he’ll buy the chicken.']) {
       expect(pastedRecipe(text), text).toBeNull()
     }
     // What people share from an app: a name, and a link to it.
@@ -58,14 +58,13 @@ describe('pastedRecipe', () => {
     expect(recipe.description!.length).toBeLessThanOrEqual(MAX_TEXT)
   })
 
-  // A row of the same emoji once took it longer than anyone would wait, and the
-  // rest of these are made to.
-  it('is quick, whatever it’s given', () => {
+  // A row of the same emoji once took it longer than anyone would wait, and so
+  // did empty lines; the rest of these are made to. With a Chinese character at
+  // the end, as without one there's much that needn't even be looked for.
+  it.each(['😋', '👨‍👩‍👧 ', '1️⃣', ' ', '\n', '\r\n', '- ', '**', '#a ', '蛋1个', '1个，', '一、', '材料：', '酱：', '1 cup ', 'a: ', '(', '【', 'https://a.b/', '!'])('is quick about any number of %j', (bit) => {
     const start = performance.now()
-    for (const bit of ['😋', '👨‍👩‍👧 ', '1️⃣', ' ', '\n', '- ', '**', '#a ', '蛋1个', '1个，', '一、', '材料：', '酱：', '1 cup ', 'a: ', '(', '【', 'https://a.b/']) {
-      const row = `1 ${bit.repeat(4000).slice(0, 4000)} x`
-      pastedRecipe(`${row}\n`.repeat(MAX_PASTED / 4000))
-    }
-    expect(performance.now() - start).toBeLessThan(10_000)
+    pastedRecipe(`1 ${bit.repeat(4000).slice(0, 4000)} 切\n`.repeat(MAX_PASTED / 4000))
+    pastedRecipe(`${bit.repeat(MAX_PASTED / bit.length - 1)}切`)
+    expect(performance.now() - start).toBeLessThan(3000)
   })
 })

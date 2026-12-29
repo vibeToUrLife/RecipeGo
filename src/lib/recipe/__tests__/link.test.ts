@@ -25,4 +25,13 @@ describe('linkIn', () => {
     expect([1, 2, 3].map(() => linkIn('see https://a.example'))).toEqual(Array(3).fill('https://a.example'))
     expect(linkIn('no link here')).toBeNull()
   })
+  it('passes over one that leads nowhere', () => {
+    expect(linkIn('http://, or was it https://a.example/x?')).toBe('https://a.example/x')
+    expect(linkIn('https://...')).toBeNull()
+  })
+  it('is quick about a long row of what ends a sentence', () => {
+    const start = performance.now()
+    expect(linkIn(`https://a.example/x${'!'.repeat(100_000)}去`)).toBe('https://a.example/x')
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
 })

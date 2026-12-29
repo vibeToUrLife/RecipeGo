@@ -22,6 +22,10 @@ const GLYPHS: ReadonlyArray<readonly [number, number, string]> = [
 // glyphs (⅓→⅜ is 0.042), so a value can never be pulled onto the wrong one.
 const TOLERANCE = 0.015
 
+// The least that's shown. A pinch meant for a hundred, cooked for one, is next
+// to nothing, but not nothing.
+const LEAST = 0.001
+
 function trimDecimal(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
 }
@@ -33,7 +37,8 @@ function trimDecimal(n: number): string {
  *   2     → "2"      0.35 → "0.35"   null → ""
  *
  * Anything that isn't close to a common fraction falls back to a trimmed
- * decimal, so no quantity is ever silently misreported.
+ * decimal, so no quantity is ever silently misreported; nor is a very small
+ * one ever a 0.
  */
 export function formatQuantity(q: number | null | undefined): string {
   if (q === null || q === undefined || !Number.isFinite(q)) return ''
@@ -42,6 +47,8 @@ export function formatQuantity(q: number | null | undefined): string {
 
   const whole = Math.floor(q)
   const frac = q - whole
+
+  if (q < TOLERANCE) return String(Number(Math.max(q, LEAST).toPrecision(1)))
 
   // Round away from a fraction that is really just a whole number (1.999 → 2).
   if (frac < TOLERANCE) return String(whole)

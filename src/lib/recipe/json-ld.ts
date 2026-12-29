@@ -24,7 +24,7 @@ export function findRecipe(blocks: string[]): JsonLdNode | null {
 }
 
 // 'Recipe', as such, with its address before it, or in a list with others.
-const isRecipe = (node: JsonLdNode) => [node['@type']].flat().some((type) => /(?:^|[/:#])Recipe$/.test(String(type)))
+const isRecipe = (node: JsonLdNode) => [node['@type']].flat().some((type) => typeof type === 'string' && /(?:^|[/:#])Recipe$/.test(type))
 
 export const ingredientsIn = (node: JsonLdNode) => node.recipeIngredient ?? node.ingredients // its name till 2016
 

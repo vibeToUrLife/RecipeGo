@@ -14,6 +14,8 @@ import type { Unit } from '@/lib/types'
 import type { Answer } from '@/lib/attempt'
 import { VALID_UNITS } from '@/lib/unit-options'
 import { MAX_QUANTITY, MAX_SERVINGS } from '@/lib/recipe/limits'
+import { listAmount } from '@/lib/units'
+import { isUuid } from '@/lib/is-uuid'
 import { getT } from '@/lib/i18n-server'
 import { notifyRoom } from '@/lib/push/send'
 
@@ -23,11 +25,11 @@ import { notifyRoom } from '@/lib/push/send'
 
 const MAX_NAME = 200
 
-// A quantity as it's stored, to two decimals; undefined for one that can't be.
+// A quantity as it's stored; undefined for one that can't be.
 function cleanQuantity(quantity: number | null): number | null | undefined {
   if (quantity === null) return null
   if (!Number.isFinite(quantity) || quantity < 0 || quantity > MAX_QUANTITY) return undefined
-  return Math.round(quantity * 100) / 100
+  return listAmount(quantity)
 }
 
 // A change to an item someone else has taken off the list meanwhile: the list
@@ -47,8 +49,10 @@ export async function addToListAction(recipeId: string, servings: number): Promi
   return {}
 }
 
-export async function toggleItemAction(id: string, checked: boolean): Promise<Answer> {
-  return stillThere(await setItemChecked(id, checked === true))
+// `at` is when, for a copy of the list kept on the phone to be told older by.
+export async function toggleItemAction(id: string, checked: boolean): Promise<Answer<{ at: number }>> {
+  const answer = await stillThere(await setItemChecked(id, checked === true))
+  return answer.error ? answer : { at: Date.now() }
 }
 
 export async function removeItemAction(id: string): Promise<Answer> {
@@ -70,9 +74,11 @@ export async function updateItemNameAction(id: string, name: string): Promise<An
   return stillThere(await setItemName(id, clean))
 }
 
+// `id` is what the page calls the item already, and changes it by from then on;
+// one left open since before it did that has none to give.
 export async function addShoppingItemAction(
   roomId: string | null,
-  input: { name: string; isFood: boolean; quantity: number | null; unit: Unit },
+  input: { id?: string; name: string; isFood: boolean; quantity: number | null; unit: Unit },
 ): Promise<Answer> {
   const name = input.name.trim()
   if (!name) return { error: (await getT())('shop.enterName') }
@@ -81,8 +87,8 @@ export async function addShoppingItemAction(
   if (quantity === undefined) return { error: (await getT())('shop.badQty') }
   // Only accept a known unit; anything else (or none) stores no unit.
   const unit: Unit = input.unit && VALID_UNITS.includes(input.unit) ? input.unit : null
-
-  await addShoppingItem({ name, isFood: input.isFood === true, quantity, unit, roomId })
+  const id = input.id && isUuid(input.id) ? input.id : undefined
+  await addShoppingItem({ id, name, isFood: input.isFood === true, quantity, unit, roomId })
   revalidatePath('/', 'layout')
   notifyRoom({ roomId, change: { kind: 'listItem', item: name } })
   return {}

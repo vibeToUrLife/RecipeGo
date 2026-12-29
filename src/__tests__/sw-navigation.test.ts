@@ -7,7 +7,9 @@ import { SPLASH_STARTED_KEY, WELCOMED_KEY } from '@/lib/welcome'
 // world: what it answers a navigation with, and what it asks the network for.
 const source = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8')
 const ORIGIN = 'https://recipego.test'
-const html = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+// A page, down to its end.
+const whole = (body: string) => (body.includes('</html>') ? body : `${body}</html>`)
+const html = (body: string) => new Response(whole(body), { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 
 type Req = string | { url: string }
 const href = (r: Req) => new URL(typeof r === 'string' ? r : r.url, ORIGIN).href
@@ -65,12 +67,32 @@ function worker({ fetch = vi.fn(async (r: Req): Promise<Response> => html(`fetch
     await Promise.all(waits)
     return response
   }
+  // The same, for a page that may never come: what the worker answers with, as
+  // soon as it does. With `headers`, what the app asks for itself when a link
+  // to a page is tapped (RSC), or on show (a prefetch).
+  const ask = (path: string, coming: Promise<Response>, headers?: Record<string, string>) => {
+    let answer: Promise<Response> | undefined
+    if (headers) fetch.mockImplementationOnce(() => coming)
+    handlers.fetch({
+      request: { method: 'GET', mode: headers ? 'cors' : 'navigate', url: ORIGIN + path, headers: new Headers(headers) },
+      preloadResponse: headers ? undefined : coming,
+      respondWith: (p: Promise<Response>) => { answer = p },
+      waitUntil: () => {},
+    })
+    return answer
+  }
+  // One of the site's built files, as a page asks for it.
+  const file = (path: string) => {
+    let answer: Promise<Response>
+    handlers.fetch({ request: { method: 'GET', mode: 'no-cors', url: ORIGIN + path }, respondWith: (p: Promise<Response>) => { answer = p } })
+    return answer!
+  }
   const fire = async (type: string, event: object) => {
     const waits: Promise<unknown>[] = []
     handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
   }
-  return { self, fetch, caches, activate, open, fire }
+  return { self, fetch, caches, activate, open, ask, file, fire }
 }
 
 describe('the service worker opening pages', () => {
@@ -95,38 +117,181 @@ describe('the service worker opening pages', () => {
   it('opens a page with what the browser fetched ahead, asking the server nothing more', async () => {
     const { fetch, open } = worker()
     const page = await open('/rooms/r1', Promise.resolve(html('Southbay Kitchen')))
-    expect(await page.text()).toBe('Southbay Kitchen')
+    expect(await page.text()).toBe(whole('Southbay Kitchen'))
     expect(fetch).not.toHaveBeenCalled()
   })
 
   it('fetches the page itself when nothing was fetched ahead (turned off, or not supported)', async () => {
     const off = worker()
-    expect(await (await off.open('/rooms/r1', Promise.resolve(undefined))).text()).toBe(`fetched ${ORIGIN}/rooms/r1`)
+    expect(await (await off.open('/rooms/r1', Promise.resolve(undefined))).text()).toBe(whole(`fetched ${ORIGIN}/rooms/r1`))
     expect(off.fetch).toHaveBeenCalledTimes(1)
 
     const unsupported = worker()
-    expect(await (await unsupported.open('/plan')).text()).toBe(`fetched ${ORIGIN}/plan`)
+    expect(await (await unsupported.open('/plan')).text()).toBe(whole(`fetched ${ORIGIN}/plan`))
     expect(unsupported.fetch).toHaveBeenCalledTimes(1)
   })
 
-  // Next.js puts a page's address in place before it finds there's no signal, so
-  // going back from the offline page may change only the address of that.
-  it.each(['popstate', 'online'])('the offline page loads what’s at its address, on %s', async (what) => {
+  describe('the offline page', () => {
+    // Opened, and its script run.
+    const opened = async (fetch = vi.fn()) => {
+      const page = await (await worker().open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
+      const heard: Record<string, () => void> = {}
+      const button: { onclick?: () => void } = {}
+      const phone = { hidden: false, querySelector: () => button }
+      const reload = vi.fn()
+      const listen = (type: string, handler: () => void) => { heard[type] = handler }
+      new Function('addEventListener', 'location', 'document', 'fetch', page.match(/<script>([\s\S]*)<\/script>/)![1])(listen, { reload }, phone, fetch)
+      expect(reload).not.toHaveBeenCalled()
+      return { page, heard, button, phone, reload, fetch }
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    // Next.js puts a page's address in place before it finds there's no signal,
+    // so going back from the offline page may change only the address of that.
+    it.each(['popstate', 'online'])('loads what’s at its address, on %s', async (what) => {
+      const { heard, reload } = await opened()
+      heard[what]()
+      expect(reload).toHaveBeenCalledOnce()
+    })
+
+    it('has a button to try again, as an app on the home screen has none of the browser’s', async () => {
+      const { page, button, reload } = await opened()
+      expect(page).toContain('<button type="button">重试 · Try again</button>')
+      button.onclick!()
+      expect(reload).toHaveBeenCalledOnce()
+    })
+
+    // After a weak signal, rather than none, the phone never says it's back.
+    it('finds out by itself that there’s a signal again, while it’s being looked at', async () => {
+      vi.useFakeTimers()
+      const { phone, reload, fetch } = await opened()
+      fetch.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ ok: false }).mockResolvedValue({ ok: true })
+      phone.hidden = true
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(fetch).not.toHaveBeenCalled()
+
+      phone.hidden = false
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(reload).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(reload).toHaveBeenCalledOnce()
+    })
+  })
+
+  describe('a page that breaks off half way', () => {
+    // What has come of it so far, and then the signal goes. Not every browser
+    // says that it did: the page may just seem to end.
+    const brokenOff = (soFar: string | string[], told = true) => {
+      const pieces = [soFar].flat()
+      return Promise.resolve(new Response(new ReadableStream({
+        async pull(controller) {
+          const piece = pieces.shift()
+          if (piece !== undefined) return controller.enqueue(new TextEncoder().encode(piece))
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          if (told) controller.error(new TypeError('network error'))
+          else controller.close()
+        },
+      }), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Kept': 'yes' } }))
+    }
+    const WHOLE = '<!DOCTYPE html><html lang="zh"><head><title>计划</title><style>.a>b{color:red}</style><link rel=icon href=\'/a.png\'/></head>' +
+      '<body class="a b"><!--$--><template id="B:0"></template><main><p title="a > b">Tom &amp; me</p><textarea name="x" class="y">1 < 2</textarea>' +
+      '<select><option value="1">一</option></select><svg viewBox="0 0 1 1"><title>x</title><path d="M0"/></svg><table><tbody><tr><td>1</td></tr></tbody></table></main>' +
+      '<script async="">self.__next_f.push([1,"a\\u003cb>"])</script></body>'
+    // The last script of a page, as the browser would run it: not one that got
+    // into something else, and is only part of its text.
+    const lastScript = (page: string) => [...new DOMParser().parseFromString(page, 'text/html').querySelectorAll('script')].at(-1)?.textContent ?? ''
+    afterEach(() => { vi.useRealTimers() })
+
+    // Otherwise it stands there for good, with nothing to tell the page.
+    const SOME = '<!DOCTYPE html><html lang="zh"><body><main><p>On its way</p><a href="/pl'
+    it.each([
+      ['the browser says so', SOME, true],
+      ['it says so of one that never got under way', '', true],
+      ['it seems to end there', SOME, false],
+    ])('is ended there, and loads again if the app never got going: %s', async (_, soFar, told) => {
+      for (const path of ['/plan', '/']) {
+        const page = await worker().open(path, brokenOff(soFar, told))
+        expect(page.status).toBe(200)
+        expect(page.headers.get('X-Kept')).toBe('yes')
+        const text = await page.text()
+        expect(text.startsWith(soFar)).toBe(true)
+        vi.useFakeTimers()
+        const run = (window: object) => {
+          const reload = vi.fn()
+          new Function('window', 'location', lastScript(text))(window, { reload })
+          vi.advanceTimersByTime(3000)
+          return reload
+        }
+        expect(run({})).toHaveBeenCalledOnce()
+        // Once it has, it sees to that (app/error.tsx).
+        expect(run({ __recipegoRunning: true })).not.toHaveBeenCalled()
+        vi.useRealTimers()
+      }
+    })
+
+    it('does so wherever it breaks off', async () => {
+      const [, added] = (await (await worker().open('/plan', brokenOff('…'))).text()).split('…')
+      const script = lastScript(added)
+      expect(script).toContain('location.reload()')
+      const places = [...WHOLE].map((_, i) => WHOLE.slice(0, i + 1))
+      expect(places.filter((soFar) => lastScript(soFar + added) !== script)).toEqual([])
+    })
+
+    it('is let be once all of it has come, in however many pieces', async () => {
+      // With something of the host's after it, say.
+      for (const page of [whole(WHOLE), `${whole(WHOLE)}\n<script src="/bar.js"></script>`]) {
+        expect(await (await worker().ask('/plan', brokenOff([...page])))!.text()).toBe(page)
+      }
+    })
+
+    // It goes on by itself, and loading it again would keep it from getting
+    // anywhere on a slow server (app/auth/callback/route.ts).
+    it('isn’t what a page that only leads on to another is', async () => {
+      const on = '<!doctype html><title>RecipeGo</title><script>location.replace(\'/login/new-password\' + location.hash)</script>'
+      expect(await (await worker().open('/auth/callback', brokenOff(on, false))).text()).toBe(on)
+    })
+
+    it.each([true, false])('leaves the list kept for the shop as it was', async (told) => {
+      const list = '<h1>购物清单</h1><div data-shopping-list="true">milk</div>'
+      const { open } = worker()
+      await open('/shopping-list', Promise.resolve(html(list)))
+      expect(await (await open('/shopping-list', brokenOff(list.slice(0, 50), told))).text()).toContain(list.slice(0, 50))
+      expect(await (await open('/shopping-list', Promise.reject(new TypeError('Failed to fetch')))).text()).toBe(whole(list))
+    })
+  })
+
+  it('passes on a redirect, an error of the server’s, or what isn’t a page, as it came', async () => {
     const { open } = worker()
-    const page = await (await open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
-    const heard: Record<string, () => void> = {}
-    const reload = vi.fn()
-    const listen = (type: string, handler: () => void) => { heard[type] = handler }
-    new Function('addEventListener', 'location', page.match(/<script>(.*)<\/script>/)![1])(listen, { reload })
-    expect(reload).not.toHaveBeenCalled()
-    heard[what]()
-    expect(reload).toHaveBeenCalledOnce()
+    for (const answer of [Response.redirect(`${ORIGIN}/login`), new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/html' } }), new Response('a picture', { headers: { 'Content-Type': 'image/png' } })]) {
+      expect(await open('/plan', Promise.resolve(answer))).toBe(answer)
+    }
+  })
+
+  it('asks again for one of the app’s files that didn’t come: a page is dead without them', async () => {
+    vi.useFakeTimers()
+    const noSignal = () => new TypeError('Failed to fetch')
+    const { fetch, file } = worker()
+    fetch.mockRejectedValueOnce(noSignal()).mockRejectedValueOnce(noSignal())
+    const came = file('/_next/static/chunks/main.js')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await (await came).text()).toContain(`fetched ${ORIGIN}/_next/static/chunks/main.js`)
+    expect(fetch).toHaveBeenCalledTimes(3)
+
+    // Not for ever.
+    fetch.mockClear()
+    fetch.mockRejectedValue(noSignal())
+    const never = expect(file('/_next/static/chunks/main.js')).rejects.toThrow('Failed to fetch')
+    await vi.advanceTimersByTimeAsync(60_000)
+    await never
+    expect(fetch).toHaveBeenCalledTimes(3)
+    vi.useRealTimers()
   })
 
   it('shows the offline page when the page can’t come, fetched ahead or not', async () => {
     const { fetch, open } = worker({ fetch: vi.fn(async () => { throw new TypeError('Failed to fetch') }) })
-    expect(await (await open('/rooms/r1', Promise.reject(new TypeError('Failed to fetch')))).text()).toContain('没有网络 · Offline')
-    expect(await (await open('/plan')).text()).toContain('没有网络 · Offline')
+    expect(await (await open('/rooms/r1', Promise.reject(new TypeError('Failed to fetch')))).text()).toContain('没有网络，或信号太弱 · Offline')
+    expect(await (await open('/plan')).text()).toContain('没有网络，或信号太弱 · Offline')
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -138,7 +303,7 @@ describe('the service worker opening pages', () => {
         throw new TypeError('Failed to fetch')
       }),
     })
-    const list = '<h1>Southbay Kitchen — 购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list.js"></script>'
+    const list = whole('<h1>Southbay Kitchen — 购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list.js"></script>')
     expect(await (await open('/rooms/r1/shopping-list', Promise.resolve(html(list)))).text()).toBe(list)
     // The page itself wasn't fetched a second time: only the file it needs.
     expect(fetch.mock.calls.map(([r]) => href(r))).toEqual([`${ORIGIN}/_next/static/chunks/list.js`])
@@ -155,9 +320,16 @@ describe('the service worker opening pages', () => {
     expect((await open('/rooms/r1/shopping-list', gone)).status).toBe(404)
   })
 
+  it('marks the copy it keeps of a list, for the list to know it may be behind', async () => {
+    const list = '<!DOCTYPE html><html lang="zh"><h1>购物清单</h1><div data-shopping-list="true"></div></html>\n'
+    const { open } = worker()
+    expect(await (await open('/shopping-list', Promise.resolve(html(list)))).text()).toBe(list)
+    expect(await (await open('/shopping-list', Promise.reject(new TypeError('Failed to fetch')))).text()).toBe(list.replace('<html', '<html data-kept'))
+  })
+
   // Both come as an ordinary answer: the page was on its way before the list
   // was asked for.
-  const FAILED = '<main>…</main><template data-dgst="757380000"></template>'
+  const FAILED = whole('<main>…</main><template data-dgst="757380000"></template>')
   const NO_SUCH_ROOM = '<main>…</main><meta name="robots" content="noindex"/>'
   const list = (what: string, file: string) => `<h1>${what}</h1><ul data-shopping-list="true"></ul><script src="/_next/static/chunks/${file}.js"></script>`
   const noSignal = () => Promise.reject(new TypeError('Failed to fetch'))
@@ -183,6 +355,157 @@ describe('the service worker opening pages', () => {
     expect(pages()).toEqual([`${ORIGIN}/shopping-list`])
     expect(files()).toEqual([`${ORIGIN}/_next/static/chunks/mine.js`])
     expect(await (await open('/rooms/r1/shopping-list', noSignal())).text()).not.toContain('Southbay Kitchen')
+  })
+
+  // The phone has a signal, and nothing gets through: a page neither comes nor
+  // fails, for as long as a minute.
+  describe('a signal too weak for anything to come', () => {
+    const never = () => new Promise<Response>(() => {})
+    const TAPPED = { RSC: '1' }
+    // What has been answered by now, if anything has.
+    const soFar = async (answer: Promise<Response> | undefined) => {
+      let come: Response | undefined
+      answer!.then((response) => { come = response })
+      await vi.advanceTimersByTimeAsync(0)
+      return !come ? 'waiting' : come.type === 'error' ? 'failed' : come.clone().text()
+    }
+    const inShop = async () => {
+      const w = await phone()
+      vi.useFakeTimers({ now: Date.now() })
+      return w
+    }
+    const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000)
+    afterEach(() => { vi.useRealTimers() })
+
+    it('opens the copy of a list after a few seconds, and at once from then on', async () => {
+      const { ask } = await inShop()
+      const first = ask('/shopping-list', never())
+      await seconds(5)
+      expect(await soFar(first)).toBe('waiting')
+      await seconds(1)
+      expect(await soFar(first)).toContain('购物清单')
+      expect(await soFar(ask('/rooms/r1/shopping-list', never()))).toContain('Southbay Kitchen')
+
+      // It may be better by now.
+      await seconds(60)
+      expect(await soFar(ask('/shopping-list', never()))).toBe('waiting')
+    })
+
+    // The app then loads the page itself, which gets the copy.
+    it('has the app give up on a list tapped to after as long', async () => {
+      const { ask } = await inShop()
+      const tapped = ask('/shopping-list', never(), TAPPED)
+      await seconds(5)
+      expect(await soFar(tapped)).toBe('waiting')
+      await seconds(1)
+      expect(await soFar(tapped)).toBe('failed')
+      expect(await soFar(ask('/shopping-list', never()))).toContain('购物清单')
+    })
+
+    it('leaves alone what comes in time, a list there’s no copy of, and what’s fetched ahead', async () => {
+      const { ask } = await inShop()
+      expect(await soFar(ask('/shopping-list', Promise.resolve(html('what’s on it')), TAPPED))).toBe(whole('what’s on it'))
+      await seconds(60)
+      expect(await soFar(ask('/shopping-list', Promise.resolve(html('what’s on it')), TAPPED))).toBe(whole('what’s on it'))
+
+      const none = ask('/rooms/r2/shopping-list', never(), TAPPED)
+      await seconds(60)
+      expect(await soFar(none)).toBe('waiting')
+      for (const ahead of ['Next-Router-Prefetch', 'Next-Router-Segment-Prefetch']) {
+        expect(ask('/shopping-list', never(), { ...TAPPED, [ahead]: '1' })).toBeUndefined()
+      }
+      expect(ask('/plan', never(), TAPPED)).toBeUndefined()
+    })
+
+    it('opens the copy of a list that last broke off half way', async () => {
+      const { ask, open } = await phone()
+      const broken = new Response(new ReadableStream({ pull: (controller) => controller.error(new TypeError('network error')) }), { headers: { 'Content-Type': 'text/html' } })
+      await (await open('/shopping-list', Promise.resolve(broken))).text()
+      expect(await (await ask('/shopping-list', never()))!.text()).toContain('购物清单')
+    })
+
+    it('waits for a list after a page they left before all of it had come', async () => {
+      const { ask } = await inShop()
+      const coming = new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('<html><h1>计划</h1>')) })
+      const page = (await ask('/plan', Promise.resolve(new Response(coming, { headers: { 'Content-Type': 'text/html' } }))))!.body!.getReader()
+      await page.read()
+      await seconds(1)
+      page.cancel()
+      await seconds(1)
+      expect(await soFar(ask('/shopping-list', never()))).toBe('waiting')
+    })
+
+    it('shows the lists there are in place of any other page, and goes on trying for that one', async () => {
+      const { ask } = await inShop()
+      const opening = ask('/?launch', never())
+      await seconds(9)
+      expect(await soFar(opening)).toBe('waiting')
+      await seconds(1)
+      expect(await soFar(opening)).toContain('<a href="/rooms/r1/shopping-list">Southbay Kitchen — 购物清单</a>')
+
+      // Which it does from there, for as long as it takes.
+      const again = ask('/?launch', new Promise((come) => setTimeout(() => come(html('the recipes')), 30_000)))
+      await seconds(29)
+      expect(await soFar(again)).toBe('waiting')
+      await seconds(1)
+      expect(await soFar(again)).toBe(whole('the recipes'))
+
+      // Opened anew after that, it's as the first time.
+      const anew = ask('/?launch', never())
+      await seconds(10)
+      expect(await soFar(anew)).toContain('<a href="/rooms/r1/shopping-list">')
+    })
+
+    it('waits for the page when there’s no list to show', async () => {
+      vi.useFakeTimers()
+      const opening = worker().ask('/?launch', never())
+      await seconds(60)
+      expect(await soFar(opening)).toBe('waiting')
+    })
+  })
+
+  // Its storage full, say. The app is in the worker's hands, so what it can't
+  // read must never be what keeps the app from opening.
+  describe.each([
+    ['can’t be read', async () => { throw new DOMException('Failed to read from disk', 'UnknownError') }],
+    ['neither comes nor fails', () => new Promise<never>(() => {})],
+  ])('what’s kept on the phone %s', (_, broken) => {
+    const unreadable = (fetch?: ReturnType<typeof vi.fn<(r: Req) => Promise<Response>>>) => {
+      vi.useFakeTimers({ now: Date.now() })
+      const w = worker({ fetch })
+      Object.assign(w.caches, { open: broken, match: broken, keys: broken, delete: broken })
+      return w
+    }
+    const text = async (answer: Promise<Response> | undefined) => {
+      const response = answer!.then((r) => r.text())
+      await vi.advanceTimersByTimeAsync(20_000)
+      return response
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    it('opens everything from the network', async () => {
+      const { ask, file } = unreadable()
+      for (const path of ['/', '/?launch', '/recipes/1', '/shopping-list']) {
+        expect(await text(ask(path, Promise.resolve(html(`the page ${path}`))))).toBe(whole(`the page ${path}`))
+      }
+      expect(await text(ask('/shopping-list', Promise.resolve(html('what’s on it')), { RSC: '1' }))).toBe(whole('what’s on it'))
+      expect(await text(file('/_next/static/app.js'))).toContain(`fetched ${ORIGIN}/_next/static/app.js`)
+    })
+
+    it('says so when there’s no signal either', async () => {
+      const { ask } = unreadable(vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      for (const path of ['/', '/recipes/1', '/shopping-list']) {
+        expect(await text(ask(path, Promise.resolve(undefined as unknown as Response)))).toContain('Offline')
+      }
+    })
+
+    it('still takes over', async () => {
+      const { self, activate } = unreadable()
+      const active = activate()
+      await vi.advanceTimersByTimeAsync(20_000)
+      await active
+      expect(self.clients.claim).toHaveBeenCalled()
+    })
   })
 
   it('keeps the lists of the rooms they’re in now, and their own', async () => {
@@ -264,19 +587,19 @@ describe('the welcome animation, from the service worker', () => {
 
   it('opens the page itself without a copy, or with its stylesheet gone', async () => {
     const none = worker({ fetch: site() })
-    expect(await (await none.open('/', Promise.resolve(html('the room')))).text()).toBe('the room')
+    expect(await (await none.open('/', Promise.resolve(html('the room')))).text()).toBe(whole('the room'))
 
     const unstyled = worker({ fetch: site() })
     await unstyled.open('/rooms/r1', Promise.resolve(html(PAGE)))
     unstyled.caches.stores.get('files-v1')!.delete(`${ORIGIN}/_next/static/chunks/app.css`)
-    expect(await (await unstyled.open('/', Promise.resolve(html('the room')))).text()).toBe('the room')
+    expect(await (await unstyled.open('/', Promise.resolve(html('the room')))).text()).toBe(whole('the room'))
   })
 
   it('answers nothing but opening the app with it', async () => {
     const { open } = worker({ fetch: site() })
     await open('/rooms/r1', Promise.resolve(html(PAGE)))
     for (const path of ['/?launch', '/?home', '/rooms/r1', '/plan']) {
-      expect(await (await open(path, Promise.resolve(html(`page ${path}`)))).text()).toBe(`page ${path}`)
+      expect(await (await open(path, Promise.resolve(html(`page ${path}`)))).text()).toBe(whole(`page ${path}`))
     }
   })
 

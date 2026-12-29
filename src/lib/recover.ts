@@ -1,4 +1,3 @@
-'use client'
 import { WELCOMED_KEY } from '@/lib/welcome'
 
 // When something fails in a way a fresh copy of the page fixes, the page
@@ -11,9 +10,9 @@ import { WELCOMED_KEY } from '@/lib/welcome'
 // Twice at most in a minute. Past that something's wrong that reloading won't
 // fix (the database down, say), and the error shows after all. And not at all
 // if this tab can't keep count, as then it could reload for ever.
-const KEY = 'recipego:recovering'
-const WINDOW_MS = 60_000
-const TRIES = 2
+export const RECOVERING_KEY = 'recipego:recovering'
+export const WINDOW_MS = 60_000
+export const TRIES = 2
 
 type Tries = { first: number; count: number }
 
@@ -28,7 +27,7 @@ function tries(): Tries | null {
   try {
     sessionStorage.setItem('recipego:can-count', '1')
     sessionStorage.removeItem('recipego:can-count')
-    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Tries | null
+    const saved = JSON.parse(sessionStorage.getItem(RECOVERING_KEY) ?? 'null') as Tries | null
     return saved && Date.now() - saved.first < WINDOW_MS ? saved : { first: Date.now(), count: 0 }
   } catch {
     return null
@@ -45,7 +44,7 @@ export function reloadToRecover(): boolean {
   const t = tries()
   if (!t || t.count >= TRIES) return false
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ first: t.first, count: t.count + 1 }))
+    sessionStorage.setItem(RECOVERING_KEY, JSON.stringify({ first: t.first, count: t.count + 1 }))
     sessionStorage.removeItem(WELCOMED_KEY)
   } catch {
     return false

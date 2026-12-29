@@ -84,17 +84,19 @@ function Wheel({ recipes, spinning, setSpinning }: { recipes: LibraryRecipe[]; s
 
   return (
     <div className="mx-auto max-w-sm space-y-6">
-      <div className="relative mx-auto aspect-square w-full">
+      {/* What turns is a square, whose unseen corners would reach over the button
+          below, taking its taps, and past the edge of a phone's screen: the box
+          round it cuts them off. */}
+      <div className="relative mx-auto aspect-square w-full overflow-hidden">
         {/* fixed pointer at the top, pointing into the wheel */}
         <div
           className="absolute left-1/2 top-0 z-10 -translate-x-1/2"
           style={{ width: 0, height: 0, borderLeft: '11px solid transparent', borderRight: '11px solid transparent', borderTop: '18px solid var(--primary)' }}
           aria-hidden
         />
-        {/* rotating wheel: a square, whose unseen corners reach over the button
-            below as it turns, so they mustn't take the taps meant for it */}
+        {/* rotating wheel */}
         <div
-          className="pointer-events-none h-full w-full drop-shadow"
+          className="h-full w-full drop-shadow"
           style={{
             transform: `rotate(${rotation}deg)`,
             transition: spinning ? 'transform 4.2s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',

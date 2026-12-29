@@ -8,10 +8,10 @@ import { CartIcon } from '@/components/icons'
 
 export default async function ShoppingListPage() {
   const supabase = await createClient()
-  const [items, atHome, { data: { user } }, t] = await Promise.all([getShoppingList(), listPantry(), supabase.auth.getUser(), getT()])
-  // When this was rendered, so a copy kept for offline can tell it's old.
+  // When this was read, so a copy kept for offline can tell it's old.
   // eslint-disable-next-line react-hooks/purity -- a server page renders once per request
   const renderedAt = Date.now()
+  const [items, atHome, { data: { user } }, t] = await Promise.all([getShoppingList(), listPantry(), supabase.auth.getUser(), getT()])
   return (
     <>
       <AppNav />

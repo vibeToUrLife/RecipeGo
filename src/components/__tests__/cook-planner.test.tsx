@@ -54,6 +54,12 @@ describe('what there is at home', () => {
     await saved()
   })
 
+  // Kept in small letters, and spelt as no recipe of theirs does.
+  it('gives each word a capital, and only words', () => {
+    render(planner({ 'baker’s yeast': null, "confectioner's sugar": null, 'crème fraîche': null, jalapeños: null, 'half-and-half': null, '2% milk': null, 鸡蛋: null }))
+    expect(shown().sort()).toEqual(['2% Milk', 'Baker’s Yeast', "Confectioner's Sugar", 'Crème Fraîche', 'Half-And-Half', 'Jalapeños', '鸡蛋'])
+  })
+
   it('is the room’s in a room', async () => {
     render(planner({ eggs: '3' }, { roomId: 'room-1' }))
     expect(screen.getByText('cook.roomIngredients')).toBeInTheDocument()

@@ -37,7 +37,7 @@ function plain(text: string): string {
     .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => c.normalize('NFKC'))
     .replace(/(?:\d\uFE0F?\u20E3\uFE0F?)+/g, (keys) => ` ${keys.replace(/\D/g, '')}. `)
     .replaceAll('\u{1F51F}', ' 10. ') // ten has one of its own
-    .replace(/^(\s*\d{1,2})。/gm, '$1. ')
+    .replace(/^([^\S\n]*\d{1,2})。/gm, '$1. ')
     .replace(/[❶-❿➀-➉➊-➓⓵-⓾⑴-⒇]/g, (c) => {
       const from = [...'❶➀➊⓵⑴'].findLast((first) => first <= c && c.charCodeAt(0) < first.charCodeAt(0) + 20)!
       return String.fromCharCode('①'.charCodeAt(0) + c.charCodeAt(0) - from.charCodeAt(0))
@@ -480,9 +480,8 @@ export function pastedRecipe(pasted: string): ImportedRecipe | null {
   if (items.length + steps.length < 2 && !(steps.length && lengthOf(steps[0]) > SENTENCE)) return null
   const isPage = page || rows.findIndex((row) => row.kind === 'ingredients') > 8
   const name = (isPage && pageTitle(rows, above, items)) || titleIn(top, items) || /^([^:：]{2,30})[:：]/.exec(listed[0]?.text ?? '')?.[1]
-  return {
-    ...normalizeRecipe({ name, ...factsIn([...top, ...rows.filter((row) => row.kind), ...listed]), recipeIngredient: items, recipeInstructions: steps }, linkIn(pasted) ?? ''),
-    description: page ? '' : notes.join('\n').slice(0, MAX_TEXT),
-    pasted: true,
-  }
+  const recipe = normalizeRecipe({ name, ...factsIn([...top, ...rows.filter((row) => row.kind), ...listed]), recipeIngredient: items, recipeInstructions: steps }, linkIn(pasted) ?? '')
+  // Headings and numbers with nothing to them: Step 1, Step 2.
+  if (!recipe.ingredients.length && !recipe.instructions.length) return null
+  return { ...recipe, description: page ? '' : notes.join('\n').slice(0, MAX_TEXT), pasted: true }
 }

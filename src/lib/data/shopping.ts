@@ -37,8 +37,9 @@ export async function getShoppingList(roomId: string | null = null): Promise<Sho
   })
 }
 
-// Something to go on a list.
+// Something to go on a list, under the id given, if it's to be a row of its own.
 export interface ListAddition {
+  id?: string
   name: string
   quantity: number | null
   unit: Unit
@@ -64,6 +65,7 @@ export async function addToList(roomId: string | null, additions: ListAddition[]
     const onto = kind[findStackTarget(kind, a)]
     const converted = onto && onto.unit !== a.unit && a.quantity !== null
     return {
+      id: a.id,
       name: a.name.trim(),
       quantity: converted ? convert(a.quantity!, a.unit, onto.unit) : a.quantity,
       unit: converted ? onto.unit : a.unit,
@@ -113,14 +115,15 @@ export async function addRecipeToList(
 // Manually add an extra item (food or non-food "daily") to the list, with an
 // optional quantity + unit.
 export async function addShoppingItem(input: {
+  id?: string
   name: string
   isFood: boolean
   quantity: number | null
   unit: Unit
   roomId: string | null
 }): Promise<void> {
-  const { name, isFood, quantity, unit, roomId } = input
-  await addToList(roomId, [{ name, quantity, unit, isFood, category: isFood ? categorizeIngredient(name) : 'Other', recipeIds: [] }])
+  const { id, name, isFood, quantity, unit, roomId } = input
+  await addToList(roomId, [{ id, name, quantity, unit, isFood, category: isFood ? categorizeIngredient(name) : 'Other', recipeIds: [] }])
 }
 
 // Finish a shopping trip: save the ticked FOOD items to the pantry (Ingredients),

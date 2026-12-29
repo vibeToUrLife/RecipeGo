@@ -20,12 +20,12 @@ export function LanguageSwitcher() {
     })
   }
 
-  const base = 'px-1.5 py-0.5 text-xs whitespace-nowrap transition sm:px-2'
+  const base = 'px-1.5 py-1 text-xs whitespace-nowrap transition sm:px-2'
   const active = 'bg-primary text-primary-foreground'
   const idle = 'text-muted-foreground hover:text-foreground'
 
   return (
-    <div className="flex overflow-hidden rounded-full border" role="group" aria-label={t('lang.switcherLabel')}>
+    <div className="flex shrink-0 overflow-hidden rounded-full border" role="group" aria-label={t('lang.switcherLabel')}>
       <button type="button" onClick={() => choose('en')} className={cn(base, locale === 'en' ? active : idle)} aria-pressed={locale === 'en'}>
         EN
       </button>

@@ -53,6 +53,10 @@ describe('findRecipe', () => {
     expect(found).toMatchObject({ name: 'a, ] " é \\ b', recipeInstructions: ['x\ny'] })
   })
 
+  it('isn’t stopped by a type that can’t be read', () => {
+    expect(nameIn('{"@type":[{"toString":false},7,null]}', ramen)).toBe('Ramen')
+  })
+
   it('isn’t stopped by one nested without end', () => {
     expect(nameIn(`${'['.repeat(200_000)}${']'.repeat(200_000)}`, ramen)).toBe('Ramen')
   })

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { convert, canConvert, unitDimension } from '@/lib/units'
+import { convert, canConvert, listAmount, unitDimension } from '@/lib/units'
 
 describe('unitDimension', () => {
   it('classifies mass, volume, count, and unitless', () => {
@@ -36,5 +36,11 @@ describe('canConvert', () => {
     expect(canConvert('g', 'ml')).toBe(false)
     expect(canConvert('clove', 'clove')).toBe(false)
     expect(canConvert(null, null)).toBe(false)
+  })
+})
+
+describe('listAmount', () => {
+  it('keeps two decimals, and never makes nothing of a little', () => {
+    expect([1 / 3, 2, 0.1 + 0.2, 0.004, 0.0001, 0].map(listAmount)).toEqual([0.33, 2, 0.3, 0.01, 0.01, 0])
   })
 })

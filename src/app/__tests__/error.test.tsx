@@ -1,4 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import type { ContextType } from 'react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { ErrorBoundary as NextErrorBoundary } from 'next/dist/client/components/error-boundary'
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
@@ -18,7 +21,7 @@ beforeEach(() => {
 
 describe('the error page', () => {
   it('reloads by itself, over the welcome animation’s colour, rather than asking for a retry', () => {
-    const { container } = render(<ErrorBoundary error={boom} unstable_retry={vi.fn()} />)
+    const { container } = render(<ErrorBoundary error={boom} reset={vi.fn()} retry={vi.fn()} />)
     expect(recover.reload).toHaveBeenCalledTimes(1)
     expect(container.querySelector('.splash-cover')).toBeInTheDocument()
     expect(screen.queryByText('error.retry')).toBeNull()
@@ -26,11 +29,30 @@ describe('the error page', () => {
 
   it('shows the error, with Retry, only once reloading has been tried enough', () => {
     recover.can = false
-    render(<ErrorBoundary error={boom} unstable_retry={vi.fn()} />)
+    render(<ErrorBoundary error={boom} reset={vi.fn()} retry={vi.fn()} />)
     expect(recover.reload).not.toHaveBeenCalled()
     expect(screen.getByText('error.title')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'error.retry' })).toBeInTheDocument()
     expect(screen.getByText('error.ref')).toBeInTheDocument()
+  })
+})
+
+// Under Next's own boundary, which is what gives the page its retry: a newer
+// Next.js once gave it by another name, and the button did nothing.
+describe('Retry', () => {
+  it('asks the server again, and shows the page that comes', async () => {
+    recover.can = false
+    let broken = true
+    function Page() {
+      if (broken) throw boom
+      return <p>the shopping list</p>
+    }
+    const router = { refresh: vi.fn(() => { broken = false }) } as unknown as NonNullable<ContextType<typeof AppRouterContext>>
+    render(<AppRouterContext value={router}><NextErrorBoundary errorComponent={ErrorBoundary}><Page /></NextErrorBoundary></AppRouterContext>)
+    fireEvent.click(screen.getByRole('button', { name: 'error.retry' }))
+    await waitFor(() => expect(screen.getByText('the shopping list')).toBeInTheDocument())
+    expect(router.refresh).toHaveBeenCalledOnce()
+    expect(screen.queryByText('error.title')).toBeNull()
   })
 })
 

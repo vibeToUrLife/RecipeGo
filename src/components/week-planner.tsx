@@ -11,7 +11,7 @@ import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
 import { PrintButton } from '@/components/print-button'
 import {
-  weekDays, fromISODate, toISODate, addWeeks,
+  weekDays, fromISODate, toISODate, addWeeks, dayName, dayOfMonth,
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
@@ -80,20 +80,9 @@ export function WeekPlanner({
   const slotLabel: Record<MealSlot, string> = {
     breakfast: t('plan.breakfast'), lunch: t('plan.lunch'), dinner: t('plan.dinner'),
   }
-  // Pin an explicit locale (matching the app's i18n locale, which is identical
-  // on server and client) so both renders produce the same date string. Passing
-  // `undefined` resolves to the runtime default — different on Node vs the
-  // browser — which caused a hydration mismatch.
-  const dayFmt = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', {
-    weekday: 'short', day: 'numeric', month: 'short',
-  })
-  // Date range of the week currently in view (start – end), shown between the
-  // arrows so the label changes as you navigate. Same pinned locale as dayFmt to
-  // stay hydration-safe (two .format() calls, matching the proven day-cell pattern).
-  const rangeFmt = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', {
-    day: 'numeric', month: 'short',
-  })
-  const weekRangeLabel = `${rangeFmt.format(weekStart)} – ${rangeFmt.format(days[days.length - 1])}`
+  // The week in view, shown between the arrows so the label changes as you
+  // navigate.
+  const weekRangeLabel = `${dayOfMonth(weekStart, locale)} – ${dayOfMonth(days[days.length - 1], locale)}`
   const onCurrentWeek = weekStartISO === todayWeekISO
   const today = useSyncExternalStore(noSubscribe, localToday, () => null)
   const todayInView = days.some((d) => toISODate(d) === today)
@@ -244,7 +233,7 @@ export function WeekPlanner({
                 isToday && 'relative border-primary ring-1 ring-primary/40 print:border-border print:ring-0',
               )}
             >
-              <p className="mb-2 font-serif text-sm font-semibold text-primary">{dayFmt.format(d)}</p>
+              <p className="mb-2 font-serif text-sm font-semibold text-primary">{dayName(d, locale)}</p>
               {isToday && (
                 <span className="absolute top-3 right-3 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground print:hidden">
                   {t('plan.today')}

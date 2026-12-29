@@ -11,11 +11,12 @@ import {
   updateItemQuantityAction,
   addShoppingItemAction,
 } from '@/app/shopping-list/actions'
-import { refreshPageAction } from '@/app/actions'
+import { catchUp } from '@/lib/catch-up'
 import { setPantryItemAction } from '@/app/cook/actions'
 import { toast } from 'sonner'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { forgetTick, rememberTick, unsentTicks } from '@/lib/offline-list'
+import { isUuid } from '@/lib/is-uuid'
 
 vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string, values?: { n?: number; amount?: string }) =>
@@ -25,7 +26,6 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
-vi.mock('@/app/actions', () => ({ refreshPageAction: vi.fn() }))
 vi.mock('@/app/cook/actions', () => ({ setPantryItemAction: vi.fn() }))
 vi.mock('@/app/shopping-list/actions', () => ({
   toggleItemAction: vi.fn(),
@@ -398,8 +398,7 @@ describe('ShoppingListView with no signal', () => {
     vi.mocked(completeShoppingAction).mockReset()
     vi.mocked(completeShoppingAction).mockResolvedValue({ saved: 0, cleared: 1 })
     vi.mocked(removeItemAction).mockReset()
-    vi.mocked(refreshPageAction).mockReset()
-    vi.mocked(refreshPageAction).mockResolvedValue({})
+    vi.mocked(catchUp).mockClear()
   })
   afterEach(() => {
     delete (navigator as unknown as Record<string, unknown>).onLine
@@ -466,6 +465,24 @@ describe('ShoppingListView with no signal', () => {
     expect(box()).toBeChecked()
     await waitFor(() => expect(toggleItemAction).toHaveBeenCalledWith('it1', true))
     await waitFor(() => expect(unsentTicks('alex')).toEqual({}))
+  })
+
+  // The copy kept for offline is fetched afresh a moment after a change, if
+  // there's still a signal: ticks that got through just before it went aren't in it.
+  it('shows a tick the server has had since the list was read', async () => {
+    vi.mocked(toggleItemAction).mockResolvedValue({ at: 2000 })
+    const { rerender } = render(<ShoppingListView userId="alex" items={[row()]} renderedAt={1000} />)
+    fireEvent.click(box())
+    await waitFor(() => expect(toggleItemAction).toHaveBeenCalled())
+    rerender(<ShoppingListView userId="alex" items={[row({ checked: true })]} renderedAt={2000} />)
+    expect(box()).toBeChecked()
+
+    rerender(<ShoppingListView key="opened again" userId="alex" items={[row()]} renderedAt={1000} />)
+    expect(box()).toBeChecked()
+    expect(status()).toBeNull() // there's nothing left to send
+    // Someone else has unticked it since.
+    rerender(<ShoppingListView key="opened again" userId="alex" items={[row()]} renderedAt={3000} />)
+    expect(box()).not.toBeChecked()
   })
 
   it('leaves alone those someone else made on this phone', async () => {
@@ -566,6 +583,50 @@ describe('ShoppingListView with no signal', () => {
       expect(screen.getByLabelText('shop.quantityAria')).toHaveValue(null) // twelve of the eggs, not of this
     })
 
+    // On a weak signal that takes a while, and people don't wait for it.
+    describe('and changing it before it has been saved', () => {
+      let saved!: () => void
+      const idOf = () => vi.mocked(addShoppingItemAction).mock.lastCall![1].id!
+      const amount = () => screen.getByLabelText('shop.editQtyAria')
+      beforeEach(() => {
+        vi.mocked(addShoppingItemAction).mockImplementation(() => new Promise((res) => { saved = () => res({}) }))
+      })
+
+      it('changes that same item, by the id it’s being saved under', async () => {
+        render(<ShoppingListView userId="alex" items={[]} />)
+        await userEvent.type(name(), 'eggs{Enter}')
+        expect(isUuid(idOf())).toBe(true)
+
+        await userEvent.click(screen.getByLabelText('shop.incQtyAria'))
+        await userEvent.click(box())
+        await userEvent.click(screen.getByLabelText('shop.removeItem'))
+
+        expect(updateItemQuantityAction).toHaveBeenCalledWith(idOf(), 1)
+        expect(toggleItemAction).toHaveBeenCalledWith(idOf(), true)
+        expect(removeItemAction).toHaveBeenCalledWith(idOf())
+        await act(async () => saved())
+      })
+
+      it('leaves what’s being typed in it alone as the list comes back with it', async () => {
+        const { rerender } = render(<ShoppingListView userId="alex" items={[]} />)
+        await userEvent.type(name(), 'eggs{Enter}')
+        await userEvent.type(amount(), '12')
+        const list = [row({ id: idOf(), name: 'eggs', total_quantity: null, category: 'Dairy & Eggs' })]
+        await act(async () => { saved(); rerender(<ShoppingListView userId="alex" items={list} />) })
+        expect(amount()).toHaveFocus()
+        expect(amount()).toHaveValue(12)
+      })
+
+      it('keeps a tick on it that couldn’t be sent, like any other', async () => {
+        vi.mocked(toggleItemAction).mockRejectedValue(noSignal())
+        render(<ShoppingListView userId="alex" items={[]} />)
+        await userEvent.type(name(), 'eggs{Enter}')
+        await userEvent.click(box())
+        await act(async () => saved())
+        expect(unsentTicks('alex')).toEqual({ [idOf()]: true })
+      })
+    })
+
     // Enter picks the word being spelled in Chinese; it isn't the end of the name.
     it('isn’t sent by the Enter that finishes a Chinese word', () => {
       vi.mocked(addShoppingItemAction).mockClear()
@@ -605,49 +666,42 @@ describe('ShoppingListView with no signal', () => {
     it('leaves a list fresh from the server alone', async () => {
       render(<ShoppingListView userId="alex" items={[row()]} renderedAt={Date.now()} />)
       await act(async () => {})
-      expect(refreshPageAction).not.toHaveBeenCalled()
+      expect(catchUp).not.toHaveBeenCalled()
     })
 
     it('fetches the list afresh when the one opened is a copy kept earlier', async () => {
       render(<ShoppingListView userId="alex" items={[row()]} renderedAt={minutesAgo(5)} />)
-      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(catchUp).toHaveBeenCalledTimes(1))
+    })
+
+    // The service worker marks those: one kept a moment ago is behind too.
+    it('does so for a copy kept only just now, and not for the next list opened', async () => {
+      document.documentElement.setAttribute('data-kept', '')
+      const { unmount } = render(<ShoppingListView userId="alex" items={[row()]} renderedAt={Date.now()} />)
+      await waitFor(() => expect(catchUp).toHaveBeenCalledTimes(1))
+      unmount()
+      render(<ShoppingListView userId="alex" items={[row()]} renderedAt={Date.now()} />)
+      await act(async () => {})
+      expect(catchUp).toHaveBeenCalledTimes(1)
     })
 
     // A clock a minute or more fast made every answer look old, and each was
     // asked for again as soon as it came, for as long as the list was open.
     it.each([['fast', -10], ['slow', 10]])('asks once, not for ever, on a phone whose clock is %s', async (_which, minutes) => {
       const { rerender } = render(<ShoppingListView userId="alex" items={[row()]} renderedAt={minutesAgo(-minutes)} />)
-      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(catchUp).toHaveBeenCalledTimes(1))
       for (let i = 1; i <= 3; i++) {
         rerender(<ShoppingListView userId="alex" items={[row()]} renderedAt={minutesAgo(-minutes) + i * 1000} />)
         await act(async () => {})
       }
-      expect(refreshPageAction).toHaveBeenCalledTimes(1)
-    })
-
-    it('waits for a signal to do so', async () => {
-      online = false
-      render(<ShoppingListView userId="alex" items={[row()]} renderedAt={minutesAgo(5)} />)
-      await act(async () => {})
-      expect(refreshPageAction).not.toHaveBeenCalled()
-
-      goOnline(true)
-      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
+      expect(catchUp).toHaveBeenCalledTimes(1)
     })
 
     it('catches up on what others changed once the phone is back online', async () => {
       render(<ShoppingListView userId="alex" items={[row()]} renderedAt={Date.now()} />)
       goOnline(false)
       goOnline(true)
-      await waitFor(() => expect(refreshPageAction).toHaveBeenCalledTimes(1))
-    })
-
-    it('gives up quietly if the signal fails again', async () => {
-      vi.mocked(refreshPageAction).mockRejectedValue(noSignal())
-      render(<ShoppingListView userId="alex" items={[row()]} renderedAt={minutesAgo(5)} />)
-      await waitFor(() => expect(refreshPageAction).toHaveBeenCalled())
-      expect(box()).toBeInTheDocument()
-      expect(toast.error).not.toHaveBeenCalled()
+      await waitFor(() => expect(catchUp).toHaveBeenCalledTimes(1))
     })
   })
 })
@@ -712,7 +766,7 @@ describe('what’s at home already', () => {
     render(list([eggs], { eggs: null }))
     await choose('shop.usedUp')
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('cook.saveFailed'))
-    expect(marks()).toEqual(['Eggs: shop.atHome'])
+    await waitFor(() => expect(marks()).toEqual(['Eggs: shop.atHome']))
   })
 
   it.each([

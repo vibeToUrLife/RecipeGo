@@ -367,18 +367,18 @@ function RecipeFields({ values, rooms, told, onBusy }: {
               onPointerDown={() => setArmedStepId(row.id)}
               onPointerUp={() => setArmedStepId(null)}
               onPointerCancel={() => setArmedStepId(null)}
-              className="hidden cursor-grab touch-none pt-2.5 text-muted-foreground hover:text-foreground active:cursor-grabbing sm:block"
+              className="relative hidden cursor-grab touch-none pt-2.5 text-muted-foreground after:absolute after:inset-y-0 after:-right-2 after:-left-3 hover:text-foreground active:cursor-grabbing sm:block"
             >
               <GripVertical className="size-4" />
             </button>
             {/* Touch drag is unreliable on phones, so small screens swap the grip for up/down arrows. */}
-            <div className="flex flex-col pt-1 sm:hidden">
+            <div className="flex flex-col sm:hidden">
               <button
                 type="button"
                 aria-label={t('form.moveStepUp')}
                 disabled={i === 0}
                 onClick={() => { if (i > 0) moveStep(row.id, steps[i - 1].id) }}
-                className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                className="relative px-0.5 py-1.5 text-muted-foreground after:absolute after:inset-y-0 after:-right-2 after:-left-3 hover:text-foreground disabled:opacity-30"
               >
                 <ChevronUp className="size-4" />
               </button>
@@ -387,7 +387,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
                 aria-label={t('form.moveStepDown')}
                 disabled={i === steps.length - 1}
                 onClick={() => { if (i < steps.length - 1) moveStep(row.id, steps[i + 1].id) }}
-                className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                className="relative px-0.5 py-1.5 text-muted-foreground after:absolute after:inset-y-0 after:-right-2 after:-left-3 hover:text-foreground disabled:opacity-30"
               >
                 <ChevronDown className="size-4" />
               </button>

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PlannedMeal } from '@/components/planned-meal'
 import { toast } from 'sonner'
 import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
-import { DWELL_MS, DWELL_OVER_TARGET_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
+import { DWELL_MS, DWELL_OVER_TARGET_MS, GLIDING_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
 import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
@@ -231,10 +231,11 @@ describe('PlannedMeal dragging', () => {
   // The chip itself, not the copy of it a finger carries.
   const chip = () => screen.getAllByTitle('plan.viewRecipe')[0].parentElement!
   // A finger on the chip, as the browser reports it; false when the page was
-  // kept from scrolling under it, or a tap kept from happening.
-  const finger = (type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number) => {
+  // kept from scrolling under it, or a tap kept from happening. A browser set
+  // on scrolling the page with it says it can't be kept from that.
+  const finger = (type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number, cancelable = true) => {
     const point = { identifier: 7, clientX: x, clientY: y }
-    const e = new Event(type, { bubbles: true, cancelable: true })
+    const e = new Event(type, { bubbles: true, cancelable })
     Object.assign(e, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] })
     return chip().dispatchEvent(e)
   }
@@ -586,6 +587,92 @@ describe('PlannedMeal dragging', () => {
     expect(chip()).not.toHaveClass('opacity-50')
     expect(copies()).toBe(0)
     expect(p.onDrop).not.toHaveBeenCalled()
+  })
+
+  // The browser scrolls the page with a finger that stopped it gliding, unless
+  // there's nothing for it to scroll (globals.css hides what's beyond the
+  // screen, from the browser alone).
+  describe('with the page still gliding from a swipe as the finger comes down', () => {
+    const carrying = () => document.documentElement.getAttribute('data-carrying')
+    let pageY = 0
+    beforeEach(() => {
+      pageY = 0
+      vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => pageY)
+      act(() => { vi.advanceTimersByTime(GLIDING_MS * 2) }) // it's been still, so far
+    })
+
+    it('leaves a page that was still alone', () => {
+      render(<PlannedMeal {...props()} />)
+      finger('touchstart', 20, 20)
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      expect(carrying()).toBe('')
+      act(() => { finger('touchend', 20, 20) })
+      expect(carrying()).toBeNull()
+    })
+
+    it.each([
+      ['the browser says it can’t be stopped', () => { finger('touchstart', 20, 20, false) }],
+      ['it has only just scrolled', () => {
+        window.dispatchEvent(new Event('scroll'))
+        act(() => { vi.advanceTimersByTime(GLIDING_MS - 10) })
+        finger('touchstart', 20, 20)
+      }],
+      ['it’s heard of late, on an iPhone', () => {
+        finger('touchstart', 20, 20)
+        window.dispatchEvent(new Event('scroll'))
+      }],
+    ])('holds it for as long as the meal is carried, when %s', (_how, press) => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      press()
+      expect(carrying()).toBeNull() // only once it's picked up
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      expect(carrying()).toBe('held')
+
+      // The page stays, so the finger gets it somewhere, asked or not.
+      slotAt('2026-07-22 lunch')
+      finger('touchmove', 20, 200, false)
+      finger('touchmove', 20, 300, false)
+      expect(p.onDragOver).toHaveBeenLastCalledWith('2026-07-22 lunch')
+      act(() => { finger('touchend', 20, 300) })
+      expect(p.onDrop).toHaveBeenCalledWith('2026-07-22 lunch')
+      expect(carrying()).toBeNull()
+    })
+
+    it('stops carrying should the page go along with the finger all the same', () => {
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      finger('touchstart', 20, 400, false)
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      finger('touchmove', 20, 390, false)
+      expect(copies()).toBe(1)
+      pageY = 60
+      act(() => { finger('touchmove', 20, 330, false) })
+      expect(copies()).toBe(0)
+      expect(chip()).not.toHaveClass('opacity-50')
+      expect(carrying()).toBeNull()
+
+      // It's a swipe, then, wherever it ends.
+      finger('touchmove', 20, 200, false)
+      finger('touchend', 20, 200)
+      expect(p.onDrop).not.toHaveBeenCalled()
+    })
+
+    it('doesn’t take its own scrolling near an edge for that', () => {
+      vi.mocked(window.scrollBy).mockImplementation(((_x: number, by: number) => { pageY += by }) as typeof window.scrollBy)
+      const p = props()
+      render(<PlannedMeal {...p} />)
+      finger('touchstart', 20, 400, false)
+      act(() => { vi.advanceTimersByTime(HOLD_MS) })
+      const foot = window.innerHeight - 5
+      finger('touchmove', 20, foot, false)
+      frames60(0, UP_TO_SPEED + 200)
+      expect(pageY).toBeGreaterThan(100)
+      finger('touchmove', 20, foot - 2, false)
+      expect(copies()).toBe(1)
+      act(() => { finger('touchend', 20, foot - 2) })
+      expect(p.onDrop).toHaveBeenCalledWith('2026-07-20 dinner')
+    })
   })
 
   it('picks nothing up with nowhere to drop it, nor shows that it could', () => {

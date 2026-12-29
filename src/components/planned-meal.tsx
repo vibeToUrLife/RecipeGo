@@ -119,12 +119,12 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
         )}
       >
         {/* The whole chip drags; the grip only shows that it can, and only
-            where there's a mouse. */}
+            where there's a mouse, not on paper. */}
         {canDrag && (
           <span
             aria-hidden
             title={t('plan.dragToMove')}
-            className="hidden cursor-grab items-center pl-1 text-muted-foreground active:cursor-grabbing pointer-fine:flex print:hidden"
+            className="hidden cursor-grab items-center pl-1 text-muted-foreground active:cursor-grabbing pointer-fine:not-print:flex"
           >
             <GripVertical className="size-3.5" />
           </span>
@@ -137,13 +137,13 @@ export function PlannedMeal({ entry, onToggleEaten, onDragOver, onDrop }: {
           title={t('plan.viewRecipe')}
         >
           <span className="flex w-full items-center justify-between gap-1">
-            <span className={cn('truncate', entry.recipe_title === null && 'text-muted-foreground italic')}>{title}</span>
+            <span className={cn('truncate print:whitespace-normal', entry.recipe_title === null && 'text-muted-foreground italic')}>{title}</span>
             <span className="shrink-0 text-muted-foreground">× {entry.servings}</span>
           </span>
           {/* Shown on the grid itself — a note you have to open a dialog to read
               is no use while you're glancing at the week. */}
           {entry.note && (
-            <span className="line-clamp-2 text-xs text-muted-foreground"><NoteIcon className="mr-1" />{entry.note}</span>
+            <span className="line-clamp-2 text-xs text-muted-foreground print:line-clamp-none"><NoteIcon className="mr-1" />{entry.note}</span>
           )}
         </button>
         <button

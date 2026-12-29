@@ -25,6 +25,8 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
   const router = useRouter()
   const place = useCookingPlace(recipe.id)
   const [panelOpen, setPanelOpen] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  const panelButton = useRef<HTMLButtonElement>(null)
   const reachedLast = useRef(-Infinity)
 
   const steps = recipe.steps
@@ -56,7 +58,8 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
   const awake = useScreenWakeLock()
 
   // The sheet over the step is a page of its own to the phone's Back button,
-  // which closes it rather than leaving the cooking.
+  // which closes it rather than leaving the cooking. A keyboard and a screen
+  // reader go into it, and back out to the button it was opened with.
   function openPanel() {
     window.history.pushState(null, '')
     setPanelOpen(true)
@@ -64,9 +67,14 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
   const closePanel = useCallback(() => window.history.back(), [])
   useEffect(() => {
     if (!panelOpen) return
+    const button = panelButton.current
+    panel.current?.focus()
     const close = () => setPanelOpen(false)
     window.addEventListener('popstate', close)
-    return () => window.removeEventListener('popstate', close)
+    return () => {
+      window.removeEventListener('popstate', close)
+      button?.focus()
+    }
   }, [panelOpen])
 
   // Sticky hands, small screen: arrow keys move between steps, Escape backs out
@@ -147,7 +155,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             {awake ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
             <span className="sr-only">{awake ? t('cookMode.screenOn') : t('cookMode.screenOff')}</span>
           </span>
-          <Button variant="outline" size="sm" className="lg:hidden" onClick={openPanel}>
+          <Button ref={panelButton} variant="outline" size="sm" className="lg:hidden" onClick={openPanel}>
             <ListChecks className="size-4" /> {t('cookMode.ingredients')}
           </Button>
         </div>
@@ -216,9 +224,16 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
             aria-label={t('common.close')}
             onClick={closePanel}
           />
-          <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,var(--foot-most))] pl-[max(1rem,env(safe-area-inset-left))]">
+          <div
+            ref={panel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cook-panel-title"
+            tabIndex={-1}
+            className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,var(--foot-most))] pl-[max(1rem,env(safe-area-inset-left))] outline-none"
+          >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-serif text-lg text-primary">{t('detail.ingredients')}</h2>
+              <h2 id="cook-panel-title" className="font-serif text-lg text-primary">{t('detail.ingredients')}</h2>
               <Button variant="ghost" size="icon" onClick={closePanel} aria-label={t('common.close')}>
                 <X className="size-5" />
               </Button>

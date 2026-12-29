@@ -9,6 +9,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 const t = (k: string) => k
 
 import { WatchAnswers } from '@/components/watch-answers'
+import { callOffFor } from '@/lib/fetched-ahead'
 
 let original: typeof fetch
 beforeEach(() => {
@@ -68,6 +69,35 @@ describe('being signed out while a page is open', () => {
     reply(401, 'Unauthorized')
     await window.fetch('/api/import-recipe')
     expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
+// lib/__tests__/fetched-ahead.test.ts tests what it does with them.
+describe('what Next.js fetches ahead of a tap', () => {
+  it('can be called off', async () => {
+    const res = await window.fetch('/plan?_rsc=1', { headers: { 'next-router-prefetch': '1' } })
+    expect(await res.text()).toBe('ok')
+    expect(vi.mocked(original).mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+    await window.fetch('/plan?_rsc=1', { headers: { rsc: '1' } }) // the tap's own
+    expect(vi.mocked(original).mock.calls[1][1]?.signal).toBeUndefined()
+  })
+
+  it('can’t be any more once Next.js has asked for the page it’s for', async () => {
+    const parts = window.fetch('/plan?_rsc=1', { headers: { 'next-router-prefetch': '1' } })
+    void window.fetch('/plan?_rsc=2', { headers: { rsc: '1' } })
+    document.body.insertAdjacentHTML('beforeend', '<a id="again" href="/plan">Plan</a>')
+    callOffFor({ target: document.getElementById('again'), isTrusted: true })
+    expect(await (await parts).text()).toBe('ok')
+  })
+
+  it('is, by a tap, before anything on the page hears of it', () => {
+    const [added, removed] = [vi.spyOn(window, 'addEventListener'), vi.spyOn(window, 'removeEventListener')]
+    const { unmount } = render(<WatchAnswers />)
+    expect(added).toHaveBeenCalledWith('click', callOffFor, true)
+    unmount()
+    expect(removed).toHaveBeenCalledWith('click', callOffFor, true)
+    added.mockRestore()
+    removed.mockRestore()
   })
 })
 

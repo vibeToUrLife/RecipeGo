@@ -5,7 +5,7 @@
 -- Run with:  supabase test db
 -- (see rooms_rls.test.sql for how a user is simulated)
 begin;
-select plan(34);
+select plan(36);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password,
@@ -155,6 +155,17 @@ select results_eq(
   $$ select name, total_quantity, user_id from public.shopping_list_items where room_id is null order by name $$,
   $$ values ('beef', 5::numeric, 'b3000000-0000-0000-0000-000000000002'::uuid), ('rice', 1, 'b3000000-0000-0000-0000-000000000002') $$,
   'goes on it alone'
+);
+select public.add_to_shopping_list(null, '[
+  {"id":"e3000000-0000-0000-0000-000000000006","name":"tea","quantity":1,"unit":null,"is_food":true},
+  {"id":"e3000000-0000-0000-0000-000000000007","name":"rice","quantity":1,"unit":"kg","is_food":true}]');
+select results_eq(
+  $$ select name, total_quantity, id = 'e3000000-0000-0000-0000-000000000006' from public.shopping_list_items where room_id is null and name in ('tea', 'rice') order by name $$,
+  $$ values ('rice', 2::numeric, false), ('tea', 1, true) $$, 'under the id it comes with, unless it''s added to one that''s there'
+);
+select throws_ok(
+  $$ select public.add_to_shopping_list(null, '[{"id":"e3000000-0000-0000-0000-000000000001","name":"mine","quantity":1,"unit":null,"is_food":true}]') $$,
+  '23505', null, 'which can''t be another item''s'
 );
 set local "request.jwt.claims" to '{"sub":"c3000000-0000-0000-0000-000000000003","email":"save-x@test.com"}';
 select throws_ok(

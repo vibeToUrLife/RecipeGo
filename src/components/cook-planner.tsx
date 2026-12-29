@@ -13,8 +13,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLocale, useT } from '@/components/i18n-provider'
 import { AlmostIcon, BasketIcon, InfoIcon } from '@/components/icons'
 
+// \b takes only a to z for letters: it would have "Baker'S Yeast" and "CrèMe".
 function titleCase(s: string) {
-  return s.replace(/\b\w/g, (c) => c.toUpperCase())
+  return s.replace(/(^|[^\p{L}\p{M}\p{N}'’])\p{L}/gu, (start) => start.toUpperCase())
 }
 
 function CountBadge({ children, tone = 'primary' }: { children: React.ReactNode; tone?: 'primary' | 'secondary' | 'accent' }) {
@@ -161,7 +162,7 @@ export function CookPlanner({
                     type="button"
                     onClick={() => save([[key, null]], () => setPantryItemAction(roomId, key, false))}
                     aria-label={t('cook.removeAria', { name: displayOf(key) })}
-                    className="shrink-0 text-muted-foreground transition hover:text-destructive"
+                    className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive"
                   >
                     <X className="size-4" />
                   </button>
@@ -184,9 +185,9 @@ export function CookPlanner({
                 key={label}
                 type="button"
                 onClick={() => add(label)}
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/40 bg-background px-3 py-1 text-sm text-foreground transition hover:border-primary hover:bg-accent/15"
+                className="inline-flex max-w-full items-center gap-1 rounded-2xl border border-dashed border-primary/40 bg-background px-3 py-1 text-left text-sm wrap-anywhere text-foreground transition hover:border-primary hover:bg-accent/15"
               >
-                <Plus className="size-3.5 text-primary" /> {label}
+                <Plus className="size-3.5 shrink-0 text-primary" /> {label}
               </button>
             ))}
           </div>
@@ -264,7 +265,7 @@ export function CookPlanner({
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="text-xs text-muted-foreground">{t('cook.stillNeed')}</span>
                       {r.missing.map((m) => (
-                        <span key={m} className="rounded-full bg-accent/20 px-2 py-0.5 text-xs font-medium text-foreground">
+                        <span key={m} className="max-w-full rounded-2xl bg-accent/20 px-2 py-0.5 text-xs font-medium wrap-anywhere text-foreground">
                           {displayOf(m)}
                         </span>
                       ))}

@@ -131,6 +131,11 @@ describe('adding an item by hand', () => {
     expect(item()).toMatchObject({ quantity: 30, unit: 'ml' })
   })
 
+  it('goes on under the id the page gave it', async () => {
+    await add({ id: 'an-id' })
+    expect(item().id).toBe('an-id')
+  })
+
   it('goes with the household things, in no aisle, when it isn’t food', async () => {
     await add({ name: 'olive oil soap', isFood: false, quantity: null, unit: null })
     expect(item()).toMatchObject({ name: 'olive oil soap', category: 'Other', is_food: false })

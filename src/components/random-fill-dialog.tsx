@@ -9,7 +9,7 @@ import { RecipeFilterChips } from '@/components/recipe-filter-chips'
 import { Stepper } from '@/components/stepper'
 import { attempt } from '@/lib/attempt'
 import { randomFillAction, removePlanEntriesAction } from '@/app/plan/actions'
-import { MEAL_SLOTS, fromISODate, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
+import { MEAL_SLOTS, fromISODate, toISODate, weekDays, weekdayName, type MealSlot } from '@/lib/plan/week'
 import { MAX_PER_MEAL, toPickFrom, WEEKS_BACK, type FillPick } from '@/lib/plan/random-fill'
 import { asFilter, matches, NO_FILTER, type RecipeFilter } from '@/lib/recipe/filter'
 import type { LibraryRecipe } from '@/lib/db-types'
@@ -90,7 +90,6 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
   const dishes = Math.min(most, perMeal)
   // Desserts and the like are left out (see toPickFrom), and there are some.
   const skipped = !filter.category && recipes.some((recipe) => matches(recipe, filter) && !pickFrom.includes(recipe))
-  const dayName = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short' })
   const slotLabel: Record<MealSlot, string> = {
     breakfast: t('plan.breakfast'), lunch: t('plan.lunch'), dinner: t('plan.dinner'),
   }
@@ -212,7 +211,7 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, avoid = [] }: 
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {week.map((date, i) => (
-                    <Chip key={weekISO[i]} on={days.includes(weekISO[i])} onClick={() => toggleDay(weekISO[i])}>{dayName.format(date)}</Chip>
+                    <Chip key={weekISO[i]} on={days.includes(weekISO[i])} onClick={() => toggleDay(weekISO[i])}>{weekdayName(date, locale)}</Chip>
                   ))}
                 </div>
                 {somePast && <p className="text-xs text-muted-foreground">{t('plan.randomPast')}</p>}

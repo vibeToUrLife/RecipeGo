@@ -1,5 +1,5 @@
 import type { Unit } from '@/lib/types'
-import { canConvert, convert } from '@/lib/units'
+import { canConvert, convert, listAmount } from '@/lib/units'
 
 const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, ' ')
 
@@ -37,5 +37,5 @@ export function stackedTotal(target: StackTarget, added: StackAddition): number 
   const add = target.unit === added.unit
     ? added.quantity
     : convert(added.quantity, added.unit, target.unit)
-  return Math.round((target.totalQuantity + add) * 100) / 100
+  return listAmount(target.totalQuantity + add)
 }

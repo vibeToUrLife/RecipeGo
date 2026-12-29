@@ -50,6 +50,12 @@ describe('formatQuantity', () => {
     expect(formatQuantity(2.7)).toBe('2.7')
   })
 
+  // 0.1 g of saffron for eight, cooked for one, was shown as 0 g.
+  it('never shows a small amount as none', () => {
+    expect([0.1 / 8, 0.01, 0.005, 0.001, 0.00002].map(formatQuantity)).toEqual(['0.01', '0.01', '0.005', '0.001', '0.001'])
+    expect([0.0149, 0.016, 1.01, 0].map(formatQuantity)).toEqual(['0.01', '0.02', '1', '0'])
+  })
+
   it('never pulls a value onto a neighbouring glyph', () => {
     // 0.35 sits between ⅓ (0.333) and ⅜ (0.375) — both are outside tolerance.
     expect(formatQuantity(0.35)).not.toContain('⅓')

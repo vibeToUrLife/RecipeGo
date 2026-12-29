@@ -1,6 +1,8 @@
 'use client'
 import { unstable_rethrow } from 'next/navigation'
 import { toast } from 'sonner'
+import { catchUp } from '@/lib/catch-up'
+import { noAnswer } from '@/lib/no-answer'
 import { isSignedOut } from '@/lib/signed-out'
 
 // What a server action answers. An error is for the person to read as it is, in
@@ -11,7 +13,8 @@ export type Answer<T = object> = Partial<T> & { error?: string }
 // Runs a server action, and says what went wrong if it didn't work out: in the
 // action's own words, or `failed` when it threw, or gave no answer at all (no
 // signal, say). Left to itself, that would put the error page in place of the
-// page. Null when it didn't work out.
+// page. Null when it didn't work out: with no answer, it may have been saved all
+// the same, so the page catches up as soon as it can.
 export async function attempt<T extends { error?: string }>(run: () => Promise<T>, failed: string): Promise<T | null> {
   try {
     const answer = await run()
@@ -21,6 +24,7 @@ export async function attempt<T extends { error?: string }>(run: () => Promise<T
     unstable_rethrow(e) // on its way to another page
     // Signed out meanwhile is said for the page as a whole (components/watch-answers.tsx).
     if (!isSignedOut(e)) toast.error(failed)
+    if (noAnswer(e)) catchUp()
   }
   return null
 }

@@ -21,6 +21,14 @@ import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 // finger carries it, another can swipe the page along, as with an app held on
 // a phone's home screen.
 //
+// A finger put on a page still gliding from a swipe, to stop it, is one the
+// browser goes on to scroll the page with, whatever it's asked: the page went
+// along with the finger, and what the finger carried stayed over the slot it
+// came from. So the page is held (globals.css: data-carrying="held") while
+// such a finger carries something, which leaves the browser nothing to scroll;
+// and if the page goes along all the same, the finger isn't carrying, after
+// all.
+//
 // Either way, near the top or the bottom of the screen the page scrolls by
 // itself, and letting go drops it on whatever is under the pointer.
 export const HOLD_MS = 350
@@ -56,6 +64,9 @@ const BOOST_MS = 1500
 // back by TURN_PX, more than a finger's wobble, has turned it round, and stops
 // the page at once.
 const TURN_PX = 16
+// A page that scrolled less than this long before a finger came down on it was
+// gliding: it tells of that every frame, or every few on a busy phone.
+export const GLIDING_MS = 150
 // The most time one frame moves it on by, after the phone stalls.
 const LONGEST_FRAME_MS = 48
 // A second finger's swipe let go of while still moving sends the page gliding
@@ -114,6 +125,12 @@ export interface CarryHandlers {
   // Dropped or not (put back with Esc, or the phone took the touch away, say):
   // the carry is over.
   onEnd(): void
+}
+
+// When the page last scrolled.
+let scrolledAt = Number.NEGATIVE_INFINITY
+const noteScroll = () => {
+  scrolledAt = performance.now()
 }
 
 type TouchPoint = { identifier: number; clientX: number; clientY: number }
@@ -185,6 +202,12 @@ export function useCarry(
     let edge = 0
     let since = 0
     let going: number | null = null
+    // When the finger pressed, and whether the browser would listen to being
+    // asked not to scroll the page with it, which it tells at once. And where
+    // the page was as the thing was picked up, until we scroll it ourselves.
+    let pressedAt = 0
+    let stoppable = true
+    let pageAt: number | null = null
     // A second finger on the page, while one carries the thing: which, where it
     // came down, and where it's been lately (the last of which is where it is).
     // Once it's let go, the speed the page glides on at, in px a millisecond.
@@ -214,6 +237,11 @@ export function useCarry(
         furthest = y
       }
     }
+    const scrollPage = (by: number) => {
+      window.scrollBy(0, by)
+      pageAt = null
+      under()
+    }
     const scroll = (now: number) => {
       // A second finger on the page holds it: it goes where that takes it, and
       // nowhere by itself.
@@ -232,10 +260,7 @@ export function useCarry(
       const by = (going === null ? 0 : speed * edgeRamp(now - going) * ms) + fling * ms
       fling *= FLING_DECAY ** ms
       if (Math.abs(fling) < FLING_STOP) fling = 0
-      if (by) {
-        window.scrollBy(0, by)
-        under()
-      }
+      if (by) scrollPage(by)
       frame = requestAnimationFrame(scroll)
     }
 
@@ -270,10 +295,7 @@ export function useCarry(
       const by = other.trail[other.trail.length - 1].y - t.clientY
       other.trail.push({ t: e.timeStamp, y: t.clientY })
       while (e.timeStamp - other.trail[0].t > FLING_SAMPLE_MS) other.trail.shift()
-      if (by) {
-        window.scrollBy(0, by)
-        under()
-      }
+      if (by) scrollPage(by)
     }
     const onOtherUp = (e: TouchEvent) => {
       const t = other && ours(e.changedTouches, other.id)
@@ -308,8 +330,10 @@ export function useCarry(
       place()
       document.body.append(copy)
       // A closed hand wherever the mouse takes it, and no text selected on the
-      // way (globals.css).
-      document.documentElement.setAttribute('data-carrying', '')
+      // way; and the page held, if it was gliding (globals.css).
+      const gliding = pressing === 'touch' && (!stoppable || pressedAt - scrolledAt < GLIDING_MS)
+      document.documentElement.setAttribute('data-carrying', gliding ? 'held' : '')
+      pageAt = window.scrollY
       top = pinnedHeight()
       foot = pinnedFoot()
       heading = 0
@@ -416,6 +440,8 @@ export function useCarry(
       id = t.identifier
       startX = x = t.clientX
       startY = y = t.clientY
+      pressedAt = performance.now()
+      stoppable = e.cancelable
       clearTimeout(timer)
       timer = setTimeout(pickUp, HOLD_MS)
     }
@@ -433,6 +459,7 @@ export function useCarry(
         return
       }
       if (e.cancelable) e.preventDefault() // the page stays put under it
+      else if (pageAt !== null && Math.abs(window.scrollY - pageAt) > SLOP_PX) return finish() // or doesn't, held or not
       steer()
       place()
       under()
@@ -459,6 +486,9 @@ export function useCarry(
       if (pressing) e.preventDefault()
     }
 
+    // The same one for everything that can be carried, so added just once, and
+    // left there: it's next to nothing.
+    window.addEventListener('scroll', noteScroll, { passive: true })
     el.addEventListener('pointerdown', onPointerDown)
     // A link or a picture in it would start the browser's own drag instead.
     el.addEventListener('dragstart', prevent)

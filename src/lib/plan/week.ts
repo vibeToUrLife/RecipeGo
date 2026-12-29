@@ -1,4 +1,6 @@
 // Pure week/date helpers for the meal planner. No I/O — unit-tested.
+import type { Locale } from '@/lib/i18n'
+
 export const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner'] as const
 export type MealSlot = (typeof MEAL_SLOTS)[number]
 
@@ -36,6 +38,23 @@ export function fromISODate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
+
+// How a day is written: "Mon 28 Dec", 12月28日周一. By hand rather than with
+// Intl, whose words come with the phone: an older iPhone writes "Mon, 28 Dec".
+// That isn't what the server wrote, and React then draws the page all over.
+const WEEKDAYS = {
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec']
+
+export const weekdayName = (date: Date, locale: Locale): string => WEEKDAYS[locale][date.getDay()]
+
+export const dayOfMonth = (date: Date, locale: Locale): string =>
+  locale === 'zh' ? `${date.getMonth() + 1}月${date.getDate()}日` : `${date.getDate()} ${MONTHS[date.getMonth()]}`
+
+export const dayName = (date: Date, locale: Locale): string =>
+  locale === 'zh' ? dayOfMonth(date, locale) + weekdayName(date, locale) : `${weekdayName(date, locale)} ${dayOfMonth(date, locale)}`
 
 // { 'YYYY-MM-DD': { breakfast: T[], lunch: T[], dinner: T[] } }
 export function groupEntriesByDayAndSlot<

@@ -41,3 +41,7 @@ export function convert(qty: number, from: Unit, to: Unit): number {
   }
   return (qty * fromFactor) / toFactor
 }
+
+// An amount as a shopping list keeps it: to two decimals, though what there's
+// very little of is never rounded to none.
+export const listAmount = (amount: number) => Math.max(Math.round(amount * 100) / 100, amount > 0 ? 0.01 : 0)

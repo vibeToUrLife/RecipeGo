@@ -1,8 +1,33 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   startOfWeek, addWeeks, weekDays, toISODate, fromISODate,
-  groupEntriesByDayAndSlot, MEAL_SLOTS,
+  groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, weekdayName,
 } from '@/lib/plan/week'
+
+describe('how a day is written', () => {
+  const week = weekDays(new Date(2026, 11, 27)) // Sun 27 Dec 2026
+  it('in English', () => {
+    expect(week.map((d) => dayName(d, 'en'))).toEqual(['Sun 27 Dec', 'Mon 28 Dec', 'Tue 29 Dec', 'Wed 30 Dec', 'Thu 31 Dec', 'Fri 1 Jan', 'Sat 2 Jan'])
+    expect(dayOfMonth(week[1], 'en')).toBe('28 Dec')
+    expect(weekdayName(week[1], 'en')).toBe('Mon')
+  })
+  it('in Chinese', () => {
+    expect(week.map((d) => dayName(d, 'zh'))).toEqual(['12月27日周日', '12月28日周一', '12月29日周二', '12月30日周三', '12月31日周四', '1月1日周五', '1月2日周六'])
+    expect(dayOfMonth(week[1], 'zh')).toBe('12月28日')
+    expect(weekdayName(week[1], 'zh')).toBe('周一')
+  })
+  it('with every month its own name', () => {
+    expect(Array.from({ length: 12 }, (_, m) => dayOfMonth(new Date(2026, m, 5), 'en'))).toEqual([
+      '5 Jan', '5 Feb', '5 Mar', '5 Apr', '5 May', '5 Jun', '5 Jul', '5 Aug', '5 Sept', '5 Oct', '5 Nov', '5 Dec',
+    ])
+  })
+  // A phone's own language data may write it another way than the server's.
+  it('whatever language data the phone has', () => {
+    const own = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function () { throw new Error('asked the phone') } as never)
+    expect(dayName(week[1], 'en') + dayName(week[1], 'zh')).toBe('Mon 28 Dec12月28日周一')
+    own.mockRestore()
+  })
+})
 
 describe('startOfWeek', () => {
   it('returns the same day for a Monday', () => {

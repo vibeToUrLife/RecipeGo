@@ -1,5 +1,5 @@
 import type { IngredientInput, ShoppingItem, Unit, Aisle } from '@/lib/types'
-import { canConvert, convert } from '@/lib/units'
+import { canConvert, convert, listAmount } from '@/lib/units'
 import { categorizeIngredient, AISLE_ORDER } from '@/lib/aisles'
 
 type SourceItem = IngredientInput & { recipeId: string }
@@ -58,7 +58,7 @@ export function mergeIngredients(items: SourceItem[]): ShoppingItem[] {
 
   const out: ShoppingItem[] = buckets.map((b) => ({
     name: b.name,
-    totalQuantity: b.total === null ? null : Math.round(b.total * 100) / 100,
+    totalQuantity: b.total === null ? null : listAmount(b.total),
     unit: b.unit,
     category: b.category ?? categorizeIngredient(b.name),
     sourceRecipeIds: [...b.recipeIds],

@@ -15,14 +15,14 @@ export default async function RoomShoppingListPage({
 }) {
   const { roomId } = await params
   const supabase = await createClient()
+  // When this was read, so a copy kept for offline can tell it's old.
+  // eslint-disable-next-line react-hooks/purity -- a server page renders once per request
+  const renderedAt = Date.now()
   const [room, items, atHome, { data: { user } }, t] = await Promise.all([
     getRoom(roomId), getShoppingList(roomId), listPantry(roomId), supabase.auth.getUser(), getT(),
   ])
   if (!room) notFound()
 
-  // When this was rendered, so a copy kept for offline can tell it's old.
-  // eslint-disable-next-line react-hooks/purity -- a server page renders once per request
-  const renderedAt = Date.now()
   return (
     <>
       <AppNav />

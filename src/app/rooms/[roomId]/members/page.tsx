@@ -77,11 +77,11 @@ export default async function MembersPage({
             <CardContent className="space-y-5">
               <InviteLink room={room} link={link} />
               <section className="space-y-3 border-t pt-4">
-                <h3 className="text-sm">{t('rooms.inviteByEmail')}</h3>
+                <h2 className="text-sm">{t('rooms.inviteByEmail')}</h2>
                 <InviteForm roomId={roomId} />
                 {invites.length > 0 && (
                   <div>
-                    <h4 className="text-xs text-muted-foreground">{t('invite.notYet')}</h4>
+                    <h3 className="text-xs text-muted-foreground">{t('invite.notYet')}</h3>
                     <div className="divide-y">
                       {invites.map((i) => (
                         <div key={i.id} className="flex items-center justify-between gap-2 py-1.5">

@@ -33,9 +33,9 @@ describe('SpinWheel', () => {
     }
   })
 
-  it('leaves the taps to the button, which its corners reach over as it turns', () => {
+  it('keeps its corners, as it turns, off the button and inside the screen', () => {
     const { container } = render(<SpinWheel recipes={recipes(['A', 'B', 'C'])} roomId={null} />)
-    expect(wheel(container)).toHaveClass('pointer-events-none')
+    expect(wheel(container).parentElement).toHaveClass('overflow-hidden')
   })
 
   it('writes each name in the colour that can be read on its slice', () => {

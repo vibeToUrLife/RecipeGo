@@ -2,6 +2,7 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
+import { callOffFor, fetchAhead, fetchPage, isAhead, isPage } from '@/lib/fetched-ahead'
 import { page, reloadToRecover } from '@/lib/recover'
 import { loginFor } from '@/lib/return-to'
 import { SIGNED_OUT } from '@/lib/signed-out'
@@ -19,13 +20,15 @@ import { SIGNED_OUT } from '@/lib/signed-out'
 //   the way back in, which leads back to this page.
 //
 // Everything goes out through fetch, so this watches what comes back there, and
-// passes it all through untouched.
+// passes it all through untouched. What Next.js fetches ahead of a tap goes its
+// own way, so no tap is left waiting for it (lib/fetched-ahead.ts).
 export function WatchAnswers() {
   const t = useT()
   useEffect(() => {
     const original = window.fetch
     const watched: typeof fetch = async (input, init) => {
-      const res = await original(input, init)
+      if (isAhead(init)) return fetchAhead(original, input, init)
+      const res = await (isPage(init) ? fetchPage(original, input, init) : original(input, init))
       if (res.headers.get('x-nextjs-action-not-found') === '1' && reloadToRecover()) {
         return new Promise<Response>(() => {})
       }
@@ -39,7 +42,9 @@ export function WatchAnswers() {
       return res
     }
     window.fetch = watched
+    window.addEventListener('click', callOffFor, true)
     return () => {
+      window.removeEventListener('click', callOffFor, true)
       if (window.fetch === watched) window.fetch = original
     }
   }, [t])

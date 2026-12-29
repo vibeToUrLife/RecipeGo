@@ -22,16 +22,17 @@ export async function AppNav({ roomId }: { roomId?: string | null } = {}) {
       <header className="edge-to-edge sticky top-0 z-20 border-b bg-card/80 backdrop-blur print:hidden">
         <PushSync />
         <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
+          {/* On a computer it's a long room name that gives way, not the app's. */}
+          <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             <BackButton roomId={roomId} />
             <Link href="/" className="flex min-w-0 items-center gap-2 font-serif text-xl font-semibold text-primary">
               <BrandMark className="size-7" />
               <span className="truncate">RecipeGo</span>
             </Link>
           </div>
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex min-w-0 items-center justify-end gap-2 text-sm max-lg:shrink-0">
             {/* Desktop: full inline nav (below lg, the pages are at the foot of the screen — BottomNav) */}
-            <div className="hidden items-center gap-2 lg:flex">
+            <div className="hidden min-w-0 items-center gap-2 lg:flex">
               <RoomSwitcher rooms={myRooms} roomId={roomId} invites={invites.length} />
               <NavLinks roomId={roomId} />
               <SignOutButton className={buttonVariants({ variant: 'ghost', size: 'sm' })} />

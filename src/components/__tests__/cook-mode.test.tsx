@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { CookMode } from '@/components/cook-mode'
 import { reloadCookingPlace } from '@/lib/cooking-place'
@@ -135,6 +135,25 @@ describe('CookMode', () => {
     unmount()
     render(<CookMode recipe={{ ...recipe, steps: recipe.steps.slice(0, 1) }} servings={2} />)
     expect(screen.getByText('Heat the oven')).toBeInTheDocument()
+  })
+
+  it('opens the ingredients as a dialog, which a keyboard and a screen reader go into and come back from', async () => {
+    render(<CookMode recipe={recipe} servings={2} />)
+    const button = screen.getByRole('button', { name: /cookMode\.ingredients/ })
+    fireEvent.click(button)
+    const sheet = screen.getByRole('dialog', { name: 'detail.ingredients' })
+    expect(sheet).toHaveFocus()
+
+    // Ticking something off in it leaves the focus on that.
+    const box = within(sheet).getAllByRole('checkbox')[0]
+    box.focus()
+    fireEvent.click(box)
+    expect(box).toBeChecked()
+    expect(box).toHaveFocus()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'common.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(button).toHaveFocus()
   })
 
   it('closes the ingredients with Back, which used to leave the cooking', async () => {

@@ -34,13 +34,13 @@ export function RoomSwitcher({ rooms, roomId, invites = 0 }: RoomSwitcherProps) 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'gap-1')}
+        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 shrink gap-1')}
       >
-        {currentLabel}
+        <span className="truncate">{currentLabel}</span>
         <InvitesWaiting n={invites} dot />
-        <ChevronDown className="size-3.5 opacity-60" />
+        <ChevronDown className="size-3.5 shrink-0 opacity-60" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align="start" className="w-auto max-w-80 min-w-(--anchor-width)">
         <RoomItems rooms={rooms} roomId={currentRoomId} invites={invites} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -65,7 +65,7 @@ export function RoomItems({ rooms, roomId, invites, className }: {
           <DropdownMenuItem
             key={id ?? 'mine'}
             render={<Link href={id ? `/rooms/${id}` : '/?home=1'} />}
-            className={cn(active && 'font-semibold text-primary', className)}
+            className={cn('wrap-anywhere', active && 'font-semibold text-primary', className)}
           >
             {name}
             {active && <Check className="ml-auto size-4" />}

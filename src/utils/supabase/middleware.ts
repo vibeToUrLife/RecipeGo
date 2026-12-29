@@ -72,7 +72,11 @@ export async function updateSession(request: NextRequest) {
   // streaming it, the redirect could only be a refresh of the whole page a
   // moment later, which slowed opening the app and cut its welcome animation
   // short.
-  if (user && path === '/' && !searchParams.get('home')) {
+  //
+  // Only a visit: something to save comes here too, from a page that can't do it
+  // itself. Next.js hands on a recipe's heart like that when it was pressed on
+  // the way to another page, and sent elsewhere from here, it was lost.
+  if (user && path === '/' && request.method === 'GET' && !searchParams.get('home')) {
     const home = await homeFor(supabase, user.id, request.cookies.get('last_collection')?.value)
     if (home !== '/') return goTo(home)
   }

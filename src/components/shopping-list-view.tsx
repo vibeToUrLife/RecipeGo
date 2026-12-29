@@ -11,13 +11,15 @@ import { findStackTarget, stackedTotal } from '@/lib/stack'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
 import { UNIT_GROUPS } from '@/lib/unit-options'
 import { attempt } from '@/lib/attempt'
+import { catchUp } from '@/lib/catch-up'
 import { isComposing } from '@/lib/ime'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
+import { listAmount } from '@/lib/units'
+import { uuid } from '@/lib/uuid'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
 import { normalizeIng, type AtHome } from '@/lib/cook/match'
-import { forgetTick, keepForOffline, rememberTick, sendUnsentTicks, unsentTicks, useOnline, useUnsentTicks } from '@/lib/offline-list'
+import { keepForOffline, sendTick, sendUnsentTicks, unsentTicks, useOnline, useSentTicks, useUnsentTicks } from '@/lib/offline-list'
 import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
-import { refreshPageAction } from '@/app/actions'
 import { setPantryItemAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -41,8 +43,10 @@ function stackInto(rows: ShoppingListRow[], added: ShoppingListRow): ShoppingLis
   return rows.map((r) => (r.id === match.id ? { ...r, total_quantity: total } : r))
 }
 
-// A list rendered longer ago than this is a copy kept for offline (or one the
-// browser brought back from earlier), not one fresh from the server.
+// What the service worker marks the copies with that it keeps for offline
+// (public/sw.js), on the page's <html>. A list rendered longer ago than STALE_MS
+// isn't fresh from the server either: Next.js brought it back from earlier.
+const KEPT = 'data-kept'
 const STALE_MS = 60_000
 
 const NOTHING: AtHome[] = []
@@ -63,7 +67,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   roomId?: string | null
   // Whose phone it is: ticks made with no signal are kept for them.
   userId?: string
-  // When the server rendered it; from Date.now() there.
+  // When the server read it; from Date.now() there.
   renderedAt?: number
 }) {
   const t = useT()
@@ -71,9 +75,16 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   // Ticks made with no signal wait on this phone to be sent; till then the list
   // shows them over what the server last said.
   const waiting = useUnsentTicks(userId)
+  // So it does with ticks the server has had since this list was read: it's a
+  // copy from before them, kept for offline.
+  const sent = useSentTicks(userId)
   const shown = useMemo(
-    () => items.map((i) => (i.id in waiting ? { ...i, checked: waiting[i.id] } : i)),
-    [items, waiting],
+    () => items.map((i) => {
+      if (i.id in waiting) return { ...i, checked: waiting[i.id] }
+      const since = renderedAt !== undefined && i.id in sent && sent[i.id].at > renderedAt
+      return since ? { ...i, checked: sent[i.id].checked } : i
+    }),
+    [items, waiting, sent, renderedAt],
   )
   const unsent = items.filter((i) => i.id in waiting).length
   const anyWaiting = Object.keys(waiting).length > 0
@@ -111,31 +122,22 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     return () => clearTimeout(timer)
   }, [items])
 
-  // A kept copy shows the list as it was when kept. Opened with a signal after
-  // all (one too weak to bring the list in time), or once the phone is back
-  // online, it catches up with what others changed meanwhile.
-  const catchUp = useEffectEvent(() => {
-    start(async () => {
-      try {
-        await refreshPageAction()
-      } catch {
-        // Still no signal: the next time it's back.
-      }
-    })
-  })
-  // How old the list is, by this phone's clock, is asked once, as it opens. The
-  // clock may be wrong: a minute fast, it makes even the answer that has just
+  // Opened from a copy kept for offline (with no signal, or one too weak to
+  // bring the list in time), or back online after a while without, it may be
+  // behind. How old it is, by this phone's clock, is asked once, as it opens: the
+  // clock may be wrong, and a minute fast, it makes even the answer that has just
   // come look old, and asking again after each would never end.
   const opened = useEffectEvent(() => {
     const age = renderedAt === undefined ? 0 : Math.abs(Date.now() - renderedAt)
-    if (navigator.onLine && age > STALE_MS) catchUp()
+    if (age > STALE_MS || document.documentElement.hasAttribute(KEPT)) catchUp()
+    // Only the list the page opened with: the next comes from the server.
+    document.documentElement.removeAttribute(KEPT)
   })
   useEffect(() => opened(), [])
   const wasOnline = useRef(true)
   useEffect(() => {
-    const backOnline = online && !wasOnline.current
+    if (online && !wasOnline.current) catchUp()
     wasOnline.current = online
-    if (backOnline) catchUp()
   }, [online])
 
   // Add-item form state
@@ -169,7 +171,9 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     // clear the text fields right away so the next item can be typed immediately
     setTyped({ name: '', qty: '' })
     const optimisticRow: ShoppingListRow = {
-      id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      // The one it's saved under too: ticked, changed or taken off before it has
+      // been, which takes a moment on a weak signal, it's the same item.
+      id: uuid(),
       name: v,
       total_quantity: q,
       unit: u,
@@ -181,7 +185,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     }
     start(async () => {
       setOptimistic((prev) => stackInto(prev, optimisticRow)) // shows instantly, stacking duplicates
-      const added = await attempt(() => addShoppingItemAction(rid, { name: v, isFood, quantity: q, unit: u }), t('shop.addFailed'))
+      const added = await attempt(() => addShoppingItemAction(rid, { id: optimisticRow.id, name: v, isFood, quantity: q, unit: u }), t('shop.addFailed'))
       addingRef.current = false
       setAdding(false)
       // Put back what was typed, unless the next item is being typed already.
@@ -194,18 +198,8 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     const checked = !row.checked
     start(async () => {
       setOptimistic((prev) => prev.map((i) => (i.id === row.id ? { ...i, checked } : i)))
-      if (navigator.onLine) {
-        try {
-          const { error } = await toggleItemAction(row.id, checked)
-          forgetTick(userId, row.id) // one waiting from before is out of date now
-          if (error) toast.error(error)
-          return
-        } catch {
-          // No signal after all.
-        }
-      }
-      // An item still being added has no id yet to send it with.
-      if (!row.id.startsWith('tmp-')) rememberTick(userId, row.id, checked)
+      const answer = await sendTick(userId, row.id, checked, toggleItemAction)
+      if (answer?.error) toast.error(answer.error)
     })
   }
 
@@ -299,7 +293,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
         </div>
         <QtyEditor row={row} onCommit={setQuantity} />
         <span className="text-muted-foreground">{row.unit && t('unit.' + row.unit)}</span>
-        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="pl-1 text-muted-foreground hover:text-destructive">✕</button>
+        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="relative pl-1 text-muted-foreground after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive">✕</button>
         {/* On a line of its own: on a phone there's little room beside the amount. */}
         {row.is_food && stocked.has(key) && (
           <div className="col-[2/-1] pt-1 pl-1">
@@ -597,7 +591,8 @@ function NameEditor({
 // An empty field clears the quantity (unspecified). − and + either side step it
 // by one and save straight away; they stand in for the browser's own spin
 // arrows, which are hidden. The field is as wide as the longest amount on the
-// list needs (--digits, set there), or that would show with its end cut off.
+// list needs (--digits, set there), or that would show with its end cut off. On
+// a screen under 320 px wide the name needs the room that − and + take.
 function QtyEditor({
   row,
   onCommit,
@@ -623,7 +618,7 @@ function QtyEditor({
       toast.error(t('shop.badQty'))
       return
     }
-    const next = q === null ? null : Math.round(q * 100) / 100
+    const next = q === null ? null : listAmount(q)
     if (next === row.total_quantity) {
       setVal(fmtQty(row.total_quantity)) // normalise display (e.g. "3.0" -> "3")
       return
@@ -640,7 +635,7 @@ function QtyEditor({
     : row.total_quantity
 
   function step(delta: 1 | -1) {
-    const next = Math.round(Math.min(MAX_QUANTITY, Math.max(1, (shown ?? 0) + delta)) * 100) / 100
+    const next = listAmount(Math.min(MAX_QUANTITY, Math.max(1, (shown ?? 0) + delta)))
     setVal(fmtQty(next))
     onCommit(row.id, next)
   }
@@ -651,6 +646,7 @@ function QtyEditor({
         type="button"
         variant="outline"
         size="icon-sm"
+        className="max-[319px]:hidden"
         onClick={() => step(-1)}
         disabled={shown === null || shown <= 1}
         aria-label={t('shop.decQtyAria')}
@@ -681,6 +677,7 @@ function QtyEditor({
         type="button"
         variant="outline"
         size="icon-sm"
+        className="max-[319px]:hidden"
         onClick={() => step(1)}
         disabled={shown !== null && shown >= MAX_QUANTITY}
         aria-label={t('shop.incQtyAria')}

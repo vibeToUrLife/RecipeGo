@@ -12,5 +12,5 @@ export function asLink(text: string): string | null {
 
 // The first one there is, without the full stop, or the bracket, that ends its sentence.
 export function linkIn(text: string): string | null {
-  return text.match(LINKS)?.[0].replace(/[.,;:!?)\]]+$/, '') ?? null
+  return text.match(LINKS)?.map((link) => /^https?:\/\/.*[^.,;:!?)\]]/i.exec(link)?.[0]).find(Boolean) ?? null
 }

@@ -4,7 +4,8 @@
 //
 // - A shopping list page comes from the network when there is one, keeping a
 //   copy; with none (or one too weak to bring it in a few seconds), or the
-//   server failing, the copy.
+//   server failing, the copy. So it does when tapped to from another page of
+//   the app.
 //   The list also asks for a fresh copy whenever it changes (a "keep"
 //   message), as tapping to it from another page fetches no page to keep.
 //   The list of a room they've left, or that's been deleted, goes: once the
@@ -12,7 +13,10 @@
 // - The app's built files a kept list needs (/_next/static) are kept with it.
 //   Their names change with every build, so a kept one is never out of date,
 //   and ones no kept list needs any more are cleared away.
-// - Any other page asked for offline gets one listing the lists kept here.
+// - Any other page asked for offline, or too long in coming, gives way to one
+//   listing the lists kept here, which goes on trying for the page.
+// - A page the signal goes in the middle of is loaded again, and a built file
+//   that doesn't come is asked for again.
 // - The login page tells this when no one's signed in (a "forget" message):
 //   the kept lists go, and the welcome animation's copy till the next page.
 // - A notification shows what changed; tapping it opens that list or plan, in
@@ -36,13 +40,17 @@ const SPLASH_STARTED_KEY = 'recipego:splash-started'
 const LIST = /^\/(rooms\/[^/]+\/)?shopping-list$/
 const BUILT_FILE = /\/_next\/static\/[^"'\s\\<>()]+/g
 const SLOW_MS = 6000
+const LATE_MS = 10_000
+const WEAK_MS = 30_000
+const READ_MS = 3000
+const AGAIN_MS = [500, 2000]
 
 self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key !== PAGES && key !== FILES && key !== SHELL) await caches.delete(key)
+    for (const key of await reading(caches.keys(), [])) {
+      if (key !== PAGES && key !== FILES && key !== SHELL) await reading(caches.delete(key))
     }
     await self.registration.navigationPreload?.enable().catch(() => {})
     await self.clients.claim()
@@ -79,7 +87,9 @@ self.addEventListener('fetch', (event) => {
       isList && store(url.pathname, response.clone(), since),
       storeWelcome(response.clone(), since),
     ])).catch(() => {}))
-    event.respondWith(isList ? list(url.pathname, fresh) : fresh.catch(() => offlinePage()))
+    event.respondWith((isList ? list(url, fresh) : page(url, fresh)).then(ended))
+  } else if (LIST.test(url.pathname) && isTappedTo(request)) {
+    event.respondWith(listTappedTo(url, request))
   }
 })
 
@@ -130,16 +140,114 @@ async function fromServer(event) {
   return (await event.preloadResponse) ?? fetch(event.request)
 }
 
-async function builtFile(request) {
-  return (await caches.match(request, { cacheName: FILES })) ?? fetch(request)
+// A page the signal goes in the middle of (a phone going from Wi-Fi to its own
+// signal, say) would stand there half drawn for good, as the browser doesn't
+// tell the page. Ended where it broke off, it's one the app can tell isn't all
+// there, and it loads it again (app/error.tsx). Where too little came for the
+// app to run (components/service-worker.tsx notes it does), this script loads
+// it again. What's before that gets out of whatever the page broke off in: a
+// tag, wherever in it, a comment, or what holds only text. (Between two of
+// them, it's a comment of its own, and not seen.)
+const BROKEN_OFF = `<!--"'--></script></style></title></textarea></template><script>setTimeout(function(){window.__recipegoRunning||location.reload()},3000)</script>`
+const PAGE_END = '</html>'
+function ended(response) {
+  if (!isPage(response) || !response.body) return response // a redirect, say, has to go as it came
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let html = ''
+  const body = new ReadableStream({
+    async pull(controller) {
+      const { done, value, broke } = await reader.read().catch(() => ({ done: true, broke: true }))
+      if (!done) {
+        html += decoder.decode(value, { stream: true })
+        controller.enqueue(value)
+        return
+      }
+      // Not every browser says that it broke off, rather than ended. (One with
+      // no <html> isn't drawn by the app: app/auth/callback's, say.)
+      if (!html.includes(PAGE_END) && (broke || html.includes('<html'))) {
+        controller.enqueue(new TextEncoder().encode(BROKEN_OFF)) // fails, had they just left it
+        weakAt = Date.now()
+      }
+      controller.close()
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
+  return new Response(body, response)
 }
 
-async function list(path, fresh) {
-  const kept = await caches.match(path, { cacheName: PAGES })
-  if (!kept) return fresh.catch(() => offlinePage())
-  const slow = new Promise((resolve) => setTimeout(resolve, SLOW_MS, kept))
-  const working = fresh.then((response) => (response.status < 500 ? response : kept))
-  return Promise.race([working, slow]).catch(() => kept)
+// The app is dead without its files, and the browser asks for each only once.
+async function builtFile(request) {
+  const kept = await keptIn(FILES, request)
+  if (kept) return kept
+  for (const wait of AGAIN_MS) {
+    try {
+      return await fetch(request)
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+  return fetch(request)
+}
+
+// What a promise comes to, or, if that takes longer than ms, what instead() does.
+function within(ms, promise, instead) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(instead()), ms)
+    promise.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
+// What's kept here, as far as the phone can read it. One whose storage is full,
+// or has gone wrong, may not be able to, and may not even say so. The app opens
+// on it all the same, as if nothing had been kept.
+const reading = (kept, none) => within(READ_MS, kept, () => none).catch(() => none)
+const keptIn = (cacheName, request) => reading(caches.match(request, { cacheName }))
+const keptLists = () => reading(caches.open(PAGES).then((pages) => pages.keys()), [])
+
+// When the signal last proved too weak: a list was too long in coming, or a
+// page broke off half way. For a while after, a kept list is opened at once
+// rather than waited for again; it catches up by itself.
+let weakAt = 0
+const patience = () => (Date.now() - weakAt < WEAK_MS ? 0 : SLOW_MS)
+
+async function list(url, fresh) {
+  const kept = await keptIn(PAGES, url.pathname)
+  if (!kept) return page(url, fresh)
+  return within(patience(), fresh.then((response) => (response.status < 500 ? response : kept)), () => {
+    weakAt = Date.now()
+    return kept
+  }).catch(() => kept)
+}
+
+// Tapping to a list in the app fetches what's on the page, not the page (nor
+// does Next.js, fetching it ahead for a link to it that's on show). When that
+// fails, Next.js loads the page after all, which gets the copy. With a signal
+// too weak, it would neither come nor fail, for as long as a minute.
+const isTappedTo = ({ headers }) =>
+  headers.get('RSC') && !headers.get('Next-Router-Prefetch') && !headers.get('Next-Router-Segment-Prefetch')
+
+async function listTappedTo(url, request) {
+  const fresh = fetch(request)
+  if (!(await keptIn(PAGES, url.pathname))) return fresh
+  return within(patience(), fresh, () => {
+    weakAt = Date.now()
+    return Response.error()
+  })
+}
+
+// Any other page. One that's too long in coming gives way to the lists kept
+// here, if there are any. Asked for again from there, it gets all the time it
+// needs, as that stays on show meanwhile.
+let gaveUpOn = ''
+function page({ href }, fresh) {
+  const again = href === gaveUpOn
+  gaveUpOn = ''
+  return within(LATE_MS, fresh, async () => {
+    if (again || !(await keptLists()).length) return fresh
+    gaveUpOn = href
+    return offlinePage()
+  }).catch(() => offlinePage())
 }
 
 // One fetch per list at a time, however many changes ask for it.
@@ -191,7 +299,7 @@ function forget() {
 
 // A page as the server drew it: not a redirect (to the login page, say), nor
 // an error page.
-function keepable(response) {
+function isPage(response) {
   return response.ok && !response.redirected && (response.headers.get('content-type') ?? '').includes('text/html')
 }
 
@@ -200,17 +308,20 @@ function keepable(response) {
 // that says there's no such room (Next.js marks those so) takes the copy away;
 // any other, an error's, leaves it for the next time there's no signal.
 async function keepList(path, response) {
-  if (!keepable(response)) return
-  const html = await response.clone().text()
+  if (!isPage(response)) return
+  const html = await response.text()
+  if (!html.includes(PAGE_END)) return // it broke off
   const pages = await caches.open(PAGES)
-  if (html.includes('data-shopping-list')) await pages.put(path, response)
+  // Marked as a copy, for the list to know to catch up once there's a signal
+  // (components/shopping-list-view.tsx).
+  if (html.includes('data-shopping-list')) await pages.put(path, new Response(html.replace('<html', '<html data-kept'), response))
   else if (html.includes('<meta name="robots" content="noindex"')) await pages.delete(path)
   else return
   await keepFiles()
 }
 
 async function keepWelcome(response) {
-  if (!keepable(response)) return
+  if (!isPage(response)) return
   const welcome = welcomePage(await response.text())
   if (!welcome) return
   const shell = await caches.open(SHELL)
@@ -254,16 +365,16 @@ async function keepFiles() {
 // Opening the app: the welcome animation kept here, at once, which goes on to
 // the page proper; with none kept, the page.
 async function opening(event) {
-  return (await keptWelcome()) ?? fromServer(event).catch(() => offlinePage())
+  return (await keptWelcome()) ?? ended(await page(new URL(event.request.url), fromServer(event)))
 }
 
 // The kept welcome animation, if its stylesheet is kept too: drawn without
 // it, it would be a mess, and the page is better.
 async function keptWelcome() {
-  const welcome = await caches.match(WELCOME, { cacheName: SHELL })
+  const welcome = await keptIn(SHELL, WELCOME)
   if (!welcome) return null
   for (const file of (await welcome.clone().text()).match(BUILT_FILE) ?? []) {
-    if (!(await caches.match(new URL(file, self.location.origin).href, { cacheName: FILES }))) return null
+    if (!(await keptIn(FILES, new URL(file, self.location.origin).href))) return null
   }
   return welcome
 }
@@ -312,15 +423,20 @@ function welcomePage(html) {
 // this one showing: the app puts the address of a page it's going to in place
 // before it finds there's no signal, so the browser takes the two for one page.
 // So it loads what's at the address it's given; and, once there's a signal
-// again, what was asked for in the first place.
-const OFFLINE_SCRIPT = "for (const what of ['popstate', 'online']) addEventListener(what, () => location.reload())"
+// again, what was asked for in the first place. The phone only says so when it
+// had none at all: after a weak one it's this that finds out, or they press the
+// button (opened from a home screen, there's none of the browser's).
+const OFFLINE_SCRIPT = `const again = () => location.reload()
+for (const what of ['popstate', 'online']) addEventListener(what, again)
+document.querySelector('button').onclick = again
+setInterval(() => document.hidden || fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok && again(), () => {}), 5000)`
 
 async function offlinePage() {
-  const pages = await caches.open(PAGES)
   const links = []
-  for (const request of await pages.keys()) {
-    const path = new URL(request.url).pathname
-    const html = await (await pages.match(request)).text()
+  for (const { url } of await keptLists()) {
+    const path = new URL(url).pathname
+    const kept = await keptIn(PAGES, url)
+    const html = kept ? await reading(kept.text(), '') : ''
     // The list's heading names it ("Southbay Kitchen — 购物清单"); its text is
     // already escaped, and with the tags gone holds no markup.
     const name = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<[^>]*>/g, '').trim() || path
@@ -339,6 +455,7 @@ async function offlinePage() {
   h1 { color: var(--accent); font-size: 1.4rem; margin: 0 0 1rem; }
   a { color: var(--accent); font-size: 1.1rem; }
   li { margin: .5rem 0; }
+  button { margin-top: 1rem; padding: .7rem 1.4rem; border: 0; border-radius: 999px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; }
 </style></head>
-<body><h1>没有网络 · Offline</h1>${lists}<script>${OFFLINE_SCRIPT}</script></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+<body><h1>没有网络，或信号太弱 · Offline</h1>${lists}<button type="button">重试 · Try again</button><script>${OFFLINE_SCRIPT}</script></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }
