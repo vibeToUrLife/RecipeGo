@@ -117,7 +117,7 @@ describe('WeekPlanner week-nav label', () => {
     // Label now shows next week's dates, proving it changes as you navigate.
     expect(screen.getByText(/6 Jul.*12 Jul/)).toBeInTheDocument()
     // Off the current week → jump-back button appears, linking to today's week.
-    expect(screen.getByText('plan.thisWeek').closest('a')).toHaveAttribute('href', '/plan?week=2026-06-29')
+    expect(screen.getByText('plan.thisWeek').closest('a')).toHaveAttribute('href', '/plan')
   })
 })
 

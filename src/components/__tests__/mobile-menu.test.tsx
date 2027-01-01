@@ -5,7 +5,7 @@ import type { Room } from '@/lib/db-types'
 import { MobileMenu } from '@/components/mobile-menu'
 
 const nav = vi.hoisted(() => ({ pathname: '/', roomId: 'r1' as string | null, leave: vi.fn(), leaving: false }))
-vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname, useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/lib/use-current-room-id', () => ({ useCurrentRoomId: () => nav.roomId }))
 vi.mock('@/components/sign-out-button', () => ({ useSignOut: () => ({ leave: nav.leave, leaving: nav.leaving }) }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))

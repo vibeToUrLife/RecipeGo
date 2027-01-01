@@ -44,8 +44,7 @@ export function TodayCard({ date, now, meals, recipes, roomId = null }: Today & 
     <section aria-labelledby={titleId} className="@container mb-5 rounded-2xl border bg-card px-4 pt-1 pb-1.5">
       <div className="flex min-h-11 items-center gap-3">
         <h2 id={titleId} className="min-w-0 flex-1 font-sans text-lg leading-tight font-bold">{t('today.title')}</h2>
-        {/* This week, whichever the plan was last left on. */}
-        <Link href={`${planPath(roomId)}?week=${date}`} className={cn(QUIET, '-mr-2')}>
+        <Link href={planPath(roomId)} className={cn(QUIET, '-mr-2')}>
           {t('today.week')}
         </Link>
       </div>

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   startOfWeek, addWeeks, weekDays, toISODate, fromISODate, isPlanDay,
-  groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, mealAt, weekdayName,
+  groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, mealAt, weekdayName, weekToOpen,
 } from '@/lib/plan/week'
 
 describe('a day a meal can be on', () => {
@@ -10,6 +10,32 @@ describe('a day a meal can be on', () => {
     for (const no of ['', '0026-12-30', '0202-01-01', '1999-12-31', '2100-01-01', '20260-01-01', '2027-02-29', '2026-13-01', '2026-00-10', '26-12-30', '2026-12-30T00:00']) {
       expect(isPlanDay(no), no).toBe(false)
     }
+  })
+})
+
+describe('the week the plan opens on', () => {
+  const THIS = '2026-12-28' // a Monday
+
+  it('is this one', () => {
+    expect(weekToOpen(undefined, THIS, 1)).toBe(THIS)
+  })
+
+  it('is the one its address asks for, by any of its days', () => {
+    for (const day of ['2027-01-04', '2027-01-07', '2027-01-10']) expect(weekToOpen(day, THIS, 1), day).toBe('2027-01-04')
+    expect(weekToOpen('2026-12-27', THIS, 1)).toBe('2026-12-21') // gone by
+  })
+
+  it('starts on the day of theirs', () => {
+    expect(weekToOpen('2027-01-04', '2026-12-27', 0)).toBe('2027-01-03')
+    expect(weekToOpen('2027-01-04', '2027-01-01', 5)).toBe('2027-01-01')
+  })
+
+  it('is this one when what’s asked for is no day', () => {
+    for (const no of ['', 'next', '2027-1-4', '2027-13-01', '2027-02-30', '0027-01-04', '2027-01-04T00:00']) {
+      expect(weekToOpen(no, THIS, 1), no).toBe(THIS)
+    }
+    // ?week=…&week=… comes as a list.
+    expect(weekToOpen(['2027-01-04', 'x'] as unknown as string, THIS, 1)).toBe(THIS)
   })
 })
 

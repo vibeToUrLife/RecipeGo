@@ -669,5 +669,13 @@ What testing them turned up, in them and in what was there before; all of it is 
 | **From page to page on a weak signal** | A page that failed took the place of the one tapped after it: the plan, then the list, and seconds later the plan after all. Right after a tick no other page opened at all until the answer to it was in, and when that failed, what was on the screen gave way to "no signal" | The last tap counts, and a page on the screen stays there while it's asked for again (`whole-page.ts`). One that waits in vain for part of another is loaded whole |
 | **Notices** | One tapped with a finger, "Added to shopping list" say, never went away again, and lay over the row beneath it | It goes at a tap; one with a button on it, when its time is up (`sonner.tsx`) |
 
+And reported from a phone right after:
+
+| Area | What was wrong | What it does now |
+|---|---|---|
+| **The plan opened on next week** | Time after time: it remembered the week last looked at, for a week | It opens on this one. Another week is there by its arrows, a link to it, or Back; changing room keeps to it (`week.ts`, `nav-pages.ts`) |
+| **The screen went black on the way there** | The jump to the week remembered was made by the plan's own page, with `redirect()`. Under a loading screen, Next.js shows nothing at all from then until the next page is there: some 0.4 s. The same for an invite link to a room they're in already | No page does that any more: one leads on to another with its loading screen up (`go-on.tsx`) |
+| **A loading screen in dark mode** | Next to black as well, and the app's name and the buttons beside it went grey with every page | The header stays as it is, and the shapes can be seen (`header-bar.tsx`, `skeletons.tsx`) |
+
 ---
 *The first audit was read-only: it wrote this report and changed nothing else.*

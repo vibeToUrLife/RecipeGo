@@ -42,6 +42,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-shimmer: var(--shimmer);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -76,6 +77,8 @@
      down from the primary, as its cream text is hard to read on the accent. */
   --banner-from: var(--primary);
   --banner-to: oklch(0.47 0.125 40);
+  /* The shapes that stand in for a page on its way (components/skeletons.tsx). */
+  --shimmer: var(--muted);
 
   /* The strip at the foot of a phone's screen that's the phone's own (an
      iPhone's home bar, Android's gesture bar). The page reaches under it
@@ -122,6 +125,8 @@
   --ring: oklch(0.68 0.15 45);
   --banner-from: var(--accent);
   --banner-to: var(--primary);
+  /* --muted is next to black: the whole screen seemed to go out for a moment. */
+  --shimmer: var(--border);
 }
 
 @utility bg-banner {

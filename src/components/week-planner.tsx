@@ -102,7 +102,6 @@ export function WeekPlanner({
   const grouped = groupEntriesByDayAndSlot([...optimistic].sort(byAdded))
   const prev = toISODate(addWeeks(weekStart, -1))
   const next = toISODate(addWeeks(weekStart, 1))
-  const thisWeek = todayWeekISO
   const slotLabel: Record<MealSlot, string> = {
     breakfast: t('plan.breakfast'), lunch: t('plan.lunch'), dinner: t('plan.dinner'),
   }
@@ -232,7 +231,7 @@ export function WeekPlanner({
         </div>
         {!onCurrentWeek && (
           <Button asChild variant="ghost" className="-ml-1 px-2 font-semibold text-primary print:hidden">
-            <Link href={`${base}?week=${thisWeek}`}>{t('plan.thisWeek')}</Link>
+            <Link href={base}>{t('plan.thisWeek')}</Link>
           </Button>
         )}
         <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-2 max-sm:order-1 sm:ml-auto sm:w-auto sm:grid-cols-[auto_auto] print:hidden">

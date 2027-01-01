@@ -81,3 +81,11 @@ it('has a <main> on every page, and wherever one loads or fails', () => {
   const ones = ['<main', ...Object.keys(inside)]
   expect(files.filter((file) => !ones.some((one) => source('app', file).includes(one)))).toEqual([])
 })
+
+// It leaves the screen empty until the next page is there, under a loading
+// screen: <GoOn> doesn't. From an action, and in the proxy, it's all right.
+it('has no page that leads on to another with redirect()', () => {
+  const pages = readdirSync('src/app', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && !file.includes('__tests__'))
+  expect(pages.length).toBeGreaterThan(30)
+  expect(pages.filter((file) => /redirect\(/i.test(readFileSync(join('src/app', file), 'utf8')))).toEqual([])
+})

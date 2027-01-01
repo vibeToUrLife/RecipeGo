@@ -43,6 +43,12 @@ export function fromISODate(s: string): Date {
   return new Date(y, m - 1, d)
 }
 
+// The first day of the week the plan is to show: the one its address asks for by
+// any of its days (?week=), or else this week.
+export function weekToOpen(asked: string | undefined, thisWeek: string, weekStartsOn: number): string {
+  return asked && isPlanDay(asked) ? toISODate(startOfWeek(fromISODate(asked), weekStartsOn)) : thisWeek
+}
+
 // A day a meal can be on: there is one, in a year anyone plans for. A date box
 // takes any year at all: on a computer, "26" typed in it is the year 26, and
 // what's moved there is as good as gone.

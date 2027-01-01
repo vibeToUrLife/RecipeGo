@@ -1,5 +1,7 @@
 import { BottomNav } from '@/components/bottom-nav'
+import { HeaderBar } from '@/components/header-bar'
 import { LoadingLabel } from '@/components/loading-label'
+import { MobileMenu } from '@/components/mobile-menu'
 import { cn } from '@/lib/utils'
 
 // Content-shaped loading UI. The point of these is that a navigation looks like
@@ -13,24 +15,17 @@ import { cn } from '@/lib/utils'
 // still leads elsewhere while one loads.
 
 export function Shimmer({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded bg-muted', className)} />
+  return <div className={cn('animate-pulse rounded bg-shimmer', className)} />
 }
 
-/** Mirrors <AppNav />: sticky, bordered, same max width and padding. */
-export function NavSkeleton() {
+/** The header of <AppNav />. It stays as it is, but for the rooms, and works again with the page. */
+function NavSkeleton() {
   return (
-    <header className="edge-to-edge sticky top-0 z-20 border-b bg-card/80 backdrop-blur">
-      <div className="mx-auto flex h-15 max-w-5xl items-center justify-between gap-2 px-4">
-        <Shimmer className="h-7 w-30" />
-        <div className="flex items-center gap-2">
-          <Shimmer className="hidden h-7 w-24 lg:block" />
-          <Shimmer className="hidden h-7 w-20 lg:block" />
-          <Shimmer className="size-7.5 rounded-full" />
-          <Shimmer className="h-6.5 w-22 rounded-full mouse:w-18" />
-          <Shimmer className="ml-2 size-7 rounded-md lg:hidden" />
-        </div>
-      </div>
-    </header>
+    <HeaderBar
+      inert
+      links={<><Shimmer className="h-7 w-24" /><Shimmer className="h-7 w-20" /></>}
+      menu={<MobileMenu rooms={[]} />}
+    />
   )
 }
 

@@ -28,13 +28,15 @@ export function navPages(roomId: string | null): NavPage[] {
 }
 
 // The same page of another room's, or of your own (null), for changing from one
-// to the other: the plan leads to the plan. Where it has none like the one
-// they're on (a recipe, or a room's members), its recipes.
+// to the other: the plan leads to the plan, on the week its address asks for.
+// Where it has none like the one they're on (a recipe, or a room's members), its
+// recipes.
 const EACH_HAS = ['/plan', '/cook', '/shopping-list', '/spin']
-export function samePage(pathname: string, roomId: string | null): string {
+export function samePage(pathname: string, roomId: string | null, week?: string | null): string {
   const page = pathname.replace(/^\/rooms\/[^/]+/, '')
   const there = EACH_HAS.includes(page) || (roomId !== null && page === '/members')
-  return there ? `${roomId ? `/rooms/${roomId}` : ''}${page}` : navPages(roomId)[0].href
+  if (!there) return navPages(roomId)[0].href
+  return `${roomId ? `/rooms/${roomId}` : ''}${page}${page === '/plan' && week ? `?week=${encodeURIComponent(week)}` : ''}`
 }
 
 export const isPage = ({ href }: NavPage, pathname: string) => pathname === href.split('?')[0]

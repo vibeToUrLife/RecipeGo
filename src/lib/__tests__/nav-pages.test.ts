@@ -8,6 +8,15 @@ describe('samePage', () => {
     expect(samePage(`/rooms/r1${page}`, null)).toBe(page)
   })
 
+  it('leads from the plan to the plan on the same week', () => {
+    expect(samePage('/plan', 'r1', '2027-01-04')).toBe('/rooms/r1/plan?week=2027-01-04')
+    expect(samePage('/rooms/r1/plan', 'r2', '2027-01-04')).toBe('/rooms/r2/plan?week=2027-01-04')
+    expect(samePage('/rooms/r1/plan', null, '2027-01-04')).toBe('/plan?week=2027-01-04')
+    expect(samePage('/plan', 'r1', null)).toBe('/rooms/r1/plan')
+    expect(samePage('/plan', 'r1', 'a&b=#')).toBe('/rooms/r1/plan?week=a%26b%3D%23') // whatever's in the address
+    for (const page of ['/cook', '/shopping-list', '/', '/recipes/9']) expect(samePage(page, 'r1', '2027-01-04'), page).not.toContain('week')
+  })
+
   it('leads from the recipes to the recipes', () => {
     expect(samePage('/', 'r1')).toBe('/rooms/r1')
     expect(samePage('/rooms/r1', 'r2')).toBe('/rooms/r2')

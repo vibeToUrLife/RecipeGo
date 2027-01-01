@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { Check, ChevronDown } from 'lucide-react'
 import type { Room } from '@/lib/db-types'
 import { samePage } from '@/lib/nav-pages'
@@ -60,6 +60,7 @@ export function RoomItems({ rooms, roomId, invites }: {
 }) {
   const t = useT()
   const pathname = usePathname()
+  const week = useSearchParams().get('week')
   return (
     <>
       {[{ id: null, name: t('nav.mine') }, ...rooms].map(({ id, name }) => {
@@ -67,7 +68,7 @@ export function RoomItems({ rooms, roomId, invites }: {
         return (
           <DropdownMenuItem
             key={id ?? 'mine'}
-            render={<Link href={samePage(pathname, id)} />}
+            render={<Link href={samePage(pathname, id, week)} />}
             className={cn('wrap-anywhere', active && 'font-semibold text-primary')}
           >
             {name}

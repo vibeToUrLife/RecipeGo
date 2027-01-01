@@ -38,9 +38,9 @@ describe('TodayCard', () => {
 
   it('leads to this week of the plan: your own, or the room’s', () => {
     const { rerender } = show('lunch', [])
-    expect(screen.getByRole('link', { name: 'today.week' })).toHaveAttribute('href', '/plan?week=2026-12-30')
+    expect(screen.getByRole('link', { name: 'today.week' })).toHaveAttribute('href', '/plan')
     rerender(<TodayCard date="2026-12-30" now="lunch" meals={[]} recipes={recipes} roomId="room-1" />)
-    expect(screen.getByRole('link', { name: 'today.week' })).toHaveAttribute('href', '/rooms/room-1/plan?week=2026-12-30')
+    expect(screen.getByRole('link', { name: 'today.week' })).toHaveAttribute('href', '/rooms/room-1/plan')
   })
 
   it('makes the most of the dish that’s next by the time of day', () => {

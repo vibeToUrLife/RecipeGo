@@ -4,7 +4,8 @@ import { expect, it, vi } from 'vitest'
 import type { Room } from '@/lib/db-types'
 import { RoomSwitcher } from '@/components/room-switcher'
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/rooms/r1/plan' }))
+const nav = vi.hoisted(() => ({ search: '' }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/rooms/r1/plan', useSearchParams: () => new URLSearchParams(nav.search) }))
 vi.mock('@/lib/use-current-room-id', () => ({ useCurrentRoomId: () => 'r1' }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 
@@ -18,8 +19,9 @@ it('cuts a long room name short in the header, and has the whole of it in its me
   expect(screen.getByRole('menuitem', { name: long })).not.toHaveClass('truncate')
 })
 
-it('leads from a room’s plan to one’s own plan, and to another room’s', async () => {
+it.each(['', '?week=2027-01-04'])('leads from a room’s plan to one’s own plan, and to another room’s, on the same week: %s', async (week) => {
+  nav.search = week
   render(<RoomSwitcher rooms={[{ id: 'r1', name: 'Home' }, { id: 'r2', name: 'Lake House' }] as Room[]} />)
   await userEvent.click(screen.getByRole('button', { name: 'Home' }))
-  expect((await screen.findAllByRole('menuitem')).map((e) => e.getAttribute('href'))).toEqual(['/plan', '/rooms/r1/plan', '/rooms/r2/plan', '/rooms'])
+  expect((await screen.findAllByRole('menuitem')).map((e) => e.getAttribute('href'))).toEqual([`/plan${week}`, `/rooms/r1/plan${week}`, `/rooms/r2/plan${week}`, '/rooms'])
 })
