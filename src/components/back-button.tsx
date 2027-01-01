@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
+import { ChevronLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 import { isPage, navPages } from '@/lib/nav-pages'
@@ -22,8 +23,8 @@ function cameFrom(path: string): boolean {
   return !!before && new URL(before).pathname === path
 }
 
-// Nearer the edge of the screen, for what it's drawn on to be in line with the page.
-const CLOSE = 'max-lg:-ml-3.5'
+// On a phone just the arrow, in a round of its own like the menu's (MobileMenu).
+const ROUND = 'relative max-lg:size-10 max-lg:bg-secondary max-lg:px-0 max-lg:after:absolute max-lg:after:-inset-0.5 max-lg:hover:bg-accent max-lg:group-data-over-photo/header:glass'
 
 // Pages that know their recipe's room (detail/edit) pass roomId so "back" lands
 // on the right recipe list.
@@ -38,13 +39,12 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   // page (you got there from the switcher, so there's nowhere to go "back" to).
   if (pathname === '/' || /^\/rooms\/[^/]+$/.test(pathname)) return null
 
-  // On a narrow phone the arrow alone, to leave room for the app's name.
-  const label = <>← <span className="max-[411px]:sr-only">{t('common.back')}</span></>
+  const label = <><ChevronLeft className="max-lg:size-6 max-lg:-ml-0.5" /> <span className="max-lg:sr-only">{t('common.back')}</span></>
   // Where the page before this one is the one it leads to, or another that leads
   // here, it goes back there, which finds the page as it was left: a list scrolled
   // to where it was. A new one starts at its top.
   const back = (href: string, others: string[] = []) => (
-    <Button asChild variant="ghost" size="sm" className={CLOSE}>
+    <Button asChild variant="ghost" size="sm" className={ROUND}>
       <Link
         href={href}
         onNavigate={(e) => {
@@ -79,7 +79,7 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
       size="sm"
       onClick={() => (canGoBack() ? router.back() : router.push(list))}
       aria-label={t('common.back')}
-      className={cn(CLOSE, inBar && 'max-lg:hidden')}
+      className={cn(ROUND, inBar && 'max-lg:hidden')}
     >
       {label}
     </Button>

@@ -7,14 +7,13 @@ import { removeRecipe } from '@/app/recipes/actions'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
 import { LinkIcon } from '@/components/icons'
-import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { attempt } from '@/lib/attempt'
 import { useAfterMenu } from '@/lib/use-after-menu'
 import { useRequest } from '@/lib/use-request'
 
-// A recipe's ⋯: what's done to it now and then, out of the way of what it's
-// opened for. Deleting it is set apart, and asks first.
+// A recipe's ⋯, on its photo beside the heart: what's done to it now and then, out
+// of the way of what it's opened for. Deleting it is set apart, and asks first.
 export function RecipeMenu({ recipeId }: { recipeId: string }) {
   const t = useT()
   const [asking, setAsking] = useState(false)
@@ -37,9 +36,10 @@ export function RecipeMenu({ recipeId }: { recipeId: string }) {
       <DropdownMenu onOpenChangeComplete={onOpenChangeComplete}>
         <DropdownMenuTrigger
           disabled={deleting}
-          render={<Button variant="outline" size="icon" className="print:hidden mouse:size-9" aria-label={deleting ? t('detail.deleting') : t('common.more')} />}
+          aria-label={deleting ? t('detail.deleting') : t('common.more')}
+          className="glass-light relative flex size-10 shrink-0 items-center justify-center rounded-full outline-none transition after:absolute after:-inset-0.75 focus-visible:ring-3 focus-visible:ring-white mouse:size-9 print:hidden"
         >
-          {deleting ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
+          {deleting ? <LoaderCircle className="size-5 animate-spin" /> : <Ellipsis className="size-5" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-48">
           <DropdownMenuItem render={<Link href={`/recipes/${recipeId}/edit`} />}><Pencil /> {t('common.edit')}</DropdownMenuItem>

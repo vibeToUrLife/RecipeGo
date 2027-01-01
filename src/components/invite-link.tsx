@@ -68,7 +68,7 @@ export function InviteLink({ room, link }: { room: { id: string; name: string };
         </Button>
         {link && (
           <>
-            <Button type="button" variant="outline" onClick={() => copy(address(link.token), address(link.token))}>{t('invite.copyLink')}</Button>
+            <Button type="button" variant="secondary" onClick={() => copy(address(link.token), address(link.token))}>{t('invite.copyLink')}</Button>
             <ConfirmButton
               variant="ghost"
               title={t('invite.stopTitle')}

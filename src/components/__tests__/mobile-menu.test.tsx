@@ -8,7 +8,10 @@ const nav = vi.hoisted(() => ({ pathname: '/', roomId: 'r1' as string | null, le
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname, useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/lib/use-current-room-id', () => ({ useCurrentRoomId: () => nav.roomId }))
 vi.mock('@/components/sign-out-button', () => ({ useSignOut: () => ({ leave: nav.leave, leaving: nav.leaving }) }))
-vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
+const look = vi.hoisted(() => ({ locale: 'zh', dark: false, flip: vi.fn(), choose: vi.fn() }))
+vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k, useLocale: () => look.locale }))
+vi.mock('@/components/theme-toggle', () => ({ useDark: () => [look.dark, look.flip] }))
+vi.mock('@/components/language-switcher', () => ({ useChooseLanguage: () => look.choose }))
 
 const rooms = [{ id: 'r1', name: 'Southbay Kitchen' }, { id: 'r2', name: 'Lake House' }] as Room[]
 const open = async () => {
@@ -17,20 +20,46 @@ const open = async () => {
 }
 const item = (name: string) => screen.getByRole('menuitem', { name })
 
-beforeEach(() => Object.assign(nav, { pathname: '/', roomId: 'r1', leave: vi.fn(), leaving: false }))
+beforeEach(() => {
+  Object.assign(nav, { pathname: '/', roomId: 'r1', leave: vi.fn(), leaving: false })
+  Object.assign(look, { locale: 'zh', dark: false, flip: vi.fn(), choose: vi.fn() })
+})
 
 describe('MobileMenu', () => {
-  it('has your own recipes, your rooms, the page to manage them, and signing out', async () => {
+  it('has your own recipes, your rooms, the page to manage them, how the app looks, and signing out', async () => {
     render(<MobileMenu rooms={rooms} />)
     await open()
     // The pages themselves are at the foot of the screen (BottomNav).
-    expect(screen.getAllByRole('menuitem').map((e) => `${e.textContent} ${e.getAttribute('href')}`)).toEqual([
+    expect(screen.getAllByRole('menuitem').map((e) => `${e.textContent!.trim()} ${e.getAttribute('href')}`)).toEqual([
       'nav.mine /?home=1', // "/" alone would go to the room used last
       'Southbay Kitchen /rooms/r1',
       'Lake House /rooms/r2',
       'nav.manageRooms /rooms',
+      'theme.dark null',
+      'lang.en null',
       'nav.signOut null',
     ])
+  })
+
+  // The header of a phone has no room for them.
+  it('changes from light to dark and back, and to the other language, each named in its own words', async () => {
+    const { unmount } = render(<MobileMenu rooms={rooms} />)
+    await open()
+    await userEvent.click(item('theme.dark'))
+    expect(look.flip).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await open()
+    expect(screen.getByText('lang.en')).toHaveAttribute('lang', 'en')
+    await userEvent.click(item('lang.en'))
+    expect(look.choose).toHaveBeenCalledExactlyOnceWith('en')
+    unmount()
+
+    Object.assign(look, { locale: 'en', dark: true })
+    render(<MobileMenu rooms={rooms} />)
+    await open()
+    expect(item('theme.light')).toBeInTheDocument()
+    await userEvent.click(item('lang.zh'))
+    expect(look.choose).toHaveBeenLastCalledWith('zh')
   })
 
   // It used to lead to the recipes, whatever page they were on.
@@ -53,7 +82,7 @@ describe('MobileMenu', () => {
     nav.roomId = inUrl
     render(<MobileMenu rooms={rooms} roomId={roomId} />)
     await open()
-    expect(screen.getAllByRole('menuitem').filter((e) => e.classList.contains('text-primary')).map((e) => e.textContent)).toEqual([where])
+    expect(screen.getAllByRole('menuitem').filter((e) => e.classList.contains('font-semibold')).map((e) => e.textContent)).toEqual([where])
     expect(item(where).querySelector('svg')).not.toBeNull()
   })
 

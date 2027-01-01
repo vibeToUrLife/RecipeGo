@@ -1,5 +1,6 @@
 import { byName } from '@/lib/by-name'
 import type { Locale } from '@/lib/i18n'
+import type { Category } from '@/lib/recipe/category'
 
 // What can be cooked with what there is at home. Which food a name stands for is
 // worked out on the server (lib/cook/at-home.ts); here they're only compared.
@@ -8,6 +9,9 @@ export interface RecipeIngredients {
   id: string
   title: string
   room_id: string | null
+  // Only to show it by: its photo, or the kind of dish it is where it has none.
+  image_path?: string | null
+  kind?: Category
   ingredients: string[]
 }
 
@@ -43,9 +47,7 @@ export interface CookNeed {
   optional?: true
 }
 
-export interface CookRecipe {
-  id: string
-  title: string
+export interface CookRecipe extends Pick<RecipeIngredients, 'id' | 'title' | 'image_path' | 'kind'> {
   needs: CookNeed[]
   // What it takes of the things every kitchen has: never missing, but there to be
   // picked by whoever has noted one.

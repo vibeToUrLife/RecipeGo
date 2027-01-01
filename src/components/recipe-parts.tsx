@@ -15,8 +15,8 @@ import type { Unit } from '@/lib/types'
 // The name of one of the two, and what's beside it.
 export function PartHeading({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="mb-1 flex min-h-11 flex-wrap items-center justify-between gap-x-3 mouse:min-h-8 print:min-h-0">
-      <h2 className="font-sans text-base font-semibold">{children}</h2>
+    <div className="mb-1.5 flex min-h-11 flex-wrap items-center justify-between gap-x-3 mouse:min-h-9 print:min-h-0">
+      <h2 className="text-xl">{children}</h2>
       {aside}
     </div>
   )
@@ -29,16 +29,16 @@ export function IngredientList({ ingredients, atHome }: {
 }) {
   const t = useT()
   return (
-    <ul className="text-[1.0625rem]/[1.5rem]">
+    <ul className="rounded-xl bg-card px-4 py-0.5 text-[1.0625rem]/[1.5rem] empty:hidden print:p-0">
       {ingredients.map((ing, i) => {
         const { name, amount } = shownIngredient({ ...ing, unit: ing.unit ?? '' }, t)
         return (
-          <li key={i} className="flex min-h-11.5 items-center justify-between gap-3 border-b py-2 print:min-h-0 print:break-inside-avoid print:py-1">
+          <li key={i} className="flex min-h-12 items-center justify-between gap-3 border-b py-2 last:border-0 print:min-h-0 print:break-inside-avoid print:py-1">
             <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="min-w-0 wrap-anywhere">{name}</span>
               <AtHome name={ing.name} atHome={atHome} />
             </span>
-            {amount && <span className="max-w-1/2 shrink-0 text-right wrap-anywhere text-muted-foreground">{amount}</span>}
+            {amount && <span className="max-w-1/2 shrink-0 text-right font-semibold wrap-anywhere tabular-nums">{amount}</span>}
           </li>
         )
       })}
@@ -52,12 +52,12 @@ export function StepList({ steps, sizes = '(max-width: 768px) 100vw, 720px' }: {
   sizes?: string
 }) {
   return (
-    <ol className="space-y-3 text-[1.0625rem] leading-[1.55]">
+    <ol className="space-y-4 text-[1.0625rem] leading-[1.55]">
       {steps.map((step, i) => {
         const photo = publicImageUrl(step.image_path ?? null)
         return (
           <li key={i} className="flex gap-2 print:break-inside-avoid">
-            <span className="min-w-5 shrink-0 font-bold text-primary tabular-nums">{i + 1}</span>
+            <span className="min-w-6 shrink-0 font-bold tabular-nums">{i + 1}</span>
             <div className="min-w-0 flex-1 space-y-2">
               {step.text && <p className="whitespace-pre-line">{step.text}</p>}
               {photo && <RecipePhoto src={photo} alt="" sizes={sizes} className="aspect-[4/3] w-full rounded-xl" />}

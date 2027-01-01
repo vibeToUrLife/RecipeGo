@@ -96,14 +96,14 @@ export function IngredientRows({ ingredients, onChange }: { ingredients: Stored[
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {rows.map((row, i) => {
         const { name, qty, unit } = readRow(row.typed, row.from)
         const { amount } = row.typed
         return (
           <div
             key={row.id}
-            className="flex items-center rounded-lg border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30"
+            className="flex items-center rounded-lg bg-card focus-within:ring-2 focus-within:ring-ring"
           >
             <input type="hidden" name="ing_name" value={name} />
             <input type="hidden" name="ing_qty" value={qty} />
@@ -137,7 +137,7 @@ export function IngredientRows({ ingredients, onChange }: { ingredients: Stored[
                 style={{ width: `${Math.min(8.5, Math.max(2.5, letters(amount || t('form.qty')))) + 1.3}em` }}
                 className={cn(
                   'h-8 rounded-md px-2 text-center text-base outline-none placeholder:text-muted-foreground mouse:h-6.5 mouse:text-sm',
-                  amount ? 'bg-primary/15 dark:text-primary' : 'bg-transparent',
+                  amount ? 'bg-secondary font-medium' : 'bg-transparent',
                 )}
               />
             </label>
@@ -153,7 +153,7 @@ export function IngredientRows({ ingredients, onChange }: { ingredients: Stored[
           </div>
         )
       })}
-      <Button variant="ghost" className="w-full justify-start text-primary mouse:w-auto" onClick={add}>{t('form.addIngredient')}</Button>
+      <Button variant="ghost" className="h-auto min-h-11 w-full justify-start rounded-lg border px-3 text-left whitespace-normal mouse:h-auto mouse:min-h-9 mouse:w-auto" onClick={add}>{t('form.addIngredient')}</Button>
     </div>
   )
 }

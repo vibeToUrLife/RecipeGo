@@ -85,7 +85,7 @@ describe('BackButton', () => {
     const tapArrow = (at: string, roomId: string | null) => {
       path = at
       render(<BackButton roomId={roomId} />)
-      fireEvent.click(screen.getByRole('link', { name: '← Back' }))
+      fireEvent.click(screen.getByRole('link', { name: 'Back' }))
     }
 
     it('goes back to the list it was opened from, as it was left', () => {

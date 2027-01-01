@@ -1,6 +1,7 @@
 import { listLibraryRecipes } from '@/lib/data/recipes'
 import { getToday } from '@/lib/data/meal-plan'
 import { AppNav } from '@/components/app-nav'
+import { PageTitle } from '@/components/page-title'
 import { RecipeLibrary } from '@/components/recipe-library'
 import { RememberCollection } from '@/components/remember-collection'
 import { OwnRealtime } from '@/components/room-realtime'
@@ -18,9 +19,9 @@ export default async function HomePage() {
       {/* Landing here means personal is the active collection now. */}
       <RememberCollection value="personal" />
       <OwnRealtime renderedAt={at} />
-      <AppNav />
-      <main className="mx-auto max-w-5xl px-4 py-4 lg:py-6">
-        <h1 className="sr-only">{t('nav.myRecipes')}</h1>
+      <AppNav title={<PageTitle label="nav.myRecipes" />} />
+      <main className="mx-auto max-w-5xl px-4 pt-2 pb-6 lg:pt-6">
+        <h1 className="sr-only max-lg:hidden">{t('nav.myRecipes')}</h1>
         <TodayCard {...today} recipes={recipes} />
         <RecipeLibrary recipes={recipes} />
       </main>

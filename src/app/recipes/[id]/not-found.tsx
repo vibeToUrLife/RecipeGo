@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { AppNav } from '@/components/app-nav'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { getT } from '@/lib/i18n-server'
 import { PlateArt } from '@/components/icons'
 
@@ -14,9 +14,9 @@ export default async function RecipeNotFound() {
       <AppNav />
       <main className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-24 text-center">
         <PlateArt className="size-16" />
-        <h1 className="font-serif text-2xl text-primary">{t('notFound.recipeTitle')}</h1>
+        <h1 className="text-2xl">{t('notFound.recipeTitle')}</h1>
         <p className="text-sm text-muted-foreground">{t('notFound.recipeBody')}</p>
-        <Button asChild><Link href="/">{t('notFound.backToLibrary')}</Link></Button>
+        <Button asChild className={GROWS}><Link href="/">{t('notFound.backToLibrary')}</Link></Button>
       </main>
     </>
   )

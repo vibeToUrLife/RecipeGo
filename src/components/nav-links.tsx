@@ -7,8 +7,8 @@ import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import { useT } from '@/components/i18n-provider'
 import { cn } from '@/lib/utils'
 
-// The main pages as green pills in the header, from lg up; the current one gets
-// a ring. Below that they're in the bar at the foot of the screen (BottomNav).
+// The main pages in the header, from lg up; the current one is filled in. Below
+// that they're in the bar at the foot of the screen (BottomNav).
 export function NavLinks({ roomId: roomIdProp }: { roomId?: string | null } = {}) {
   const hookRoomId = useCurrentRoomId()
   const pathname = usePathname()
@@ -18,7 +18,7 @@ export function NavLinks({ roomId: roomIdProp }: { roomId?: string | null } = {}
   return pages.map((page) => {
     const active = isPage(page, pathname)
     return (
-      <Button key={page.label} asChild variant="secondary" size="sm" className={cn(active && 'ring-2 ring-ring font-semibold')}>
+      <Button key={page.label} asChild variant={active ? 'secondary' : 'ghost'} size="sm" className={cn(active ? 'font-semibold' : 'text-muted-foreground hover:text-foreground')}>
         <Link href={page.href} aria-current={active ? 'page' : undefined}>{t(page.label)}</Link>
       </Button>
     )

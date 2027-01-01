@@ -75,7 +75,8 @@ describe('RecipeDetail text', () => {
 
   it('says what kind of dish it is, unless that’s none of them', () => {
     const { rerender } = render(<RecipeDetail recipe={{ ...recipe, kind: 'soup' }} />)
-    expect(screen.getByText('form.diffEasy · kind.soup', { exact: false })).toBeVisible()
+    expect(screen.getByText('form.diffEasy')).toBeVisible()
+    expect(screen.getByText('kind.soup')).toBeVisible()
     rerender(<RecipeDetail recipe={{ ...recipe, kind: 'other' }} />)
     expect(screen.queryByText(/kind\./)).toBeNull()
   })

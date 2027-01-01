@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 // solid-png.ts imports 'server-only' (a build-time guard against client bundling).
 vi.mock('server-only', () => ({}))
 
-import { APPLE_WEB_APP_CAPABLE, LAUNCH_COLOURS, LAUNCH_IMAGES, launchStartupImages } from '@/lib/launch-screens'
+import { APPLE_WEB_APP_CAPABLE, LAUNCH_IMAGES, launchStartupImages } from '@/lib/launch-screens'
+import { PAGE_COLOURS } from '@/lib/page-colours'
 import { solidPng } from '@/lib/solid-png'
 import { GET, generateStaticParams } from '@/app/launch/[image]/route'
 
@@ -54,10 +55,12 @@ describe('the iPhone launch images', () => {
     expect(LAUNCH_IMAGES.map(({ file }) => file)).toEqual(expect.arrayContaining(['1320x2868-dark.png', '750x1334-light.png']))
   })
 
-  it('are the welcome animation’s own colours, so the app opens straight into it', () => {
+  it('are the page’s own colour, as the welcome animation is, so the app opens straight into it', () => {
     const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8')
-    expect(css).toMatch(new RegExp(`\\.splash \\{[^}]*background: ${LAUNCH_COLOURS.light};`))
-    expect(css).toContain(`.dark .splash { background: ${LAUNCH_COLOURS.dark}; }`)
+    expect(css).toMatch(/\.splash \{[^}]*background: var\(--background\);/)
+    const background = (theme: string) => new RegExp(`\\n${theme} \\{[^}]*--background: (#[0-9a-f]+);`).exec(css)?.[1]
+    expect(background(':root')).toBe(PAGE_COLOURS.light)
+    expect(background('\\.dark')).toBe(PAGE_COLOURS.dark.replace(/^#(.)\1(.)\2(.)\3$/, '#$1$2$3'))
   })
 
   it('come with Apple’s own web app tag, without which an iPhone shows a black screen instead', () => {
@@ -72,18 +75,18 @@ describe('the iPhone launch images', () => {
   })
 
   it('are drawn as real PNGs, all one colour, and small', () => {
-    const png = solidPng(1320, 2868, '#a24a2c')
+    const png = solidPng(1320, 2868, '#f2f2f6')
     const read = readPng(png)
-    expect(read).toMatchObject({ width: 1320, height: 2868, depth: 1, colourType: 3, palette: '#a24a2c' })
+    expect(read).toMatchObject({ width: 1320, height: 2868, depth: 1, colourType: 3, palette: '#f2f2f6' })
     // Each row its filter byte and 1320 one-bit pixels, all of them the palette's colour.
     expect(read.pixels.length).toBe((1 + 165) * 2868)
     expect(read.pixels.every((byte) => byte === 0)).toBe(true)
     expect(png.length).toBeLessThan(2048)
 
     // A width that isn't a whole number of bytes still has whole rows.
-    expect(readPng(solidPng(750, 1334, '#c65d3b')).pixels.length).toBe((1 + 94) * 1334)
-    expect(() => solidPng(0, 10, '#c65d3b')).toThrow(RangeError)
-    expect(() => solidPng(10, 10, 'terracotta')).toThrow(RangeError)
+    expect(readPng(solidPng(750, 1334, '#f2f2f6')).pixels.length).toBe((1 + 94) * 1334)
+    expect(() => solidPng(0, 10, '#f2f2f6')).toThrow(RangeError)
+    expect(() => solidPng(10, 10, 'grey')).toThrow(RangeError)
   })
 
   it('are each served at its name, and nothing else is', async () => {
@@ -91,7 +94,7 @@ describe('the iPhone launch images', () => {
     const served = await GET(new Request('https://recipego.test/launch/1179x2556-light.png'), { params: Promise.resolve({ image: '1179x2556-light.png' }) })
     expect(served.status).toBe(200)
     expect(served.headers.get('content-type')).toBe('image/png')
-    expect(readPng(new Uint8Array(await served.arrayBuffer()))).toMatchObject({ width: 1179, height: 2556, palette: LAUNCH_COLOURS.light })
+    expect(readPng(new Uint8Array(await served.arrayBuffer()))).toMatchObject({ width: 1179, height: 2556, palette: PAGE_COLOURS.light })
 
     const unknown = await GET(new Request('https://recipego.test/launch/1x1-light.png'), { params: Promise.resolve({ image: '1x1-light.png' }) })
     expect(unknown.status).toBe(404)

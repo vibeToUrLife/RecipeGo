@@ -15,7 +15,7 @@ it('cuts a long room name short in the header, and has the whole of it in its me
   // Uncut, it pushed the app's name out of the header.
   expect(screen.getByText(long)).toHaveClass('truncate')
   await userEvent.click(screen.getByRole('button', { name: long }))
-  expect((await screen.findAllByRole('menuitem')).map((e) => e.textContent)).toEqual(['nav.mine', long, 'Lake House', 'nav.manageRooms'])
+  expect((await screen.findAllByRole('menuitem')).map((e) => e.textContent!.trim())).toEqual(['nav.mine', long, 'Lake House', 'nav.manageRooms'])
   expect(screen.getByRole('menuitem', { name: long })).not.toHaveClass('truncate')
 })
 

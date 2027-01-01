@@ -13,8 +13,8 @@ export default async function RecipePage({ params }: { params: Promise<{ id: str
   if (!recipe && !shared) notFound()
   return (
     <>
-      <AppNav roomId={recipe?.room_id} />
-      <main className="mx-auto max-w-3xl px-4 py-6">
+      <AppNav roomId={recipe?.room_id} overPhoto={!!recipe} />
+      <main>
         {recipe ? <RecipeDetail recipe={recipe} atHome={await atHomeOf(recipe)} /> : <SharedRecipe id={id} recipe={shared!} />}
       </main>
     </>

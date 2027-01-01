@@ -26,7 +26,7 @@ export function PlanRecipeButton({ recipe, servings, className }: ToPlan & { cla
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button type="button" variant="outline" className={className} aria-label={t('plan.addRecipe')} onClick={() => setOpen(true)}>
+      <Button type="button" variant="secondary" className={className} aria-label={t('plan.addRecipe')} onClick={() => setOpen(true)}>
         <CalendarDays /> <span className="@max-[18.5rem]:sr-only">{t('nav.plan')}</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

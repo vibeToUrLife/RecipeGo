@@ -267,8 +267,7 @@ const EN: Record<string, string> = {
   'push.testBody': 'Notifications are on. You’ll hear here when someone in your rooms changes a meal plan or shopping list.',
 
   // cook / ingredients
-  'cook.eyebrow': 'What can I cook?',
-  'cook.title': 'Ingredients',
+  'cook.roomTitle': '{room} — Ingredients',
   'cook.intro': 'Pick one thing you have at home, and see at once what you can cook with it and what’s missing.',
   'cook.introRoom': 'Everyone in the room shares these: what one of you buys or uses up, the others see. Pick one, and see what the room’s recipes make of it.',
   'cook.myIngredients': 'At home',
@@ -423,7 +422,6 @@ const EN: Record<string, string> = {
 
   // rooms
   'rooms.members': 'Members',
-  'rooms.cookEyebrow': '{room} · What can I cook?',
   'rooms.title': 'Rooms',
   'rooms.create': 'Create a room',
   'rooms.roomName': 'Room name',
@@ -475,8 +473,8 @@ const EN: Record<string, string> = {
 
   // three cards, face down, one of which decides what to eat
   'draw.button': 'Surprise me',
-  'draw.title': 'Can’t decide what to eat?',
-  'draw.subtitle': 'Turn over a card and let it pick for you.',
+  'draw.roomTitle': '{room} — Surprise me',
+  'draw.subtitle': 'Can’t decide what to eat? Turn over a card and let it pick for you.',
   'draw.hint': 'Dealt from {n} recipes. Tap one to turn it over.',
   'draw.hint.one': 'Tap it to turn it over.',
   'draw.card': 'Card {n}, face down',
@@ -494,7 +492,11 @@ const EN: Record<string, string> = {
   'lang.switcherLabel': 'Language',
 
   // theme
+  'lang.en': 'English',
+  'lang.zh': '中文',
   'theme.toggle': 'Toggle dark mode',
+  'theme.dark': 'Dark mode',
+  'theme.light': 'Light mode',
 
   // recipe card
   'card.noTimeSet': 'No time set',
@@ -891,8 +893,7 @@ const ZH: Record<string, string> = {
   'push.slot.dinner': '晚餐',
   'push.testBody': '通知已开启。房间里有人改了计划或购物清单时，会在这里提醒你。',
 
-  'cook.eyebrow': '我能做什么菜？',
-  'cook.title': '食材',
+  'cook.roomTitle': '{room} — 食材',
   'cook.intro': '选一样家里有的，马上看到能做什么菜、还差什么。',
   'cook.introRoom': '房间里的人共用这份食材：谁买了、谁用完了，大家都看得到。选一样，马上看到能做什么菜、还差什么。',
   'cook.myIngredients': '家里有的',
@@ -1037,7 +1038,6 @@ const ZH: Record<string, string> = {
   'aisle.Other': '其他',
 
   'rooms.members': '成员',
-  'rooms.cookEyebrow': '{room} · 我能做什么菜？',
   'rooms.title': '房间',
   'rooms.create': '创建房间',
   'rooms.roomName': '房间名称',
@@ -1086,8 +1086,8 @@ const ZH: Record<string, string> = {
   'login.signedOut': '你已退出登录。',
 
   'draw.button': '帮我选',
-  'draw.title': '不知道吃什么？',
-  'draw.subtitle': '翻一张牌，让它帮你决定。',
+  'draw.roomTitle': '{room} — 帮我选',
+  'draw.subtitle': '不知道吃什么？翻一张牌，让它帮你决定。',
   'draw.hint': '从 {n} 个食谱里抽的，点一张翻开。',
   'draw.hint.one': '点一下翻开。',
   'draw.card': '第 {n} 张牌，盖着',
@@ -1102,7 +1102,11 @@ const ZH: Record<string, string> = {
 
   'lang.switcherLabel': '语言',
 
+  'lang.en': 'English',
+  'lang.zh': '中文',
   'theme.toggle': '切换深色模式',
+  'theme.dark': '深色模式',
+  'theme.light': '浅色模式',
 
   'card.noTimeSet': '未设置时间',
   'card.servingsCount': '{n} 份',

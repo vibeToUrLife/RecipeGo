@@ -221,7 +221,7 @@ export function RecipeForm({ owner, recipe, imported, shared, rooms, defaultRoom
     if (state?.folded) setMore(true)
   }
 
-  const note = 'mb-4 rounded-lg bg-muted px-3 py-2 text-sm'
+  const note = 'mb-4 rounded-xl bg-card px-3.5 py-2.5 text-sm'
   const notice = !older ? (recipe ? 'form.restoredChanges' : 'form.restored') : recipe && older.values.seen !== recipe.updated_at ? 'form.olderDraft' : 'form.anotherDraft'
   const discard = older || recipe ? 'form.discardChanges' : 'form.startOver'
   return (
@@ -231,18 +231,18 @@ export function RecipeForm({ owner, recipe, imported, shared, rooms, defaultRoom
         <div role="status" className={cn(note, 'flex flex-wrap items-center justify-end gap-2')}>
           <span className="min-w-0 flex-1 basis-52">{t(notice)}</span>
           {older && (
-            <Button variant="outline" size="sm" onClick={() => (sameValues(typedValues(new FormData(form.current!)), filled.start) ? openOlder() : setOpening(true))}>
+            <Button variant="secondary" size="sm" onClick={() => (sameValues(typedValues(new FormData(form.current!)), filled.start) ? openOlder() : setOpening(true))}>
               {t('form.openDraft')}
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setDropping(true)}>{t(discard)}</Button>
+          <Button variant="secondary" size="sm" onClick={() => setDropping(true)}>{t(discard)}</Button>
         </div>
       )}
       {filled.from?.pasted && <p role="status" className={note}>{t('form.importedPasted')}</p>}
       {filled.from?.fromText && (
         <p role="status" className={note}>
           {t('form.importedText')}{' '}
-          <a href={filled.values.source} target="_blank" rel="noreferrer" className="font-medium text-primary underline">{t('form.openPage')}</a>
+          <a href={filled.values.source} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">{t('form.openPage')}</a>
         </p>
       )}
       <form
@@ -287,7 +287,7 @@ export function RecipeForm({ owner, recipe, imported, shared, rooms, defaultRoom
           />
           <div key={`title ${filled.times}`} className="min-w-0 flex-1 space-y-2 self-end">
             <Label htmlFor="title" className="text-muted-foreground">{t('form.title')}</Label>
-            <Input id="title" name="title" required autoComplete="off" enterKeyHint="next" defaultValue={filled.values.title} />
+            <Input id="title" name="title" required autoComplete="off" enterKeyHint="next" defaultValue={filled.values.title} className="bg-card" />
           </div>
         </div>
         {!recipe && !imported && <ImportBar onImported={onImported} />}
@@ -363,12 +363,12 @@ function SaveBar({ error, kept, children }: { error?: string; kept: 'kept' | 'fu
       ref={bar}
       data-save-bar={typing ? 'typing' : 'pinned'}
       className={cn(
-        'bottom-[calc(var(--foot)-var(--foot-most))] z-15 -mx-4 mt-auto -mb-6 space-y-2 border-t bg-card px-4 pt-2.5 pb-[calc(0.625rem+var(--foot-most))] sm:rounded-t-xl sm:border-x',
-        'low:static low:mx-0 low:mb-0 low:rounded-none low:border-0 low:bg-transparent low:p-0',
+        'foot-fade pointer-events-none bottom-[calc(var(--foot)-var(--foot-most))] z-15 -mx-4 mt-auto -mb-6 space-y-2 px-4 pb-[calc(0.625rem+var(--foot-most))] *:pointer-events-auto',
+        'low:static low:mx-0 low:mb-0 low:bg-none low:p-0',
         typing ? 'static' : 'sticky',
       )}
     >
-      {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>}
       {/* With big letters on a small phone, on a line each. */}
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
         <span role="status" className={cn('grow basis-40 text-sm', kept === 'full' ? 'text-destructive' : 'text-muted-foreground')}>
@@ -427,10 +427,11 @@ function RecipeFields({ values, rooms, told, more, onMore, onChange, onBusy }: {
       <input type="hidden" name="source_url" value={values.source} />
 
       <section aria-labelledby="ingredients-label" className="space-y-2">
-        {/* With big letters on a narrow phone, − and ＋ are less wide. */}
+        {/* With big letters on a narrow phone, − and ＋ are less wide, and with the
+            biggest it's the number alone. */}
         <div className="@container flex flex-wrap items-center justify-between gap-x-3">
-          <h2 id="ingredients-label" className="font-sans text-base font-semibold">{t('form.ingredients')}</h2>
-          <div data-aside className="flex items-center">
+          <h2 id="ingredients-label" className="text-lg">{t('form.ingredients')}</h2>
+          <div data-aside className="flex items-center rounded-3xl bg-card">
             <Button variant="ghost" size="icon" className="text-lg @max-[12rem]:w-9" aria-label={t('detail.fewer')} disabled={servings <= 1} onClick={() => serve(-1)}>−</Button>
             <Input
               ref={many}
@@ -444,9 +445,9 @@ function RecipeFields({ values, rooms, told, more, onMore, onChange, onBusy }: {
               aria-label={t('form.servings')}
               {...box('servings')}
               style={{ '--digits': now.servings.length } as CSSProperties}
-              className="w-[max(2.75rem,calc(var(--digits)*1ch+1rem))] [appearance:textfield] px-1 text-center mouse:w-[max(2.5rem,calc(var(--digits)*1ch+1rem))] mouse:px-1 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className="w-[max(2.75rem,calc(var(--digits)*1ch+1rem))] bg-transparent [appearance:textfield] px-1 text-center font-semibold mouse:w-[max(2.5rem,calc(var(--digits)*1ch+1rem))] mouse:px-1 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
-            <span className="pl-2 mouse:text-sm">{t('form.people', { n: servings })}</span>
+            <span className="mouse:text-sm @max-[8.5rem]:sr-only">{t('form.people', { n: servings })}</span>
             <Button variant="ghost" size="icon" className="text-lg @max-[12rem]:w-9" aria-label={t('detail.more')} disabled={servings >= MAX_SERVINGS} onClick={() => serve(1)}>＋</Button>
           </div>
         </div>
@@ -455,11 +456,11 @@ function RecipeFields({ values, rooms, told, more, onMore, onChange, onBusy }: {
       </section>
 
       <section aria-labelledby="method-label" className="space-y-2">
-        <h2 id="method-label" className="font-sans text-base font-semibold">{t('form.method')}</h2>
+        <h2 id="method-label" className="text-lg">{t('form.method')}</h2>
         <StepRows steps={values.steps} onChange={onChange} onBusy={onBusy} />
       </section>
 
-      <div className="rounded-xl border bg-card">
+      <div className="rounded-xl bg-card">
         <button
           type="button"
           aria-expanded={more}
@@ -467,7 +468,7 @@ function RecipeFields({ values, rooms, told, more, onMore, onChange, onBusy }: {
           onClick={() => onMore(!more)}
           className="flex min-h-12 w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 mouse:min-h-10"
         >
-          <span className="shrink-0 font-medium mouse:text-sm">{t('form.more')}</span>
+          <span className="shrink-0 font-semibold mouse:text-sm">{t('form.more')}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{!more && summary}</span>
           <ChevronDown className={cn('size-5 shrink-0 text-muted-foreground transition-transform', more && 'rotate-180')} />
         </button>

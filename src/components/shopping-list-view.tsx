@@ -6,7 +6,6 @@ import { AddItemForm, MAX_ITEM_NAME, type NewItem } from '@/components/add-item-
 import { useAtHomeText } from '@/components/at-home'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
-import { AppleIcon, BasketIcon } from '@/components/icons'
 import type { ShoppingListRow } from '@/lib/data/shopping'
 import { findStackTarget, stackedTotal, stepped } from '@/lib/stack'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
@@ -63,6 +62,8 @@ const COLUMNS = 'grid grid-cols-(--columns) gap-x-2 [--columns:auto_minmax(0,1fr
 const IN_COLUMNS = 'col-span-full grid grid-cols-subgrid'
 // In a browser too old for that, each row has columns of its own.
 const ROW = `${IN_COLUMNS} gap-x-2 @max-[24rem]:gap-x-1.5 not-supports-[grid-template-columns:subgrid]:grid-cols-(--columns)`
+// Those that belong together, on a card.
+const ROWS = `${IN_COLUMNS} rounded-xl bg-card px-3.5 py-1 @max-[21rem]:px-3`
 
 export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
@@ -295,16 +296,16 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     // 牛奶（盒） is 牛奶, in 盒.
     const counted = countedIn({ name: row.name, quantity: row.total_quantity, unit: row.unit })
     return (
-      <li key={row.id} data-place={row.id} className={cn(ROW, 'min-h-13 items-center border-b py-0.5 mouse:min-h-0 mouse:py-2')}>
+      <li key={row.id} data-place={row.id} className={cn(ROW, 'min-h-13 items-center border-b py-0.5 last:border-0 mouse:min-h-0 mouse:py-2')}>
         {/* Easily hit: as tall as its row, and as wide as the page's edge. */}
         <Checkbox
           checked={row.checked}
           onCheckedChange={() => toggle(row)}
           aria-label={row.name}
-          className="after:-inset-y-3.5 after:-right-1.75 after:-left-4 mouse:after:-inset-2"
+          className="after:-inset-y-3.5 after:-right-2 after:-left-7 mouse:after:-inset-2"
         />
         {/* Where the letters are big and the screen isn't, on a line of its own. */}
-        <div className="@max-[16.5rem]:col-[2/-1]">
+        <div className="@max-[18rem]:col-[2/-1]">
           <NameEditor
             name={counted?.name ?? row.name}
             done={row.checked}
@@ -315,19 +316,21 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
             <p className="px-1 text-xs text-muted-foreground">{t('shop.merged', { n: row.source_recipe_ids.length })}</p>
           )}
         </div>
-        {down ? <span className="text-center text-sm text-muted-foreground @max-[16.5rem]:col-start-3">{fmtQty(row.total_quantity)}</span> : <QtyEditor row={row} onCommit={setQuantity} onStep={stepQuantity} />}
+        {down ? <span className="text-center text-sm text-muted-foreground @max-[18rem]:col-start-3">{fmtQty(row.total_quantity)}</span> : <QtyEditor row={row} onCommit={setQuantity} onStep={stepQuantity} />}
         <span className="text-sm text-muted-foreground">{row.unit ? t('unit.' + row.unit) : counted?.measure}</span>
         <button
           type="button"
           onClick={() => removeRow(row.id)}
           aria-label={t('shop.removeItem', { item: row.name })}
-          className="relative -mr-1.5 grid size-7 place-items-center text-muted-foreground after:absolute after:-inset-2 hover:text-destructive mouse:size-5 mouse:after:-inset-1.5"
+          className="relative z-1 -mr-1.5 grid size-7 place-items-center rounded-full text-muted-foreground/75 outline-none after:absolute after:-inset-2 hover:text-destructive focus-visible:ring-3 focus-visible:ring-ring/50 mouse:size-5 mouse:after:-inset-1.5"
         >
           <X className="size-4.5 mouse:size-4" />
         </button>
-        {/* On a line of its own: on a phone there's little room beside the amount. */}
+        {/* On a line of its own, right under the name: on a phone there's little
+            room beside the amount. Where it's long it can be pressed a little way up
+            into the amount and ✕, which are above it there. */}
         {things.length > 0 && (
-          <div className="col-[2/-1] pt-1.5 pb-2 pl-1 mouse:pt-1 mouse:pb-0">
+          <div className="col-[2/-1] -mt-2 pb-2.5 pl-1 mouse:mt-0 mouse:pb-0">
             <AtHomeMark row={row} things={things} onSkip={() => removeRow(row.id)} onUsedUp={takeFromHome} />
           </div>
         )}
@@ -340,7 +343,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     // it, to keep for offline, from one that failed.
     <div className="@container space-y-3 lg:space-y-5" data-shopping-list>
       {(!online || unsent > 0) && (
-        <p role="status" className="flex items-start gap-2 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-secondary px-3.5 py-2.5 text-sm text-muted-foreground">
           <WifiOff className="mt-0.5 size-4 shrink-0" />
           {online ? t('shop.unsentTicks', { n: unsent }) : t('shop.offline')}
         </p>
@@ -349,9 +352,9 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
       <AddItemForm onAdd={addItem} isListed={(id) => items.some((i) => i.id === id)} />
 
       {optimistic.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <p className="text-lg">{t('shop.empty')}</p>
-          <p className="text-sm text-muted-foreground">
+        <div className="rounded-2xl bg-card p-10 text-center">
+          <p className="text-lg font-semibold">{t('shop.empty')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
             {t('shop.emptyHint')}
           </p>
         </div>
@@ -361,48 +364,48 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
             <div className="flex flex-wrap items-center justify-between gap-x-2">
               <p className="text-sm text-muted-foreground">{left > 0 ? t('shop.left', { n: left }) : t('shop.allBought')}</p>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button type="button" variant="outline" size="xs" onClick={share} disabled={left === 0}>
+                <Button type="button" variant="secondary" size="xs" onClick={share} disabled={left === 0}>
                   <Share /> {t('shop.share')}
                 </Button>
                 <ClearAllButton count={optimistic.length} inRoom={!!rid} onConfirm={clearAll} />
               </div>
             </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary">
               <div
-                className="h-full bg-secondary transition-all"
+                className="h-full rounded-full bg-primary transition-all"
                 style={{ width: `${Math.round((ticked.length / optimistic.length) * 100)}%` }}
               />
             </div>
           </div>
 
-          <div ref={list} className={cn(COLUMNS, 'gap-y-4 [overflow-anchor:none]')} style={{ '--digits': digits } as CSSProperties}>
+          <div ref={list} className={cn(COLUMNS, 'gap-y-6 pt-1 [overflow-anchor:none]')} style={{ '--digits': digits } as CSSProperties}>
             {food.length > 0 && (
               <div className={cn(IN_COLUMNS, 'gap-y-3')}>
-                <h2 data-place="food" className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><AppleIcon className="size-5" />{t('shop.foodHeading')}</h2>
+                <h2 data-place="food" className="col-span-full text-xl">{t('shop.foodHeading')}</h2>
                 {byAisle.map((group) => (
-                  <section key={group.aisle} className={IN_COLUMNS}>
-                    <h3 data-place={group.aisle} className="col-span-full text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t('aisle.' + group.aisle)}</h3>
-                    <ul className={IN_COLUMNS}>{group.rows.map(renderRow)}</ul>
+                  <section key={group.aisle} className={cn(IN_COLUMNS, 'gap-y-1.5')}>
+                    <h3 data-place={group.aisle} className="col-span-full text-[0.8125rem] font-semibold tracking-normal text-muted-foreground">{t('aisle.' + group.aisle)}</h3>
+                    <ul className={ROWS}>{group.rows.map(renderRow)}</ul>
                   </section>
                 ))}
               </div>
             )}
 
             {daily.length > 0 && (
-              <div className={IN_COLUMNS}>
-                <h2 data-place="daily" className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><BasketIcon className="size-5" />{t('shop.dailyHeading')}</h2>
-                <ul className={IN_COLUMNS}>{daily.map(renderRow)}</ul>
+              <div className={cn(IN_COLUMNS, 'gap-y-2.5')}>
+                <h2 data-place="daily" className="col-span-full text-xl">{t('shop.dailyHeading')}</h2>
+                <ul className={ROWS}>{daily.map(renderRow)}</ul>
               </div>
             )}
 
             {(ticked.length > 0 || bought.length > 0) && (
-              <section className={IN_COLUMNS}>
-                <div data-place="bought" className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pt-2">
-                  <h2 className="mr-auto font-serif text-lg text-primary">{t('shop.bought', { n: ticked.length })}</h2>
+              <section className={cn(IN_COLUMNS, 'gap-y-2.5')}>
+                <div data-place="bought" className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h2 className="mr-auto text-xl">{t('shop.bought', { n: ticked.length })}</h2>
                   <Button type="button" onClick={complete} disabled={ticked.length === 0}><Check /> {t('shop.done')}</Button>
                   <p className="w-full text-sm text-muted-foreground">{t('shop.doneHint')}</p>
                 </div>
-                <ul className={IN_COLUMNS}>{bought.map(renderRow)}</ul>
+                <ul className={cn(ROWS, 'empty:hidden')}>{bought.map(renderRow)}</ul>
               </section>
             )}
           </div>
@@ -419,7 +422,7 @@ function ClearAllButton({ count, inRoom, onConfirm }: { count: number; inRoom: b
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <Button type="button" variant="outline" size="xs" onClick={() => setAsking(true)}>
+      <Button type="button" variant="secondary" size="xs" onClick={() => setAsking(true)}>
         <Trash2 /> {t('shop.clearAll')}
       </Button>
       <ConfirmDialog
@@ -452,10 +455,7 @@ function AtHomeMark({ row, things, onSkip, onUsedUp }: {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${row.name}: ${says}`}
-        className={cn(
-          'relative flex min-h-8 max-w-full items-center gap-1.5 rounded-2xl bg-accent/25 px-2.5 py-1 text-left text-[0.8125rem] font-medium wrap-anywhere text-foreground after:absolute after:-inset-y-1.5 after:inset-x-0 hover:bg-accent/40 mouse:min-h-0 mouse:gap-1 mouse:px-2 mouse:text-xs',
-          row.checked && 'bg-muted text-muted-foreground',
-        )}
+        className="relative flex max-w-full items-center gap-1 rounded-md text-left text-[0.8125rem]/normal wrap-anywhere text-muted-foreground outline-none after:absolute after:-inset-x-1 after:-top-2 after:-bottom-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 mouse:text-xs mouse:after:-inset-y-1"
       >
         <House className="size-3.5 shrink-0 mouse:size-3" /> {says}
       </DropdownMenuTrigger>
@@ -502,7 +502,7 @@ function NameEditor({ name, done, onCommit }: { name: string; done: boolean; onC
         onClick={() => setEditing(true)}
         title={t('shop.editName')}
         className={cn(
-          'min-h-11 min-w-11 max-w-full cursor-text rounded px-1 py-1 text-left leading-snug wrap-anywhere hover:bg-muted mouse:min-h-0 mouse:py-0.5 mouse:text-sm',
+          'min-h-11 min-w-11 max-w-full cursor-text rounded-sm px-1 py-1 text-left leading-snug wrap-anywhere hover:bg-muted mouse:min-h-0 mouse:py-0.5 mouse:text-sm',
           done && 'text-muted-foreground line-through',
         )}
       >
@@ -588,7 +588,7 @@ function QtyEditor({
   }
 
   return (
-    <span className="flex h-10 rounded-lg border border-input @max-[16.5rem]:col-start-3 bg-background text-muted-foreground focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 mouse:h-7 dark:bg-input/30">
+    <span className="relative z-1 flex h-10 rounded-full bg-secondary text-muted-foreground focus-within:ring-2 focus-within:ring-ring @max-[18rem]:col-start-3 mouse:h-7">
       <StepButton onClick={() => step(-1)} disabled={shown === null || shown <= 1} label={t('shop.decQtyAria')}><Minus /></StepButton>
       <input
         ref={box}
@@ -626,7 +626,7 @@ function StepButton({ label, ...button }: { label: string } & Pick<ComponentProp
     <button
       type="button"
       aria-label={label}
-      className="relative grid w-10 place-items-center rounded-lg outline-none after:absolute after:inset-x-0 after:-inset-y-1 first:after:-left-1 last:after:-right-1 hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground disabled:opacity-40 @max-[21rem]:hidden mouse:w-7 [&_svg]:size-4.5 mouse:[&_svg]:size-3.5"
+      className="relative grid w-10 place-items-center rounded-full outline-none after:absolute after:inset-x-0 after:-inset-y-1 first:after:-left-1 last:after:-right-1 hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground disabled:opacity-40 @max-[21rem]:hidden mouse:w-7 [&_svg]:size-4.5 mouse:[&_svg]:size-3.5"
       {...button}
     />
   )

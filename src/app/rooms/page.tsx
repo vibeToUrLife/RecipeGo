@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { AppNav } from '@/components/app-nav'
+import { PageHeading, PageTitle } from '@/components/page-title'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ForgetOtherRooms } from '@/components/forget-other-rooms'
@@ -13,7 +14,7 @@ export default async function RoomsPage() {
   const [rooms, invites, t] = await Promise.all([listMyRooms(), listMyPendingInvites(), getT()])
   const pendingInvites = (
     <section className="mb-8">
-      <h2 className="mb-3 font-serif text-xl text-primary">{t('rooms.pendingInvites')}</h2>
+      <h2 className="mb-3 text-xl">{t('rooms.pendingInvites')}</h2>
       {invites.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('rooms.noInvites')}</p>
       ) : (
@@ -33,10 +34,10 @@ export default async function RoomsPage() {
 
   return (
     <>
-      <AppNav />
+      <AppNav title={<PageTitle label="rooms.title" />} />
       <ForgetOtherRooms rooms={rooms.map((r) => r.id)} />
-      <main className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.title')}</h1>
+      <main className="mx-auto max-w-2xl px-4 pt-2 pb-6 lg:pt-6">
+        <PageHeading>{t('rooms.title')}</PageHeading>
 
         {/* First of all when there are any, as they wait for an answer. */}
         {invites.length > 0 && pendingInvites}
@@ -44,7 +45,7 @@ export default async function RoomsPage() {
         {/* Create a room */}
         <Card className="mb-8">
           <CardHeader>
-            <CardTitle className="font-serif text-lg text-primary">{t('rooms.create')}</CardTitle>
+            <CardTitle>{t('rooms.create')}</CardTitle>
           </CardHeader>
           <CardContent>
             <RoomNameForm />
@@ -55,7 +56,7 @@ export default async function RoomsPage() {
 
         {/* Your rooms */}
         <section className="mb-8">
-          <h2 className="mb-3 font-serif text-xl text-primary">{t('rooms.yourRooms')}</h2>
+          <h2 className="mb-3 text-xl">{t('rooms.yourRooms')}</h2>
           {rooms.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('rooms.noRooms')}</p>
           ) : (

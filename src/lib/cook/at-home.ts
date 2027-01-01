@@ -18,8 +18,8 @@ const isHeading = (row: string) => LINE.test(row) || HEADING.test(row)
 // On its own, on a shopping list say, there's no telling what the others have.
 export const isNoFood = (row: string) => isHeading(row) || (COLON.test(row) && !needsOf(row).some(isKnown))
 
-export function cookRecipes(recipes: Pick<RecipeIngredients, 'id' | 'title' | 'ingredients'>[]): CookRecipe[] {
-  return recipes.flatMap(({ id, title, ingredients }) => {
+export function cookRecipes(recipes: Omit<RecipeIngredients, 'room_id'>[]): CookRecipe[] {
+  return recipes.flatMap(({ id, title, image_path, kind, ingredients }) => {
     if (ingredients.length === 0) return []
     const needs = new Map<string, CookNeed>(), staples = new Set<string>(), also = new Set<string>()
     const colons = ingredients.filter((row) => COLON.test(row)).length > ingredients.length / 2
@@ -38,7 +38,7 @@ export function cookRecipes(recipes: Pick<RecipeIngredients, 'id' | 'title' | 'i
         needs.set(key, { ...need, ...(optional && { optional }) })
       }
     }
-    return [{ id, title, needs: [...needs.values()], staples: [...staples], also: [...also] }]
+    return [{ id, title, image_path, kind, needs: [...needs.values()], staples: [...staples], also: [...also] }]
   })
 }
 

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Users } from 'lucide-react'
 import type { Room } from '@/lib/db-types'
 import { samePage } from '@/lib/nav-pages'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
@@ -69,7 +69,7 @@ export function RoomItems({ rooms, roomId, invites }: {
           <DropdownMenuItem
             key={id ?? 'mine'}
             render={<Link href={samePage(pathname, id, week)} />}
-            className={cn('wrap-anywhere', active && 'font-semibold text-primary')}
+            className={cn('wrap-anywhere', active && 'font-semibold')}
           >
             {name}
             {active && <Check className="ml-auto size-4" />}
@@ -78,7 +78,7 @@ export function RoomItems({ rooms, roomId, invites }: {
       })}
       <DropdownMenuSeparator />
       <DropdownMenuItem render={<Link href="/rooms" />} className="whitespace-nowrap">
-        {t('nav.manageRooms')}
+        <Users /> {t('nav.manageRooms')}
         <InvitesWaiting n={invites} className="ml-auto" />
       </DropdownMenuItem>
     </>

@@ -1,6 +1,7 @@
 import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
+import { PageHeading, PageTitle } from '@/components/page-title'
 import { RecipeForm } from '@/components/recipe-form'
 import { getSharedRecipe } from '@/lib/data/recipes'
 import { getMyId } from '@/lib/data/profile'
@@ -16,9 +17,9 @@ export default async function NewRecipePage({ searchParams }: { searchParams: Pr
   if (shared && !imported) notFound()
   return (
     <>
-      <AppNav />
-      <main className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="mb-4 font-serif text-2xl text-primary max-lg:sr-only">{t('form.addRecipe')}</h1>
+      <AppNav title={<PageTitle label="form.addRecipe" room={rooms.find((r) => r.id === room)} />} />
+      <main className="mx-auto max-w-2xl px-4 pt-2 pb-6 lg:pt-6">
+        <PageHeading>{t('form.addRecipe')}</PageHeading>
         <RecipeForm owner={me} rooms={rooms} defaultRoomId={room ?? null} imported={imported} shared={shared} />
       </main>
     </>

@@ -181,14 +181,14 @@ export function CookMode({ recipe, servings, meals = [] }: {
         const isOn = checked.has(key)
         const { name, amount } = shownIngredient({ ...ing, unit: ing.unit ?? '' }, t)
         return (
-          <li key={key} className="flex items-center gap-3 rounded-md px-2 py-2.5 text-base hover:bg-muted/60">
+          <li key={key} className="flex items-center gap-3 rounded-md px-2 py-2.5 text-base hover:bg-muted">
             <Checkbox checked={isOn} onCheckedChange={() => toggleIngredient(key)} aria-labelledby={labelId} />
             <span
               id={labelId}
               onClick={() => toggleIngredient(key)}
               className={`min-w-0 flex-1 cursor-pointer wrap-anywhere select-none ${isOn ? 'text-muted-foreground line-through' : ''}`}
             >
-              {amount && <span className="font-medium">{amount}</span>}{amount && ' '}{name}
+              {amount && <span className="font-semibold">{amount}</span>}{amount && ' '}{name}
             </span>
           </li>
         )
@@ -211,13 +211,13 @@ export function CookMode({ recipe, servings, meals = [] }: {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="edge-to-edge sticky top-0 z-30 border-b bg-card/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3">
-          <Button variant="ghost" size="icon" onClick={exit} aria-label={t('cookMode.exit')}>
+      <header className="edge-to-edge sticky top-0 z-30 bg-background/88 backdrop-blur-lg">
+        <div className="@container mx-auto flex max-w-5xl items-center gap-3 px-4 py-2.5">
+          <Button variant="secondary" size="icon" onClick={exit} aria-label={t('cookMode.exit')}>
             <X className="size-5" />
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-serif text-lg text-primary">{recipe.title}</h1>
+            <h1 className="truncate text-lg/snug">{recipe.title}</h1>
             <p className="text-xs text-muted-foreground">
               {t('cookMode.stepOf', { n: index + 1, total: steps.length })} · {t('card.servingsCount', { n: servings })}
             </p>
@@ -229,13 +229,13 @@ export function CookMode({ recipe, servings, meals = [] }: {
             {awake ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
             <span className="sr-only">{awake ? t('cookMode.screenOn') : t('cookMode.screenOff')}</span>
           </span>
-          <Button ref={panelButton} variant="outline" size="sm" className="lg:hidden" onClick={openPanel}>
-            <ListChecks className="size-4" /> {t('cookMode.ingredients')}
+          <Button ref={panelButton} variant="secondary" size="sm" className="lg:hidden" onClick={openPanel}>
+            <ListChecks className="size-4" /> <span className="@max-[18rem]:sr-only">{t('cookMode.ingredients')}</span>
           </Button>
         </div>
-        <div className="h-1 bg-muted">
+        <div className="mx-4 h-1.5 overflow-hidden rounded-full bg-secondary lg:mx-auto lg:max-w-[62rem]">
           <div
-            className="h-full bg-primary transition-all"
+            className="h-full rounded-full bg-primary transition-all"
             style={{ width: `${progress}%` }}
             role="progressbar"
             aria-valuenow={index + 1}
@@ -249,13 +249,13 @@ export function CookMode({ recipe, servings, meals = [] }: {
       <div className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         {/* Desktop: the list stays alongside the step. */}
         <aside className="hidden lg:block">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
+          <h2 className="mb-1.5 px-2 text-lg">{t('detail.ingredients')}</h2>
           {ingredientList}
         </aside>
 
         <main className="flex flex-col">
           <div className="flex-1">
-            <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary text-lg text-primary-foreground">
+            <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground tabular-nums">
               {index + 1}
             </span>
             <p className="mt-4 max-w-prose text-xl leading-relaxed whitespace-pre-line sm:text-2xl">{step.text}</p>
@@ -265,7 +265,7 @@ export function CookMode({ recipe, servings, meals = [] }: {
                 alt=""
                 width={960}
                 height={600}
-                className="mt-5 w-full max-w-2xl rounded-xl object-cover"
+                className="mt-5 w-full max-w-2xl rounded-2xl object-cover"
               />
             )}
           </div>
@@ -273,10 +273,10 @@ export function CookMode({ recipe, servings, meals = [] }: {
       </div>
 
       {/* What a toast says keeps clear of it (app/globals.css). */}
-      <footer data-cook-bar className="edge-to-edge sticky bottom-[calc(var(--foot)-var(--foot-most))] border-t bg-card/90 pt-3 pb-[max(0.75rem,var(--foot-most))] backdrop-blur">
+      <footer data-cook-bar className="edge-to-edge foot-fade sticky bottom-[calc(var(--foot)-var(--foot-most))] pb-[max(0.75rem,var(--foot-most))]">
         <div className="@container mx-auto max-w-5xl px-4">
           <div className="flex items-center justify-between gap-3">
-            <Button variant="outline" size="lg" className={cn(FOOT, 'px-5 mouse:px-5')} onClick={prev} disabled={index === 0}>
+            <Button variant="secondary" size="lg" className={cn(FOOT, 'px-5 mouse:px-5')} onClick={prev} disabled={index === 0}>
               <ChevronLeft className="size-5" /> {t('cookMode.prev')}
             </Button>
             {index === last ? (
@@ -296,7 +296,7 @@ export function CookMode({ recipe, servings, meals = [] }: {
       {panelOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
-            className="absolute inset-0 bg-black/40"
+            className="absolute inset-0 bg-black/50"
             aria-label={t('common.close')}
             onClick={closePanel}
           />
@@ -306,10 +306,10 @@ export function CookMode({ recipe, servings, meals = [] }: {
             aria-modal="true"
             aria-labelledby="cook-panel-title"
             tabIndex={-1}
-            className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t bg-card pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,var(--foot-most))] pl-[max(1rem,env(safe-area-inset-left))] outline-none"
+            className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-3xl bg-popover pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,var(--foot-most))] pl-[max(1rem,env(safe-area-inset-left))] outline-none"
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 id="cook-panel-title" className="font-serif text-lg text-primary">{t('detail.ingredients')}</h2>
+              <h2 id="cook-panel-title" className="text-xl">{t('detail.ingredients')}</h2>
               <Button variant="ghost" size="icon" onClick={closePanel} aria-label={t('common.close')}>
                 <X className="size-5" />
               </Button>

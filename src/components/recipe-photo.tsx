@@ -23,6 +23,12 @@ const ART: Record<Category, [art: LucideIcon, hue: number, chroma: number]> = {
   other: [Utensils, 70, 0.012],
 }
 
+// Just the picture, for saying what kind of dish it is (components/recipe-detail.tsx).
+export function KindIcon({ kind, className }: { kind: Category; className?: string }) {
+  const [Icon] = ART[kind]
+  return <Icon aria-hidden className={className} />
+}
+
 function Art({ kind, className }: { kind: Category; className: string }) {
   const [Icon] = ART[kind]
   return <Icon strokeWidth={1.3} className={className} />
@@ -37,23 +43,27 @@ const frame = (kind: Category, className?: string) => ({
 // A recipe's photo, the whole of it: fitted inside the frame, never cropped,
 // over a blurred, enlarged copy of itself that fills the rest — so a tall phone
 // photo shows top to bottom instead of as a strip from its middle. Both are the
-// same file, fetched once.
-export function RecipePhoto({ src, alt, sizes, kind = 'other', className }: {
+// same file, fetched once. `fills`: it fills the frame, and is cut to it. On paper
+// it's the whole of it, with nothing round it, above where the words begin.
+export function RecipePhoto({ src, alt, sizes, kind = 'other', fills = false, art = 'size-14', className }: {
   src: string | null
   alt: string
   sizes: string
   kind?: Category
+  fills?: boolean
+  // How big the picture in its place is.
+  art?: string
   className?: string
 }) {
   return (
-    <div {...frame(kind, className)}>
+    <div {...frame(kind, cn(src && 'print:bg-none', className))}>
       {src ? (
         <>
-          <Image src={src} alt="" aria-hidden fill sizes={sizes} className="scale-110 object-cover opacity-60 blur-2xl print:hidden" />
-          <Image src={src} alt={alt} fill sizes={sizes} className="object-contain" />
+          {!fills && <Image src={src} alt="" aria-hidden fill sizes={sizes} className="scale-110 object-cover opacity-60 blur-2xl print:hidden" />}
+          <Image src={src} alt={alt} fill sizes={sizes} className={cn('object-contain print:object-left', fills && 'not-print:object-cover')} />
         </>
       ) : (
-        <Art kind={kind} className="size-14" />
+        <Art kind={kind} className={art} />
       )}
     </div>
   )

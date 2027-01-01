@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLocale, useT } from '@/components/i18n-provider'
 import { AlmostIcon, BasketIcon, CartIcon, InfoIcon } from '@/components/icons'
+import { RecipeThumb } from '@/components/recipe-photo'
 
 // A thing at home, under its normalized name, as it's to be; null: it's gone.
 type Change = [key: string, row: HomeRow | null]
@@ -41,10 +42,9 @@ const TWICE_MS = 300
 interface Look { picked: string[]; shown: Partial<Record<Kind, number>> }
 export const looks = keptLooks<Look>({ picked: [], shown: {} })
 
-function CountBadge({ children, tone = 'primary' }: { children: ReactNode; tone?: 'primary' | 'secondary' | 'accent' }) {
-  const tones = { primary: 'bg-primary/10', secondary: 'bg-secondary/15', accent: 'bg-accent/25' }
+function CountBadge({ children }: { children: ReactNode }) {
   return (
-    <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold text-foreground ${tones[tone]}`}>
+    <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold tracking-normal text-muted-foreground">
       {children}
     </span>
   )
@@ -149,12 +149,12 @@ export function CookPlanner({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between">
-          <CardTitle className="flex items-center gap-2 font-serif text-lg text-primary">
-            <BasketIcon className="size-5" /> {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{things.length}</CountBadge>
+          <CardTitle className="flex items-center gap-2">
+            {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{things.length}</CountBadge>
           </CardTitle>
           {have.size > 0 && (
             <CardAction className="self-auto">
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(!editing)}>{t(editing ? 'cook.editDone' : 'common.edit')}</Button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(!editing)}>{t(editing ? 'cook.editDone' : 'common.edit')}</Button>
             </CardAction>
           )}
         </CardHeader>
@@ -162,9 +162,9 @@ export function CookPlanner({
           {/* Once there's something, fewer: what can be cooked is to be seen as well. */}
           <AddToHome ideas={ideas} isThere={({ food }) => isOneOf(food, things)} isOfUse={({ food }) => !wouldDo([food])} offer={things.length === 0 ? 8 : things.length < FEW ? 4 : 0} searchOnly={editing} onAdd={add} />
           {editing ? (
-            <ul className="space-y-1.5">
+            <ul className="-mb-1.5 divide-y">
               {things.flatMap((thing) => thing.names).map((name) => have.get(name)!).map((row) => (
-                <li key={row.name} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1 mouse:py-1.5">
+                <li key={row.name} className="flex items-center gap-2 py-1.5">
                   <span className="min-w-0 flex-1 text-base font-medium wrap-anywhere mouse:text-sm">{capital(row.name)}</span>
                   <AmountField
                     amount={row.amount ?? ''}
@@ -175,7 +175,7 @@ export function CookPlanner({
                     type="button"
                     onClick={(e) => takeOff(row.name, e.timeStamp)}
                     aria-label={t('cook.removeAria', { name: capital(row.name) })}
-                    className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-3.5 after:-right-5 after:-left-2 hover:text-destructive"
+                    className="relative ml-1 shrink-0 rounded-full text-muted-foreground transition-colors outline-none after:absolute after:-inset-3.5 after:-right-4 after:-left-2 hover:text-destructive focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     <X className="size-4" />
                   </button>
@@ -197,7 +197,7 @@ export function CookPlanner({
                         onClick={() => pick(thing)}
                         className={cn(
                           PILL,
-                          on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-muted',
+                          on ? 'bg-primary text-primary-foreground' : 'bg-secondary hover:bg-accent',
                         )}
                       >
                         {thing.name}{thing.amount && <span className={cn('ml-1.5 text-sm mouse:text-xs', !on && 'text-muted-foreground')}>{thing.amount}</span>}
@@ -220,7 +220,7 @@ export function CookPlanner({
 
       <div ref={results} tabIndex={-1} className="space-y-6 outline-none">
         {recipes.length === 0 ? (
-          <div className="space-y-4 rounded-2xl border border-dashed p-10 text-center">
+          <div className="space-y-4 rounded-2xl bg-card p-10 text-center">
             <p className="text-sm text-muted-foreground">{t(hasRecipes ? 'cook.noIngredients' : 'cook.noRecipes')}</p>
             <Button asChild><Link href={roomId ? `/recipes/new?room=${roomId}` : '/recipes/new'}><Plus /> {t('lib.addRecipe')}</Link></Button>
           </div>
@@ -231,7 +231,7 @@ export function CookPlanner({
             {picked.length > 0 && (
               <div className="flex items-center justify-between gap-2">
                 <p className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{t('cook.using', { names: picked.map((thing) => thing.name).join(t('common.comma')) })}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setLook({ picked: [], shown: {} })}>{t('cook.showAll')}</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setLook({ picked: [], shown: {} })}>{t('cook.showAll')}</Button>
               </div>
             )}
             {matches === 0 && <Hint>{t(picked.some((thing) => thing.foods.length === 0) ? 'cook.looking' : 'cook.nothing')}</Hint>}
@@ -284,13 +284,13 @@ function ToResults({ results, matches }: { results: RefObject<HTMLDivElement | n
 const isPicked = (thing: HomeThing, picked: string[]) => thing.names.some((name) => picked.includes(name))
 
 function Hint({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{children}</p>
+  return <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">{children}</p>
 }
 
-const KINDS: Record<Kind, { tone: 'secondary' | 'accent' | 'primary'; mark: string; icon: ReactNode }> = {
-  ready: { tone: 'secondary', mark: 'bg-secondary/15 text-secondary', icon: <Check className="size-4" /> },
-  almost: { tone: 'accent', mark: 'bg-accent/25 text-accent', icon: <AlmostIcon className="size-4" /> },
-  more: { tone: 'primary', mark: 'bg-primary/10 text-primary', icon: <BasketIcon className="size-4" /> },
+const KINDS: Record<Kind, { mark: string; icon: ReactNode }> = {
+  ready: { mark: 'bg-primary text-primary-foreground', icon: <Check className="size-4" strokeWidth={3} /> },
+  almost: { mark: 'bg-secondary', icon: <AlmostIcon className="size-4" /> },
+  more: { mark: 'bg-secondary text-muted-foreground', icon: <BasketIcon className="size-4" /> },
 }
 
 function Matches({ kind, matches, shown, onMore, listed, roomId }: {
@@ -302,27 +302,28 @@ function Matches({ kind, matches, shown, onMore, listed, roomId }: {
   roomId: string | null
 }) {
   const t = useT()
-  const { tone, mark, icon } = KINDS[kind]
+  const { mark, icon } = KINDS[kind]
   if (matches.length === 0) return null
   return (
     <section>
       <div className="mb-3 flex items-center gap-2">
         <span className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-full', mark)} aria-hidden>{icon}</span>
-        <h2 className="font-serif text-lg text-primary">{t('cook.' + kind)}</h2>
-        <CountBadge tone={tone}>{matches.length}</CountBadge>
+        <h2 className="text-xl">{t('cook.' + kind)}</h2>
+        <CountBadge>{matches.length}</CountBadge>
       </div>
       <ul className="space-y-2">
         {matches.slice(0, shown).map((match) => <Match key={match.id} match={match} listed={listed[match.id]} roomId={roomId} />)}
       </ul>
       {matches.length > shown && (
-        <Button type="button" variant="outline" size="sm" className="mt-3 w-full" onClick={onMore}>{t('cook.showMore', { n: Math.min(NEXT, matches.length - shown) })}</Button>
+        <Button type="button" variant="secondary" size="sm" className="mt-3 w-full" onClick={onMore}>{t('cook.showMore', { n: Math.min(NEXT, matches.length - shown) })}</Button>
       )}
     </section>
   )
 }
 
 // A recipe, with what it uses of what's at home and what it wants besides. It's a
-// link all over, but for the button that puts the latter on the shopping list.
+// link all over, but for the button that puts the latter on the shopping list. Where
+// the letters are big and the screen isn't, it's without its photo.
 function Match({ match, listed = [], roomId }: { match: CookMatch; listed?: string[]; roomId: string | null }) {
   const t = useT()
   const [pending, start] = useRequest()
@@ -342,37 +343,39 @@ function Match({ match, listed = [], roomId }: { match: CookMatch; listed?: stri
   }
 
   return (
-    <li className={cn(
-      'group relative space-y-1.5 rounded-xl border px-4 py-3 transition hover:shadow-sm',
-      missing.length === 0 ? 'border-secondary/30 bg-secondary/5 hover:border-secondary/60' : 'bg-card hover:border-accent/50',
-    )}>
-      <div className="flex items-center justify-between gap-2">
-        <Link href={`/recipes/${match.id}`} className="min-w-0 font-medium wrap-anywhere after:absolute after:inset-0 after:rounded-xl">{match.title}</Link>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
+    <li className="group @container relative rounded-xl bg-card has-[a:active]:opacity-70">
+      <div className="flex gap-3 p-3">
+        <RecipeThumb recipe={{ image_path: match.image_path ?? null, kind: match.kind ?? 'other' }} sizes="80px" art="size-9" className="size-20 shrink-0 rounded-lg @max-[16rem]:hidden" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <Link href={`/recipes/${match.id}`} className="min-w-0 text-base/snug font-semibold wrap-anywhere outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50">{match.title}</Link>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </div>
+          {uses.length > 0 && <p className="line-clamp-2 text-[0.8125rem] wrap-anywhere text-muted-foreground">{t('cook.uses', { names: names(uses) })}</p>}
+          {missing.length > 3 && <p className="line-clamp-3 text-[0.8125rem] wrap-anywhere">{t('cook.missing', { n: missing.length, names: names(missing) })}</p>}
+          {missing.length > 0 && missing.length <= 3 && (
+            <p className="flex flex-wrap items-center gap-1.5 text-[0.8125rem]">
+              <span className="text-muted-foreground">{t('cook.stillNeed')}</span>
+              {missing.map((need) => <span key={need.name} className="max-w-full rounded-2xl bg-secondary px-2 py-0.5 font-medium wrap-anywhere">{need.name}</span>)}
+            </p>
+          )}
+          {also.length > 0 && <p className="line-clamp-2 text-[0.8125rem] wrap-anywhere text-muted-foreground">{t('cook.seasonings', { names: also.join(t('common.comma')) })}</p>}
+          {missing.length > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={pending || onList}
+              onClick={putOnList}
+              aria-label={onList ? undefined : t('cook.toListAria', { recipe: match.title })}
+              // Tapped again when there's nothing more to add, it isn't the link beneath.
+              className="relative mt-1 h-auto min-h-10 max-w-full py-1 whitespace-normal after:absolute after:-inset-0.75 disabled:pointer-events-auto mouse:h-auto mouse:min-h-7 mouse:py-0.5"
+            >
+              {onList ? <Check /> : <CartIcon />} {t(pending ? 'detail.addingToList' : onList ? 'cook.onList' : 'cook.toList')}
+            </Button>
+          )}
+        </div>
       </div>
-      {uses.length > 0 && <p className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{t('cook.uses', { names: names(uses) })}</p>}
-      {missing.length > 3 && <p className="line-clamp-3 text-xs wrap-anywhere">{t('cook.missing', { n: missing.length, names: names(missing) })}</p>}
-      {missing.length > 0 && missing.length <= 3 && (
-        <p className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">{t('cook.stillNeed')}</span>
-          {missing.map((need) => <span key={need.name} className="max-w-full rounded-2xl bg-accent/20 px-2 py-0.5 font-medium wrap-anywhere">{need.name}</span>)}
-        </p>
-      )}
-      {also.length > 0 && <p className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{t('cook.seasonings', { names: also.join(t('common.comma')) })}</p>}
-      {missing.length > 0 && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={pending || onList}
-          onClick={putOnList}
-          aria-label={onList ? undefined : t('cook.toListAria', { recipe: match.title })}
-          // Tapped again when there's nothing more to add, it isn't the link beneath.
-          className="relative mt-1 h-auto min-h-10 max-w-full py-1 whitespace-normal after:absolute after:-inset-0.75 disabled:pointer-events-auto mouse:h-auto mouse:min-h-7 mouse:py-0.5"
-        >
-          {onList ? <Check /> : <CartIcon />} {t(pending ? 'detail.addingToList' : onList ? 'cook.onList' : 'cook.toList')}
-        </Button>
-      )}
     </li>
   )
 }
@@ -483,10 +486,10 @@ function AddToHome({ ideas, isThere, isOfUse, offer, searchOnly, onAdd }: {
                 onClick={(e) => take(idea, e.timeStamp)}
                 className={cn(
                   PILL, 'inline-flex items-center gap-1',
-                  there ? 'border-transparent bg-muted text-muted-foreground' : 'border-dashed border-primary/40 bg-background text-foreground hover:border-primary hover:bg-accent/15',
+                  there ? 'bg-secondary text-muted-foreground' : 'bg-transparent ring ring-border ring-inset hover:bg-secondary',
                 )}
               >
-                {there ? <Check className="size-3.5 shrink-0" /> : <Plus className="size-3.5 shrink-0 text-primary" />} {idea.name}
+                {there ? <Check className="size-3.5 shrink-0" /> : <Plus className="size-3.5 shrink-0" />} {idea.name}
               </button>
             )
           })}

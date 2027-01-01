@@ -230,12 +230,12 @@ export function WeekPlanner({
           </Button>
         </div>
         {!onCurrentWeek && (
-          <Button asChild variant="ghost" className="-ml-1 px-2 font-semibold text-primary print:hidden">
+          <Button asChild variant="ghost" className="-ml-1 px-2 font-semibold print:hidden">
             <Link href={base}>{t('plan.thisWeek')}</Link>
           </Button>
         )}
-        <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-2 max-sm:order-1 sm:ml-auto sm:w-auto sm:grid-cols-[auto_auto] print:hidden">
-          <RandomFillDialog key={`fill ${weekStartISO}`} className="px-2 sm:px-3" weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} atHome={atHome} avoid={seen.gone} />
+        <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(8.75rem,100%),1fr))] gap-2 max-sm:order-1 sm:ml-auto sm:w-auto sm:grid-cols-[auto_auto] print:hidden">
+          <RandomFillDialog key={`fill ${weekStartISO}`} className="px-2 sm:px-4" weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} atHome={atHome} avoid={seen.gone} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
               none planned) there is nothing to add. */}
           <Button
@@ -243,7 +243,7 @@ export function WeekPlanner({
             title={t('plan.addWeekToList')}
             disabled={pending || optimistic.every((e) => e.eaten_at)}
             onClick={addWeekToList}
-            className="px-2 font-semibold sm:px-3"
+            className="px-2 sm:px-4"
           >
             <CartIcon /> {t('plan.addWeekShort')}
           </Button>
@@ -273,26 +273,23 @@ export function WeekPlanner({
           const isToday = iso === today
           const name = dayName(d, locale)
           return (
-            // Today stands out, outlined and labelled, on screen only.
+            // Today stands out, on screen only: its date in a black circle, and
+            // its dishes the other way round (PlannedMeal).
             <div
               key={iso}
               role="row"
               ref={isToday ? todayRow : undefined}
               aria-current={isToday ? 'date' : undefined}
-              className={cn(
-                ROW,
-                'print:break-inside-avoid',
-                isToday && '-mx-1.5 rounded-2xl border-[1.5px] border-primary p-[calc(0.375rem-1.5px)] print:mx-0 print:border-0 print:p-0',
-              )}
+              className={cn(ROW, 'print:break-inside-avoid')}
             >
               <div
                 role="rowheader"
                 aria-label={isToday ? `${name} ${t('plan.today')}` : name}
-                className={cn('flex flex-col items-center justify-center text-[0.8125rem]/[1.25rem] max-sm:tracking-tight', isToday && 'not-print:font-semibold not-print:text-primary')}
+                className={cn('flex flex-col items-center justify-center text-[0.8125rem]/[1.25rem] max-sm:tracking-tight', isToday ? 'not-print:font-bold' : 'text-muted-foreground')}
               >
                 <span className={cn(isToday && 'hidden print:inline')}>{weekdayName(d, locale)}</span>
                 {isToday && <span className="print:hidden">{t('plan.today')}</span>}
-                <span className="text-lg/[1.5rem] font-semibold tabular-nums">{d.getDate()}</span>
+                <span className={cn('text-lg/[1.5rem] font-semibold text-foreground tabular-nums', isToday && 'not-print:flex not-print:min-h-8 not-print:min-w-8 not-print:items-center not-print:justify-center not-print:rounded-2xl not-print:bg-primary not-print:px-1 not-print:text-primary-foreground')}>{d.getDate()}</span>
               </div>
               {MEAL_SLOTS.map((slot) => {
                 const cell = `${iso} ${slot}`
@@ -305,14 +302,15 @@ export function WeekPlanner({
                     role="cell"
                     data-plan-cell={cell}
                     className={cn(
-                      'flex min-h-(--plan-row) min-w-0 flex-col gap-1 rounded-[0.625rem] print:min-h-10 print:border print:p-1',
-                      dropCell === cell && 'bg-primary/10 ring-2 ring-primary/40',
+                      'flex min-h-(--plan-row) min-w-0 flex-col gap-1 rounded-md print:min-h-10 print:border print:p-1',
+                      dropCell === cell && 'bg-accent ring-2 ring-primary',
                     )}
                   >
                     {day[slot].map((e) => (
                       <PlannedMeal
                         key={e.id}
                         entry={e}
+                        today={isToday}
                         onView={() => setPopup({ meal: e, edit: false })}
                         onEdit={() => setPopup({ meal: e, edit: true })}
                         onToggleEaten={() => toggleEaten(e)}
@@ -327,8 +325,8 @@ export function WeekPlanner({
                       aria-label={t('plan.addTo', { day: name, meal: slotLabel[slot] })}
                       onClick={() => setPopup({ add: { planDate: iso, slot } })}
                       className={cn(
-                        'items-center justify-center gap-1 rounded-[0.625rem] text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground print:hidden',
-                        empty ? 'flex flex-1 border border-dashed border-input' : 'hidden min-h-11 sm:flex mouse:min-h-7',
+                        'items-center justify-center gap-1 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 print:hidden',
+                        empty ? 'flex flex-1 border' : 'hidden min-h-11 sm:flex mouse:min-h-7',
                       )}
                     >
                       <Plus className={empty ? 'size-4.5' : 'size-3.5'} />{!empty && t('plan.addMeal')}

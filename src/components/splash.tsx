@@ -14,10 +14,10 @@ const CAP_MS = 8000
 const never = () => () => {}
 const welcomedAlready = () => document.documentElement.hasAttribute('data-welcomed')
 
-// The welcome animation on opening the app: the egg lands, the yolk drops in,
-// the name rises, and then it waits, the yolk breathing, until the page under
-// it has loaded, pictures and all. Then it fades to the page. A tap or a key
-// skips it.
+// The welcome animation on opening the app: the app icon comes up, the egg
+// lands on it, the yolk drops in, the name rises, and then it waits, the yolk
+// breathing, until the page under it has loaded, pictures and all. Then it
+// fades to the page. A tap or a key skips it.
 //
 // The stylesheet plays it (globals.css, .splash), and would hide it after 4s
 // by itself if this script never ran. Once React is running, this pauses that
@@ -112,19 +112,22 @@ export function Splash() {
       }}
     >
       <div className="splash-inner">
-        {/* The app icon's fried egg, in three parts that each move. */}
-        <svg className="splash-egg" viewBox="2 4 28 22">
-          <path
-            className="splash-white"
-            d="M16 6.4c3.7 0 6.2 1.9 7.4 4.7.7 1.6 2.6 1.7 3 3.6.5 2.3-1.3 4-3.4 4.2-.6 2.4-2.9 4.3-5.8 4.3-1.7 0-2.7-.7-4-.6-2.9.2-6.2-1.8-6.6-5.2-1.9-.5-3.1-2.2-2.6-4.2.4-1.7 2-2.1 2.9-3.4C8.4 8.8 11.4 6.4 16 6.4Z"
-            fill="#F7F1E7"
-          />
-          <g className="splash-yolk">
-            <circle cx="15.4" cy="14.6" r="3.9" fill="#E6A23C" />
-            <circle className="splash-shine" cx="14.1" cy="13.3" r="1.2" fill="#F2C97A" />
+        {/* The app icon (icons.tsx), in four parts that each move. */}
+        <svg className="splash-icon" viewBox="0 0 32 32">
+          <rect className="splash-tile" width="32" height="32" rx="7" fill="var(--tile)" />
+          <g transform="translate(-1 -0.58) scale(1.12)">
+            <path
+              className="splash-white"
+              d="M16 6.4c3.7 0 6.2 1.9 7.4 4.7.7 1.6 2.6 1.7 3 3.6.5 2.3-1.3 4-3.4 4.2-.6 2.4-2.9 4.3-5.8 4.3-1.7 0-2.7-.7-4-.6-2.9.2-6.2-1.8-6.6-5.2-1.9-.5-3.1-2.2-2.6-4.2.4-1.7 2-2.1 2.9-3.4C8.4 8.8 11.4 6.4 16 6.4Z"
+              fill="#fff"
+            />
+            <g className="splash-yolk">
+              <circle cx="15.4" cy="14.6" r="3.9" fill="#FFB82E" />
+              <circle className="splash-shine" cx="14.1" cy="13.3" r="1.2" fill="#FFDB8F" />
+            </g>
           </g>
         </svg>
-        <p className="splash-name font-serif">
+        <p className="splash-name">
           {[...NAME].map((letter, i) => (
             <span key={i} style={{ '--i': i } as CSSProperties}>{letter}</span>
           ))}

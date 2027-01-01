@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import { publicImageUrl } from '@/lib/image-url'
 import { uuid } from '@/lib/uuid'
-import { cn } from '@/lib/utils'
 import { Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
@@ -226,14 +225,11 @@ export function ImageUpload({ name = 'image_path', ...photo }: Partial<PhotoProp
         onClick={pick}
         disabled={busy}
         aria-label={t(busy ? 'img.uploading' : image ? 'img.changeImage' : 'form.photo')}
-        className={cn(
-          'relative flex size-20 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
-          image ? 'bg-muted' : 'border-dashed border-primary/40 hover:bg-muted',
-        )}
+        className="relative flex size-20 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl bg-card text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         {image ?? (
           <>
-            <Camera className="size-5 text-primary" />
+            <Camera className="size-6 text-foreground" />
             {t(busy ? 'img.uploading' : 'form.photo')}
           </>
         )}

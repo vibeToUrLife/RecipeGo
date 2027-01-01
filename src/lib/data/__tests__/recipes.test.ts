@@ -181,9 +181,18 @@ describe('listRecipesWithIngredients', () => {
   // left out.
   it('fetches the ingredients along with the recipes, not by their ids', async () => {
     answering(() => ({ data: [{ id: 'r1', title: 'Toast', room_id: null, ingredients: [{ name: 'bread' }] }] }))
-    expect(await listRecipesWithIngredients()).toEqual([{ id: 'r1', title: 'Toast', room_id: null, ingredients: ['bread'] }])
+    expect(await listRecipesWithIngredients()).toEqual([{ id: 'r1', title: 'Toast', room_id: null, kind: 'staple', ingredients: ['bread'] }])
     expect(queries.map((q) => q.on)).toEqual(['recipes'])
     expect(asked(queries[0], 'is', 'room_id', null)).toBe(true)
+  })
+
+  // For the picture in place of a photo.
+  it('says what kind of dish each is: as it was filed, or by its name and ingredients', async () => {
+    answering(() => ({ data: [
+      { id: 'r1', title: 'Toast', category: 'dessert', ingredients: [{ name: 'bread' }] },
+      { id: 'r2', title: '番茄蛋花汤', category: null, ingredients: null },
+    ] }))
+    expect((await listRecipesWithIngredients()).map((r) => r.kind)).toEqual(['dessert', 'soup'])
   })
 })
 

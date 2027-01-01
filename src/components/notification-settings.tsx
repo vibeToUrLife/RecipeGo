@@ -95,7 +95,7 @@ export function NotificationSettings() {
     body = (
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm">{t('notify.on')}</p>
-        <Button type="button" variant="outline" size="sm" onClick={test} disabled={busy}>{t('notify.test')}</Button>
+        <Button type="button" variant="secondary" size="sm" onClick={test} disabled={busy}>{t('notify.test')}</Button>
         <Button type="button" variant="ghost" size="sm" onClick={turnOff} disabled={busy}>{t('notify.turnOff')}</Button>
       </div>
     )
@@ -108,7 +108,7 @@ export function NotificationSettings() {
   return (
     <Card className="mb-8">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 font-serif text-lg wrap-anywhere text-primary">
+        <CardTitle className="flex items-center gap-2 wrap-anywhere">
           <Bell className="size-5" />
           {t('notify.title')}
         </CardTitle>

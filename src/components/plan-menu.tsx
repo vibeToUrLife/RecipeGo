@@ -31,7 +31,7 @@ export function PlanMenu({ dishes, inRoom, copying, clearing, weekStartsOn, onCo
   return (
     <>
       <DropdownMenu onOpenChangeComplete={onOpenChangeComplete}>
-        <DropdownMenuTrigger render={<Button variant="outline" size="icon" className="max-sm:ml-auto print:hidden" aria-label={t('common.more')} />}>
+        <DropdownMenuTrigger render={<Button variant="secondary" size="icon" className="max-sm:ml-auto print:hidden" aria-label={t('common.more')} />}>
           <Ellipsis />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-48">

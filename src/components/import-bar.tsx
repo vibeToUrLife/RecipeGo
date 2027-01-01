@@ -79,7 +79,7 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
   }
 
   return (
-    <div data-aside className="rounded-xl border-2 border-dashed border-primary/30 bg-accent/10">
+    <div data-aside className="rounded-xl bg-card">
       <button
         type="button"
         aria-expanded={open}
@@ -92,7 +92,7 @@ export function ImportBar({ onImported }: { onImported: (r: ImportedRecipe) => v
         className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-[0.9375rem] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 mouse:min-h-10 mouse:text-sm"
       >
         <span className="min-w-0 flex-1 text-muted-foreground">{t('form.importLine')}</span>
-        {open ? <ChevronUp className="size-5 shrink-0 text-muted-foreground" /> : <span className="shrink-0 font-semibold text-primary">{busy ? t('form.importing') : t('form.import')}</span>}
+        {open ? <ChevronUp className="size-5 shrink-0 text-muted-foreground" /> : <span className="shrink-0 rounded-full bg-secondary px-3.5 py-1 font-semibold">{busy ? t('form.importing') : t('form.import')}</span>}
       </button>
       {open && (
         <div className="px-3.5 pb-3.5">

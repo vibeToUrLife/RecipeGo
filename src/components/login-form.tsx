@@ -41,10 +41,10 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
   return (
     <form action={submit} className="space-y-4">
       {state.error && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p>
+        <p role="alert" className="rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{state.error}</p>
       )}
       {state.message && (
-        <p role="status" className="rounded-md bg-secondary/15 px-3 py-2 text-sm">{state.message}</p>
+        <p role="status" className="rounded-lg bg-secondary px-3.5 py-2.5 text-sm">{state.message}</p>
       )}
       <input type="hidden" name="next" value={next ?? ''} />
       <div className="space-y-2">
@@ -59,7 +59,7 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
         <Way value="login" className="flex-1">{t('login.logIn')}</Way>
         <Way value="signup" variant="secondary" className="flex-1">{t('login.signUp')}</Way>
       </div>
-      <Way value="google" variant="outline" className={WIDE} formNoValidate>{t('login.continueGoogle')}</Way>
+      <Way value="google" variant="secondary" className={WIDE} formNoValidate>{t('login.continueGoogle')}</Way>
       {/* After the others, as Enter presses the first. */}
       <Way value="forgot" variant="link" className={WIDE} formNoValidate>{t('login.forgot')}</Way>
     </form>

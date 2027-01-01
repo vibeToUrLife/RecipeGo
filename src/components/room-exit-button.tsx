@@ -22,7 +22,7 @@ export function RoomExitButton({ room, isOwner }: { room: { id: string; name: st
     </ConfirmButton>
   ) : (
     <ConfirmButton
-      variant="outline"
+      variant="secondary"
       size="sm"
       title={t('rooms.leaveTitle', { room: room.name })}
       body={t('rooms.leaveBody')}

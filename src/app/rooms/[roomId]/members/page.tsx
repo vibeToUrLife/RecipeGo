@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
+import { PageHeading, PageTitle } from '@/components/page-title'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MemberRow } from '@/components/member-row'
 import { RoomExitButton } from '@/components/room-exit-button'
@@ -37,14 +38,14 @@ export default async function MembersPage({
 
   return (
     <>
-      <AppNav />
-      <main className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="mb-6 font-serif text-2xl text-primary">{t('rooms.membersTitle', { room: room.name })}</h1>
+      <AppNav title={<PageTitle label="rooms.members" room={room} />} />
+      <main className="mx-auto max-w-2xl px-4 pt-2 pb-6 lg:pt-6">
+        <PageHeading>{t('rooms.membersTitle', { room: room.name })}</PageHeading>
 
-        {/* Members list */}
+        {/* Members list. Below lg the page has that name already, at the top. */}
         <Card className="mb-8">
-          <CardHeader>
-            <CardTitle className="font-serif text-lg text-primary">{t('rooms.members')}</CardTitle>
+          <CardHeader className="max-lg:hidden">
+            <CardTitle>{t('rooms.members')}</CardTitle>
           </CardHeader>
           <CardContent className="divide-y">
             {members.length === 0 ? (
@@ -72,7 +73,7 @@ export default async function MembersPage({
         {isOwner && (
           <Card className="mb-8">
             <CardHeader>
-              <CardTitle className="font-serif text-lg text-primary">{t('invite.title')}</CardTitle>
+              <CardTitle>{t('invite.title')}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
               <InviteLink room={room} link={link} />
@@ -103,7 +104,7 @@ export default async function MembersPage({
         {isOwner && (
           <Card className="mb-6">
             <CardHeader>
-              <CardTitle className="font-serif text-lg text-primary">{t('rooms.renameRoom')}</CardTitle>
+              <CardTitle>{t('rooms.renameRoom')}</CardTitle>
             </CardHeader>
             <CardContent>
               {/* Keyed by the name, so one changed elsewhere shows in the box too. */}

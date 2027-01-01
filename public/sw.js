@@ -33,7 +33,7 @@
 //   got (lib/welcome.ts).
 const PAGES = 'pages-v1'
 const FILES = 'files-v1'
-const SHELL = 'shell-v1'
+const SHELL = 'shell-v2'
 const WELCOME = '/__welcome'
 const WELCOMED_KEY = 'recipego:welcomed'
 const SPLASH_STARTED_KEY = 'recipego:splash-started'
@@ -484,13 +484,15 @@ async function offlinePage() {
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RecipeGo</title>
 <style>
-  :root { color-scheme: light dark; --bg: #fefdfc; --fg: #3b2f25; --accent: #c65d3b; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0a0907; --fg: #f3f1ec; --accent: #e07a4d; } }
-  body { margin: 0; padding: 2rem 1.25rem; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; }
-  h1 { color: var(--accent); font-size: 1.4rem; margin: 0 0 1rem; }
-  a { color: var(--accent); font-size: 1.1rem; }
-  li { margin: .5rem 0; }
-  button { margin-top: 1rem; padding: .7rem 1.4rem; border: 0; border-radius: 999px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; }
+  :root { color-scheme: light dark; --page: #f2f2f6; --ink: #111113; --card: #fff; --line: rgb(16 16 40 / 9%); }
+  @media (prefers-color-scheme: dark) { :root { --page: #000000; --ink: #fff; --card: #1c1c1e; --line: rgb(84 84 90 / 50%); } }
+  body { margin: 0; padding: 2rem 1rem; background: var(--page); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+  h1 { font-size: 1.5rem; line-height: 1.3; margin: 0 0 1rem; }
+  ul { list-style: none; margin: 0; padding: 0 1rem; border-radius: 1.125rem; background: var(--card); }
+  li + li { border-top: 1px solid var(--line); }
+  a { display: flex; gap: .75rem; padding: .7rem 0; color: inherit; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+  a::after { content: '›'; content: '›' / ''; margin-left: auto; }
+  button { margin-top: 1.25rem; min-height: 2.75rem; padding: 0 1.25rem; border: 0; border-radius: 999px; background: var(--ink); color: var(--page); font: inherit; font-weight: 600; }
 </style></head>
 <body><h1>没有网络，或信号太弱 · Offline</h1>${lists}<button type="button">重试 · Try again</button><script>${OFFLINE_SCRIPT}</script></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }

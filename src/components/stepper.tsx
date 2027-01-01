@@ -15,9 +15,9 @@ export function Stepper({ value, onChange, min = 1, max, fewer, more, says }: {
 }) {
   return (
     <>
-      <Button type="button" size="icon" variant="outline" aria-label={fewer} disabled={value <= min} onClick={() => onChange(value - 1)}>–</Button>
-      <span className="min-w-6 text-center text-base font-semibold whitespace-nowrap" aria-live="polite">{says ?? value}</span>
-      <Button type="button" size="icon" variant="outline" aria-label={more} disabled={value >= max} onClick={() => onChange(value + 1)}>＋</Button>
+      <Button type="button" size="icon" variant="secondary" aria-label={fewer} disabled={value <= min} onClick={() => onChange(value - 1)}>–</Button>
+      <span className="min-w-6 text-center text-base font-semibold" aria-live="polite">{says ?? value}</span>
+      <Button type="button" size="icon" variant="secondary" aria-label={more} disabled={value >= max} onClick={() => onChange(value + 1)}>＋</Button>
     </>
   )
 }

@@ -19,6 +19,15 @@ describe('RecipePhoto', () => {
     const backdrop = screen.getByRole('img', { name: 'backdrop' })
     expect(backdrop).toHaveAttribute('data-src', 'https://x/photo.jpg')
     expect(backdrop).toHaveClass('blur-2xl')
+    // On paper it's there by itself.
+    expect(backdrop).toHaveClass('print:hidden')
+    expect(backdrop.parentElement).toHaveClass('print:bg-none')
+  })
+
+  it('fills its frame where it’s asked to, with no copy behind it, and is whole on paper', () => {
+    render(<RecipePhoto src="https://x/photo.jpg" alt="Roast Chicken" sizes="100vw" fills />)
+    expect(screen.getAllByRole('img')).toHaveLength(1)
+    expect(screen.getByRole('img', { name: 'Roast Chicken' })).toHaveClass('not-print:object-cover', 'object-contain')
   })
 
   it('shows a picture of its kind of dish when there is no photo', () => {

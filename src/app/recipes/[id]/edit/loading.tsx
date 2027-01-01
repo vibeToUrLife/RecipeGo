@@ -1,9 +1,5 @@
-import { PageSkeleton, FormSkeleton } from '@/components/skeletons'
+import { FormSkeleton, PageSkeleton } from '@/components/skeletons'
 
 export default function Loading() {
-  return (
-    <PageSkeleton width="2xl">
-      <FormSkeleton />
-    </PageSkeleton>
-  )
+  return <PageSkeleton label="form.editRecipe" width="2xl"><FormSkeleton /></PageSkeleton>
 }

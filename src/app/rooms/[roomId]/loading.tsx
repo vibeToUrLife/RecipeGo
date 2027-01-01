@@ -1,9 +1,5 @@
-import { PageSkeleton, LibrarySkeleton } from '@/components/skeletons'
+import { LibrarySkeleton, PageSkeleton } from '@/components/skeletons'
 
 export default function Loading() {
-  return (
-    <PageSkeleton className="py-4 lg:py-6">
-      <LibrarySkeleton inRoom />
-    </PageSkeleton>
-  )
+  return <PageSkeleton><LibrarySkeleton inRoom /></PageSkeleton>
 }

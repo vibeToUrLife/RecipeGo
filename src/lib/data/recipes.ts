@@ -1,6 +1,7 @@
 import 'server-only'
 import { createClient } from '@/utils/supabase/server'
 import type { Recipe, LibraryRecipe, RecipeWithChildren, RecipeFormData } from '@/lib/db-types'
+import type { RecipeIngredients } from '@/lib/cook/match'
 import type { ImportedRecipe } from '@/lib/recipe/types'
 import { guessCategory } from '@/lib/recipe/guess-category'
 import { isUuid } from '@/lib/is-uuid'
@@ -52,13 +53,17 @@ export async function listLibraryRecipes(roomId: string | null = null): Promise<
 // request from about 215 recipes on, and past 1000 names the rest were missing.
 export async function listRecipesWithIngredients(
   roomId: string | null = null,
-): Promise<{ id: string; title: string; room_id: string | null; ingredients: string[] }[]> {
+): Promise<RecipeIngredients[]> {
   const supabase = await createClient()
-  const rows = await everyRow<{ id: string; title: string; room_id: string | null; ingredients: { name: string }[] | null }>((from, to) => {
-    const q = supabase.from('recipes').select('id, title, room_id, ingredients(name)').order('id').range(from, to)
+  type Row = Pick<Recipe, 'id' | 'title' | 'room_id' | 'image_path' | 'category'> & { ingredients: { name: string }[] | null }
+  const rows = await everyRow<Row>((from, to) => {
+    const q = supabase.from('recipes').select('id, title, room_id, image_path, category, ingredients(name)').order('id').range(from, to)
     return roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
   })
-  return rows.map((r) => ({ ...r, ingredients: (r.ingredients ?? []).map((i) => i.name) }))
+  return rows.map(({ category, ...recipe }) => {
+    const names = (recipe.ingredients ?? []).map((i) => i.name)
+    return { ...recipe, kind: category ?? guessCategory(recipe.title, names), ingredients: names }
+  })
 }
 
 export async function getRecipe(id: string): Promise<RecipeWithChildren | null> {

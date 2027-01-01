@@ -27,7 +27,7 @@ export function ConfirmDialog({ open, onOpenChange, title, body, confirm, cancel
         </DialogHeader>
         <div className="flex flex-wrap justify-end gap-2">
           {/* Focus lands on the safe choice, so Enter backs out. */}
-          <Button type="button" variant="outline" autoFocus onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" autoFocus onClick={() => onOpenChange(false)}>
             {cancel ?? t('common.cancel')}
           </Button>
           <Button

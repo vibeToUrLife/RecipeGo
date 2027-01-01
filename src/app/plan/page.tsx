@@ -1,4 +1,5 @@
 import { AppNav } from '@/components/app-nav'
+import { PageHeading, PageTitle } from '@/components/page-title'
 import { WeekPlanner } from '@/components/week-planner'
 import { getWeekPlan } from '@/lib/data/meal-plan'
 import { listLibraryRecipes } from '@/lib/data/recipes'
@@ -23,10 +24,9 @@ export default async function PlanPage({
   ])
   return (
     <>
-      <AppNav />
-      <main className="mx-auto max-w-3xl px-4 py-4 lg:py-6">
-        {/* On a phone the bar at its foot says so. */}
-        <h1 className="mb-4 font-serif text-2xl text-primary max-lg:not-print:sr-only">{t('plan.title')}</h1>
+      <AppNav title={<PageTitle label="nav.plan" />} />
+      <main className="mx-auto max-w-3xl px-4 pt-2 pb-6 lg:pt-6">
+        <PageHeading>{t('plan.title')}</PageHeading>
         <WeekPlanner weekStartISO={weekStartISO} todayWeekISO={todayWeekISO} entries={entries} recipes={recipes} roomId={null} weekStartsOn={weekStartsOn} atHome={atHome} />
       </main>
     </>

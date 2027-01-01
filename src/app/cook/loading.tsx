@@ -1,5 +1,5 @@
 import { CookSkeleton, PageSkeleton } from '@/components/skeletons'
 
 export default function Loading() {
-  return <PageSkeleton><CookSkeleton /></PageSkeleton>
+  return <PageSkeleton label="nav.ingredients"><CookSkeleton intro="cook.intro" /></PageSkeleton>
 }

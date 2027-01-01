@@ -21,7 +21,7 @@ export function AtHome({ name, atHome }: { name: string; atHome?: Map<string, Ho
   const things = atHome?.get(name)
   if (!things) return null
   return (
-    <span className="flex max-w-full items-center gap-1 rounded-2xl bg-accent/25 px-2 py-0.5 text-xs font-medium wrap-anywhere print:hidden">
+    <span className="flex max-w-full items-center gap-1 rounded-3xl bg-secondary px-2 py-0.5 text-xs font-medium wrap-anywhere text-muted-foreground print:hidden">
       <House className="size-3 shrink-0" /> {says(things)}
     </span>
   )

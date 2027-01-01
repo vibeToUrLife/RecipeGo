@@ -17,6 +17,16 @@
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
+/* One of the two by itself: a photo across the screen, and what's written on it.
+   How far it has been scrolled away is for the header over it to know (below). */
+@utility bleed {
+  margin-inline: calc(-1 * env(safe-area-inset-left, 0px)) calc(-1 * env(safe-area-inset-right, 0px));
+  view-timeline: --photo;
+  /* From the very top of the screen, not from scroll-padding-top down. */
+  view-timeline-inset: 0px;
+}
+@utility px-clear { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+
 @theme {
   /* What every gap, padding and height is counted in. With big letters on a narrow
      phone it stays near its usual 4px, so the letters have what room there is. */
@@ -40,45 +50,51 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
-  --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-bar: var(--bar);
+  --color-heart: var(--heart);
+  --color-tile: var(--tile);
   --color-shimmer: var(--shimmer);
 
+  /* lg is a field's, xl a card's or a photo's, 2xl the largest photo's. */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.975 0.012 79.79);
-  --foreground: oklch(0.311 0.027 66.57);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.311 0.027 66.57);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.311 0.027 66.57);
-  --primary: oklch(0.559 0.139 41.75);
-  --primary-foreground: oklch(0.975 0.012 79.79);
-  --secondary: oklch(0.53 0.092 121.21);
-  --secondary-foreground: oklch(0.975 0.012 79.79);
-  --muted: oklch(0.936 0.019 83.06);
-  --muted-foreground: oklch(0.50 0.03 66);
-  --accent: oklch(0.706 0.118 53.83);
-  --accent-foreground: oklch(0.311 0.027 66.57);
-  --destructive: oklch(0.505 0.213 27.518);
-  --border: oklch(0.897 0.025 83.42);
-  --input: oklch(0.897 0.025 83.42);
-  --ring: oklch(0.559 0.139 41.75);
-  /* The banner at the top of a page goes from one to the other. Here that's
-     down from the primary, as its cream text is hard to read on the accent. */
-  --banner-from: var(--primary);
-  --banner-to: oklch(0.47 0.125 40);
+  --radius: 0.875rem;
+  /* Black, white and greys: the colour on a page is its photos'. What lies on
+     something else (a button, a field, the line between two rows) is a tint of
+     that, for the same one to show on the page, on a card and on a pop-up. */
+  --background: #f2f2f6;
+  --foreground: #111113;
+  --card: #fff;
+  --card-foreground: #111113;
+  --popover: #fff;
+  --popover-foreground: #111113;
+  --primary: #111113;
+  --primary-foreground: #fff;
+  --secondary: rgb(16 16 40 / 6%);
+  --secondary-foreground: #111113;
+  --muted: rgb(16 16 40 / 5%);
+  --muted-foreground: #62626a;
+  --accent: rgb(16 16 40 / 10%);
+  --accent-foreground: #111113;
+  --destructive: oklch(0.49 0.205 27.5);
+  --border: rgb(16 16 40 / 9%);
+  --ring: #111113;
+  /* The bar at the foot of a phone's screen. */
+  --bar: #f9f9fb;
+  /* A favourite, and the tile behind the egg (components/icons.tsx). */
+  --heart: #ff3b4e;
+  --tile: #111113;
   /* The shapes that stand in for a page on its way (components/skeletons.tsx). */
-  --shimmer: var(--muted);
+  --shimmer: var(--secondary);
 
   /* The strip at the foot of a phone's screen that's the phone's own (an
      iPhone's home bar, Android's gesture bar). The page reaches under it
@@ -95,7 +111,7 @@
   --action-bar: 4.05rem;
   /* How tall the one with Save in it is, that included: measured, once it's up
      (components/recipe-form.tsx). */
-  --save-bar: calc(4.3rem + var(--foot-most));
+  --save-bar: calc(5.125rem + var(--foot-most));
   /* How high a day of the plan is at least (components/week-planner.tsx). */
   --plan-row: 4.125rem;
   /* How much of the foot of the screen is taken, by both where there's a bar. */
@@ -103,45 +119,80 @@
 }
 
 .dark {
-  /* True-black ("OLED") theme: pure black page, near-black lifted surfaces so
-     cards/menus stay visible, warm terracotta accent kept for the brand. */
-  --background: oklch(0 0 0);
-  --foreground: oklch(0.96 0.005 80);
-  --card: oklch(0.15 0.004 80);
-  --card-foreground: oklch(0.96 0.005 80);
-  --popover: oklch(0.15 0.004 80);
-  --popover-foreground: oklch(0.96 0.005 80);
-  --primary: oklch(0.68 0.15 45);
-  --primary-foreground: oklch(0.14 0.01 60);
-  --secondary: oklch(0.64 0.10 121);
-  --secondary-foreground: oklch(0.14 0.01 60);
-  --muted: oklch(0.20 0.004 80);
-  --muted-foreground: oklch(0.72 0.01 80);
-  --accent: oklch(0.72 0.12 54);
-  --accent-foreground: oklch(0.14 0.01 60);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 14%);
-  --input: oklch(1 0 0 / 18%);
-  --ring: oklch(0.68 0.15 45);
-  --banner-from: var(--accent);
-  --banner-to: var(--primary);
-  /* --muted is next to black: the whole screen seemed to go out for a moment. */
-  --shimmer: var(--border);
-}
-
-@utility bg-banner {
-  background-image: linear-gradient(to bottom right, var(--banner-from), var(--banner-to));
+  /* A truly black page, and what's on it lifted off it by being lighter. */
+  --background: #000;
+  --foreground: #fff;
+  --card: #1c1c1e;
+  --card-foreground: #fff;
+  --popover: #232326;
+  --popover-foreground: #fff;
+  --primary: #fff;
+  --primary-foreground: #111113;
+  --secondary: rgb(120 120 130 / 28%);
+  --secondary-foreground: #fff;
+  --muted: rgb(120 120 130 / 22%);
+  --muted-foreground: #a6a6ae;
+  --accent: rgb(120 120 130 / 42%);
+  --accent-foreground: #fff;
+  --destructive: oklch(0.75 0.16 22);
+  --border: rgb(84 84 90 / 50%);
+  --ring: #fff;
+  --bar: #121214;
+  --heart: #ff4d5e;
+  --tile: #2c2c2f;
 }
 
 /* A recipe with no photo: the colour of its kind of dish (--hue and --chroma,
-   components/recipe-photo.tsx), and of the picture on it. */
+   components/recipe-photo.tsx), dark enough for its name to be written on it as
+   on a photo, and the picture in its place. */
 @utility dish-art {
-  color: oklch(0.42 calc(var(--chroma) + 0.02) var(--hue));
-  background-image: linear-gradient(135deg, oklch(0.92 calc(var(--chroma) * 0.8) var(--hue)), oklch(0.85 calc(var(--chroma) * 1.1) var(--hue)));
-  @variant dark {
-    color: oklch(0.91 0.03 80);
-    background-image: linear-gradient(135deg, oklch(0.38 var(--chroma) var(--hue)), oklch(0.25 calc(var(--chroma) * 0.75) var(--hue)));
-  }
+  color: oklch(0.94 calc(var(--chroma) * 0.4) var(--hue));
+  background-image: linear-gradient(150deg, oklch(0.58 var(--chroma) var(--hue)), oklch(0.36 calc(var(--chroma) * 0.8) var(--hue)));
+}
+
+/* A photo with words at its foot (on-photo), both in the one place: it's as high
+   as the words need where the photo alone wouldn't be. On paper they're under it. */
+@utility photo-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  > * { grid-area: 1 / 1; }
+  @media print { display: block; }
+}
+
+/* They're white. The shade under them goes up as far as they do, however many, and
+   is dark enough there for them to be read on the whitest photo; above them it
+   fades away, over 3.5rem, or --fade on a large one. */
+@utility on-photo {
+  z-index: 1;
+  align-self: end;
+  padding-top: var(--fade, 3.5rem);
+  color: #fff;
+  background-image: linear-gradient(to top, rgb(0 0 0 / 0.78), rgb(0 0 0 / 0.6) calc(100% - var(--fade, 3.5rem)), rgb(0 0 0 / 0.38) calc(100% - var(--fade, 3.5rem) * 0.62), rgb(0 0 0 / 0.15) calc(100% - var(--fade, 3.5rem) * 0.27), transparent);
+  @media print { padding-top: 0; color: inherit; background-image: none; }
+}
+
+/* Something round to press that lies on a photo, and on the shade at its foot,
+   where a dark one couldn't be told from that. */
+@utility glass {
+  color: #fff;
+  background-color: rgb(20 20 22 / 0.48);
+  backdrop-filter: blur(10px);
+  @media (hover: hover) { &:hover { background-color: rgb(20 20 22 / 0.64); } }
+}
+@utility glass-light {
+  color: #fff;
+  background-color: rgb(255 255 255 / 0.2);
+  backdrop-filter: blur(10px);
+  @media (hover: hover) { &:hover { background-color: rgb(255 255 255 / 0.3); } }
+}
+
+/* What's pinned to the foot of the screen, over a page that goes on under it: that
+   fades away above it. */
+@utility foot-fade {
+  padding-top: 1.5rem;
+  background-image: linear-gradient(to top, var(--background) calc(100% - 1.5rem), transparent);
 }
 
 /* The cards of a draw go from the pile in the middle, --from cards to their right,
@@ -160,12 +211,46 @@
   * { @apply border-border outline-ring/50; }
   /* A long word or link breaks rather than running off the side of a phone. */
   body { @apply bg-background text-foreground font-sans wrap-break-word; }
-  h1, h2, h3, h4 { @apply font-serif; }
+  h1, h2, h3, h4 { @apply font-bold tracking-[-0.01em]; }
   /* What the browser scrolls to by itself (a box left empty, on saving) stops
      below the bar at the top, with its label, instead of under it; and above
      the one at the bottom. */
   html { scroll-padding-top: 5.5rem; scroll-padding-bottom: calc(var(--pinned-foot) + 1rem); }
 }
+
+/* On a phone a recipe's photo starts at the very top of the screen, and the
+   header lies on it with nothing of its own behind it, and its two buttons of
+   glass. Once the photo has been scrolled away they're as elsewhere, in the
+   browsers that can tell (in the others the buttons stay by themselves). On a
+   page too short to scroll nothing moves, so what's here is how it begins. */
+@media (width < 64rem) {
+  header[data-over-photo] { background: none; backdrop-filter: none; pointer-events: none; }
+  header[data-over-photo] :is(a, button) { pointer-events: auto; }
+  @supports (timeline-scope: none) {
+    body { timeline-scope: --photo; }
+    header[data-over-photo] { pointer-events: auto; }
+    header[data-over-photo]::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: color-mix(in srgb, var(--background) 88%, transparent);
+      backdrop-filter: blur(16px);
+      opacity: 0;
+      animation: header-shade linear both;
+      animation-timeline: --photo;
+      /* Done before the header, 3.75rem of it, leaves the lowest of photos. */
+      animation-range: exit-crossing 38% exit-crossing 62%;
+    }
+    header[data-over-photo] :is(a, button) {
+      animation: header-glass linear both;
+      animation-timeline: --photo;
+      animation-range: exit-crossing 46% exit-crossing 56%;
+    }
+  }
+}
+@keyframes header-shade { to { opacity: 1; } }
+@keyframes header-glass { to { color: var(--foreground); background-color: var(--secondary); } }
 
 /* On a phone the main pages are at the foot of the screen. Pages with a header
    end above what's pinned there. On its side a phone has little height to
@@ -185,12 +270,12 @@
   :root { --bottom-nav: --spacing(11); }
 }
 /* The steps of a recipe being cooked (components/cook-mode.tsx), on any screen. */
-:root:has([data-cook-bar]) { --pinned-foot: calc(3.8125rem + max(0.75rem, var(--foot-most))); }
+:root:has([data-cook-bar]) { --pinned-foot: calc(4.5rem + max(0.75rem, var(--foot-most))); }
 /* On a phone held upright the plan's seven days share what's left of the screen
-   by all there is above them (19.5rem), as far as they can still be read and hit. */
+   by all there is above them (18rem), as far as they can still be read and hit. */
 @supports (height: 100svh) {
   @media screen and (width < 40rem) and (height >= 30rem) {
-    :root { --plan-row: clamp(3.25rem, calc((100svh - var(--pinned-foot) - 19.5rem) / 7), 4.75rem); }
+    :root { --plan-row: clamp(3.25rem, calc((100svh - var(--pinned-foot) - 18rem) / 7), 4.75rem); }
   }
 }
 /* A recipe's form has Save there, but not where there's so little height. It's
@@ -202,12 +287,20 @@
   body:has([data-save-bar]) > main { display: flex; flex-direction: column; flex: 1; width: 100%; }
 }
 
-/* What a toast says, a little darker than sonner has it in its light theme:
-   that was too faint on the tint behind it. */
-.toaster[data-sonner-toaster][data-sonner-theme="light"] {
-  --success-text: hsl(140 100% 25%);
-  --error-text: hsl(360 100% 42%);
-  --info-text: hsl(210 92% 42%);
+/* A toast is the page the other way round: white on black, black on white in the
+   dark. What's wrong has a red sign. */
+.toaster [data-sonner-toast][data-styled="true"] {
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  [data-description] { color: inherit; opacity: 0.8; }
+  [data-button] { border-radius: 99px; padding-inline: 0.75rem; font-weight: 600; }
+  &[data-type="error"] [data-icon] { color: #ff6b6b; }
+}
+.dark .toaster [data-sonner-toast][data-styled="true"][data-type="error"] [data-icon] { color: #d2122e; }
+/* But one with something to choose in it is a card as any other. */
+.toaster [data-sonner-toast][data-styled="true"].as-card {
+  --normal-bg: var(--popover);
+  --normal-text: var(--popover-foreground);
+  --normal-border: var(--border);
 }
 
 /* On anything but a computer a toast's letters are as big as the rest, and what
@@ -217,8 +310,7 @@
   .toaster [data-sonner-toast][data-styled="true"] [data-button] {
     position: relative;
     height: 2.25rem;
-    padding-inline: 0.875rem;
-    border-radius: 0.5rem;
+    padding-inline: 1rem;
     font-size: 0.9375rem;
   }
   .toaster [data-sonner-toast][data-styled="true"] [data-button]::after {
@@ -245,9 +337,11 @@ html[data-carrying="held"] {
   overflow: hidden;
 }
 
-/* The welcome animation on opening the app (components/splash.tsx): the egg
-   lands, the yolk drops in, the name rises (about 1.3s), and then it waits,
-   the yolk breathing, until the page under it has loaded. Here it hides
+/* The welcome animation on opening the app (components/splash.tsx): the app
+   icon comes up, the egg lands on it, the yolk drops in, the name rises (about
+   1.3s), and then it waits, the yolk breathing, until the page under it has
+   loaded. It's on the page's own colour, as is what the phone shows before it
+   (lib/launch-screens.ts), so there's no flash at either end. Here it hides
    itself after 4s, so it can't stay up over the page without JavaScript; once
    React runs, the component pauses that (.splash--held) until the page is
    ready, then fades it (.splash--leaving, under keyframes of their own so
@@ -259,15 +353,13 @@ html[data-carrying="held"] {
   z-index: 100;
   display: grid;
   place-items: center;
-  background: #c65d3b;
-  color: #f7f1e7;
+  background: var(--background);
+  color: var(--foreground);
   animation: splash-out 350ms ease-in 4s forwards;
 }
-.dark .splash { background: #a24a2c; }
 /* What an error shows while it reloads the page (app/error.tsx): the welcome
    animation's first frame, so the reload leads straight into it. */
-.splash-cover { position: fixed; inset: 0; z-index: 100; background: #c65d3b; }
-.dark .splash-cover { background: #a24a2c; }
+.splash-cover { position: fixed; inset: 0; z-index: 100; background: var(--background); }
 html[data-welcomed] .splash { display: none; }
 .splash.splash--held { animation-play-state: paused; }
 .splash.splash--leaving { animation: splash-leave 300ms ease-in forwards; }
@@ -275,18 +367,21 @@ html[data-welcomed] .splash { display: none; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
   padding: 0 1.5rem;
   text-align: center;
   animation: splash-lift 350ms ease-in 4s forwards;
 }
 .splash.splash--held .splash-inner { animation-play-state: paused; }
 .splash.splash--leaving .splash-inner { animation: splash-lift-leave 300ms ease-in forwards; }
-.splash-egg { width: 7.5rem; height: auto; overflow: visible; }
-.splash-white, .splash-yolk, .splash-shine { transform-box: fill-box; transform-origin: center; }
+.splash-icon { width: 6.5rem; height: auto; overflow: visible; }
+.splash-tile, .splash-white, .splash-yolk, .splash-shine { transform-box: fill-box; transform-origin: center; }
 /* Each part's start comes --splash-skip sooner: a page taking over from the
    service worker, which began the animation before it came (lib/welcome.ts),
    carries on from where that had got, rather than starting over. */
+.splash-tile {
+  animation: splash-tile 300ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: calc(0ms - var(--splash-skip, 0ms));
+}
 .splash-white {
   animation: splash-white 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   animation-delay: calc(60ms - var(--splash-skip, 0ms));
@@ -301,19 +396,24 @@ html[data-welcomed] .splash { display: none; }
   animation: splash-shine 240ms ease-out both;
   animation-delay: calc(780ms - var(--splash-skip, 0ms));
 }
-.splash-name { font-size: 2.6rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
+.splash-name { margin-top: 1.25rem; font-size: 2.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
 .splash-name span {
   display: inline-block;
   animation: splash-rise 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   animation-delay: calc(560ms + var(--i) * 40ms - var(--splash-skip, 0ms));
 }
 .splash-tagline {
+  margin-top: 0.4rem;
   font-size: 0.95rem;
-  opacity: 0.85;
+  color: var(--muted-foreground);
   animation: splash-rise 380ms ease-out both;
   animation-delay: calc(900ms - var(--splash-skip, 0ms));
 }
 
+@keyframes splash-tile {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes splash-white {
   0% { opacity: 0; transform: scale(0.3) rotate(-14deg); }
   60% { opacity: 1; transform: scale(1.08) rotate(3deg); }
@@ -327,7 +427,7 @@ html[data-welcomed] .splash { display: none; }
 }
 @keyframes splash-shine {
   from { opacity: 0; transform: scale(0); }
-  to { opacity: 0.9; transform: none; }
+  to { opacity: 1; transform: none; }
 }
 @keyframes splash-rise {
   from { opacity: 0; transform: translateY(0.6em); }
@@ -347,11 +447,12 @@ html[data-welcomed] .splash { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .splash-inner,
   .splash.splash--leaving .splash-inner,
+  .splash-tile,
   .splash-white,
   .splash-yolk,
+  .splash-shine,
   .splash-name span,
   .splash-tagline { animation: none; }
-  .splash-shine { animation: none; opacity: 0.9; }
 }
 @media print { .splash { display: none; } }
 
@@ -365,24 +466,23 @@ html[data-welcomed] .splash { display: none; }
 @media print {
   :root,
   .dark {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.22 0.02 66);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.22 0.02 66);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.22 0.02 66);
-    --primary: oklch(0.45 0.13 41.75);
-    --primary-foreground: oklch(1 0 0);
-    --secondary: oklch(0.45 0.09 121.21);
-    --secondary-foreground: oklch(1 0 0);
-    --muted: oklch(0.95 0.008 83);
-    --muted-foreground: oklch(0.42 0.02 66);
-    --accent: oklch(0.60 0.12 53.83);
-    --accent-foreground: oklch(0.22 0.02 66);
-    --destructive: oklch(0.50 0.22 27.325);
-    --border: oklch(0.70 0.02 83.42);
-    --input: oklch(0.70 0.02 83.42);
-    --ring: oklch(0.45 0.13 41.75);
+    --background: #fff;
+    --foreground: #111113;
+    --card: #fff;
+    --card-foreground: #111113;
+    --popover: #fff;
+    --popover-foreground: #111113;
+    --primary: #111113;
+    --primary-foreground: #fff;
+    --secondary: #ececf0;
+    --secondary-foreground: #111113;
+    --muted: #ececf0;
+    --muted-foreground: #4c4c54;
+    --accent: #dcdce2;
+    --accent-foreground: #111113;
+    --destructive: oklch(0.49 0.205 27.5);
+    --border: #a9a9b2;
+    --ring: #111113;
   }
 
   @page { margin: 14mm; }

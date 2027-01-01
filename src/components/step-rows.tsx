@@ -64,7 +64,7 @@ export function StepRows({ steps: first, onChange, onBusy }: {
           onDragOver={(e) => { if (dragged) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
           onDrop={(e) => e.preventDefault()}
           onDragEnd={() => { setDragged(null); setHeld(null) }}
-          className={cn('flex gap-2 rounded-lg', dragged === step.id && 'opacity-50 ring-2 ring-primary/40')}
+          className={cn('flex gap-2 rounded-lg', dragged === step.id && 'opacity-50 ring-2 ring-ring')}
         >
           <button
             type="button"
@@ -91,7 +91,7 @@ export function StepRows({ steps: first, onChange, onBusy }: {
           />
         </div>
       ))}
-      <Button variant="ghost" className="w-full justify-start text-primary mouse:w-auto" onClick={add}>{t('form.addStep')}</Button>
+      <Button variant="ghost" className="h-auto min-h-11 w-full justify-start rounded-lg border px-3 text-left whitespace-normal mouse:h-auto mouse:min-h-9 mouse:w-auto" onClick={add}>{t('form.addStep')}</Button>
     </div>
   )
 }
@@ -124,9 +124,9 @@ function StepBox({ number, step, box, onBusy, onUp, onDown, onRemove }: {
     return () => window.removeEventListener('resize', measure)
   }, [])
   return (
-    <div className="min-w-0 flex-1 rounded-lg border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
+    <div className="min-w-0 flex-1 rounded-lg bg-card focus-within:ring-2 focus-within:ring-ring">
       <div className="flex items-start">
-        <span className="w-9 shrink-0 pt-2.5 text-center text-base text-muted-foreground mouse:pt-2 mouse:text-sm">{number}</span>
+        <span className="w-9 shrink-0 pt-2.5 text-center text-base font-bold tabular-nums mouse:pt-2 mouse:text-sm">{number}</span>
         <textarea
           name="step_text"
           rows={1}
@@ -157,7 +157,7 @@ function StepBox({ number, step, box, onBusy, onUp, onDown, onRemove }: {
       {inputs}
       {(image || busy) && (
         <div className="pb-3 pl-9">
-          <button type="button" onClick={pick} disabled={busy} aria-label={busy ? t('img.uploading') : t('img.changeImage')} className="flex size-20 items-center justify-center overflow-hidden rounded-md bg-muted text-xs text-muted-foreground">
+          <button type="button" onClick={pick} disabled={busy} aria-label={busy ? t('img.uploading') : t('img.changeImage')} className="flex size-20 items-center justify-center overflow-hidden rounded-md bg-secondary text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
             {busy ? t('img.uploading') : image}
           </button>
         </div>

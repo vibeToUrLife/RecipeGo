@@ -26,7 +26,7 @@ export function InviteActions({ inviteId }: { inviteId: string }) {
       <Button size="sm" disabled={accepting || declining} onClick={accept}>
         {accepting ? t('common.saving') : t('invite.accept')}
       </Button>
-      <Button size="sm" variant="outline" disabled={accepting || declining} onClick={decline}>
+      <Button size="sm" variant="secondary" disabled={accepting || declining} onClick={decline}>
         {declining ? t('invite.declining') : t('invite.decline')}
       </Button>
     </div>

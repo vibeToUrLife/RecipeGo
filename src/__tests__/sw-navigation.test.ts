@@ -658,21 +658,21 @@ describe('the service worker opening pages', () => {
 
 // A page as the server draws it, cut down: the welcome animation first in its
 // body, then the page itself and its scripts.
-const PAGE = '<!DOCTYPE html><html lang="zh" class="inter_v fraunces_v"><head><meta charSet="utf-8"/>' +
+const PAGE = '<!DOCTYPE html><html lang="zh" class="inter_v"><head><meta charSet="utf-8"/>' +
   '<link rel="stylesheet" href="/_next/static/chunks/app.css" data-precedence="next"/>' +
   '<script src="/_next/static/chunks/main.js" async=""></script>' +
-  '<meta name="theme-color" content="#0a0907" media="(prefers-color-scheme: dark)"/></head>' +
+  '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"/></head>' +
   '<body class="font-sans antialiased"><div hidden=""><!--$--><!--/$--></div><script>early()</script>' +
-  '<div aria-hidden="true" data-testid="splash" class="splash"><div class="splash-inner"><svg class="splash-egg"><path class="splash-white"></path></svg>' +
-  '<p class="splash-name font-serif"><span style="--i:0">R</span></p><p class="splash-tagline">把菜谱变成购物清单</p></div></div>' +
+  '<div aria-hidden="true" data-testid="splash" class="splash"><div class="splash-inner"><svg class="splash-icon"><path class="splash-white"></path></svg>' +
+  '<p class="splash-name"><span style="--i:0">R</span></p><p class="splash-tagline">把菜谱变成购物清单</p></div></div>' +
   '<main><h1>Southbay Kitchen</h1></main><script>self.__next_f.push([1,"room"])</script></body></html>'
-const CSS = '@font-face{font-family:Fraunces;src:url(../media/fraunces.woff2)format("woff2")}.splash{background:#c65d3b}'
+const CSS = '@font-face{font-family:Inter;src:url(../media/inter.woff2)format("woff2")}.splash{background:#f2f2f6}'
 
 // The site's built files, and its pages; no signal for anything else.
 function site(pages: Record<string, string> = {}) {
   const files: Record<string, string> = {
     [`${ORIGIN}/_next/static/chunks/app.css`]: CSS,
-    [`${ORIGIN}/_next/static/media/fraunces.woff2`]: 'font',
+    [`${ORIGIN}/_next/static/media/inter.woff2`]: 'font',
     [`${ORIGIN}/_next/static/chunks/list.js`]: 'list()',
     [`${ORIGIN}/_next/static/chunks/list2.js`]: 'list2()',
   }
@@ -684,16 +684,16 @@ function site(pages: Record<string, string> = {}) {
   })
 }
 const kept = async (caches: ReturnType<typeof cacheStorage>, name: string) => [...(caches.stores.get(name)?.keys() ?? [])]
-const keptWelcome = async (caches: ReturnType<typeof cacheStorage>) => (await caches.match('/__welcome', { cacheName: 'shell-v1' }))?.text()
+const keptWelcome = async (caches: ReturnType<typeof cacheStorage>) => (await caches.match('/__welcome', { cacheName: 'shell-v2' }))?.text()
 
 describe('the welcome animation, from the service worker', () => {
   it('keeps a copy of it from a page opened: the animation alone, with the page’s stylesheet and fonts', async () => {
     const { caches, open } = worker({ fetch: site() })
     await open('/rooms/r1', Promise.resolve(html(PAGE)))
     const welcome = (await keptWelcome(caches))!
-    expect(welcome).toMatch(/^<!doctype html><html lang="zh" class="inter_v fraunces_v"><head>/)
+    expect(welcome).toMatch(/^<!doctype html><html lang="zh" class="inter_v"><head>/)
     expect(welcome).toContain('<link rel="stylesheet" href="/_next/static/chunks/app.css" data-precedence="next"/>')
-    expect(welcome).toContain('<meta name="theme-color" content="#0a0907" media="(prefers-color-scheme: dark)"/>')
+    expect(welcome).toContain('<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"/>')
     expect(welcome).toContain('<body class="font-sans antialiased">')
     // Laid out over the whole of a phone's screen, as the page is (app/layout.tsx),
     // or the picture would jump as that takes over.
@@ -706,7 +706,7 @@ describe('the welcome animation, from the service worker', () => {
     expect(welcome).toMatch(/<script>location\.replace\('\/\?launch' \+ location\.hash\)<\/script><\/body><\/html>$/)
     // Nothing of the page itself, nor its scripts.
     for (const left of ['Southbay Kitchen', 'main.js', '__next_f', 'early()']) expect(welcome).not.toContain(left)
-    expect(await kept(caches, 'files-v1')).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/fraunces.woff2`]))
+    expect(await kept(caches, 'files-v1')).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/inter.woff2`]))
   })
 
   it('takes one when it takes over, before any page has been opened through it', async () => {
@@ -758,7 +758,7 @@ describe('the welcome animation, from the service worker', () => {
     expect((await kept(caches, 'files-v1')).sort()).toEqual([
       `${ORIGIN}/_next/static/chunks/app.css`,
       `${ORIGIN}/_next/static/chunks/list2.js`,
-      `${ORIGIN}/_next/static/media/fraunces.woff2`,
+      `${ORIGIN}/_next/static/media/inter.woff2`,
     ])
   })
 

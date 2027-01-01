@@ -43,20 +43,23 @@ describe('TodayCard', () => {
     expect(screen.getByRole('link', { name: 'today.week' })).toHaveAttribute('href', '/rooms/room-1/plan')
   })
 
-  it('makes the most of the dish that’s next by the time of day', () => {
-    const filled = () => toCook().filter((link) => link.className.includes('bg-primary')).map((link) => link.textContent)
+  it('makes the most of the dish that’s next by the time of day: first, and on a photo of its own', () => {
+    const large = () => screen.getAllByRole('listitem').filter((li) => li.classList.contains('photo-card')).map((li) => within(li).getByRole('link', { name: /^today.cook/ }).textContent)
     const meals = [meal('a', 'breakfast'), meal('b', 'lunch'), meal('c', 'dinner')]
     const { unmount } = show('lunch', meals)
-    expect(filled()).toEqual([expect.stringContaining('Dish b')])
+    expect(large()).toEqual([expect.stringContaining('Dish b')])
+    expect(dishes()).toEqual(['Dish b', 'Dish a', 'Dish c'])
     unmount()
     show('dinner', [meals[0], meals[1], meal('c', 'dinner', { eaten: true })])
-    expect(filled()).toEqual([])
+    expect(large()).toEqual([])
+    expect(dishes()).toEqual(['Dish a', 'Dish b', 'Dish c'])
   })
 
   it('has a ✓ in place of the button once a dish is eaten', () => {
     show('dinner', [meal('a', 'lunch', { eaten: true }), meal('b', 'dinner')])
-    const [lunch] = screen.getAllByRole('listitem')
+    const [dinner, lunch] = screen.getAllByRole('listitem')
     expect(lunch).toHaveTextContent('plan.eaten')
+    expect(dinner).not.toHaveTextContent('plan.eaten')
     expect(toCook()).toHaveLength(1)
   })
 
@@ -93,7 +96,8 @@ describe('TodayCard', () => {
     const more = screen.getByRole('button', { name: 'today.all 6' })
     expect(more).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(more)
-    expect(dishes()).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => `Dish ${id}`))
+    // What's next stays where it is, and the others are as the day has them.
+    expect(dishes()).toEqual(['d', 'a', 'b', 'c', 'e', 'f'].map((id) => `Dish ${id}`))
     fireEvent.click(screen.getByRole('button', { name: 'today.fewer' }))
     expect(dishes()).toHaveLength(3)
   })

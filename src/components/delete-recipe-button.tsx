@@ -8,7 +8,7 @@ export function DeleteRecipeButton({ recipeId }: { recipeId: string }) {
   const t = useT()
   return (
     <ConfirmButton
-      variant="outline"
+      variant="destructive"
       size="sm"
       title={t('detail.deleteTitle')}
       body={t('detail.deleteBody')}
@@ -17,7 +17,7 @@ export function DeleteRecipeButton({ recipeId }: { recipeId: string }) {
       failed={t('detail.deleteFailed')}
       busy={t('detail.deleting')}
     >
-      {t('common.delete')}
+      <Trash2 className="size-4" /> {t('common.delete')}
     </ConfirmButton>
   )
 }

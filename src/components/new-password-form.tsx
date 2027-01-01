@@ -3,7 +3,7 @@ import { useActionState, useEffect, useSyncExternalStore } from 'react'
 import { setNewPassword } from '@/app/login/actions'
 import { useT } from '@/components/i18n-provider'
 import { forgetLastAccount } from '@/components/signed-out-cleanup'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { fromBase64Url } from '@/lib/base64url'
@@ -66,7 +66,7 @@ export function NewPasswordForm() {
   return (
     <form action={submit} className="space-y-4">
       {(error || none) && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error || none}</p>
+        <p role="alert" className="rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error || none}</p>
       )}
       {keys && (
         <>
@@ -83,7 +83,7 @@ export function NewPasswordForm() {
         </>
       )}
       {/* A page of its own, which leaves the keys behind. */}
-      <a href="/login" className={buttonVariants({ variant: 'link', className: 'w-full' })}>{t('newPassword.back')}</a>
+      <Button asChild variant="link" className={`${GROWS} w-full text-center`}><a href="/login">{t('newPassword.back')}</a></Button>
     </form>
   )
 }

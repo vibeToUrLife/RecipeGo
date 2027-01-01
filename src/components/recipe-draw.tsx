@@ -95,7 +95,7 @@ export function RecipeDraw({ recipes, roomId }: { recipes: LibraryRecipe[]; room
     <>
       <RecipeFilterChips recipes={recipes} filter={filter} onChange={dealAgain} className="mb-6" />
       {pile.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground">
           {t(recipes.length === 0 ? 'draw.empty' : 'filter.none')}
         </p>
       ) : (
@@ -117,7 +117,7 @@ export function RecipeDraw({ recipes, roomId }: { recipes: LibraryRecipe[]; room
               )
             })}
           </div>
-          <div ref={below} className={cn('mt-6 text-center', picked && 'mx-auto max-w-lg rounded-2xl border border-secondary/30 bg-secondary/5 p-5')}>
+          <div ref={below} className={cn('mt-6 text-center', picked && 'mx-auto max-w-lg rounded-2xl bg-card p-5')}>
             <div role="status">
               {picked ? <Picked key={picked.id} recipe={picked} /> : (
                 <>
@@ -128,7 +128,7 @@ export function RecipeDraw({ recipes, roomId }: { recipes: LibraryRecipe[]; room
             </div>
             {picked && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {pile.length > 1 && <Button type="button" variant="outline" onClick={drawAgain}>{t('draw.again')}</Button>}
+                {pile.length > 1 && <Button type="button" variant="secondary" onClick={drawAgain}>{t('draw.again')}</Button>}
                 <Button asChild><Link href={`/recipes/${picked.id}`}>{t('draw.view')}</Link></Button>
               </div>
             )}
@@ -139,8 +139,10 @@ export function RecipeDraw({ recipes, roomId }: { recipes: LibraryRecipe[]; room
   )
 }
 
-// One card. Its recipe is behind it already, for the photo to be there by the
-// time it's turned over; its name isn't, for nothing to give it away.
+// One card: on its face the recipe's photo, with its name on that. The recipe is
+// behind it already, for the photo to be there by the time it's turned over; its
+// name isn't, for nothing to give it away. That's in full below, so on the card its
+// letters are no bigger than there's room for.
 function DishCard({ recipe, n, turned, picked, from, onTurn }: {
   // None before they're dealt.
   recipe: LibraryRecipe | undefined
@@ -170,14 +172,14 @@ function DishCard({ recipe, n, turned, picked, from, onTurn }: {
         </span>
         <span
           className={cn(
-            'absolute inset-0 flex rotate-y-180 flex-col overflow-hidden rounded-xl bg-card shadow-md ring-1 ring-foreground/10 backface-hidden',
-            !turned && 'invisible', picked && 'ring-2 ring-primary',
+            '@container absolute inset-0 grid grid-cols-1 rotate-y-180 overflow-hidden rounded-xl shadow-md backface-hidden *:[grid-area:1/1]',
+            !turned && 'invisible', picked && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
           )}
         >
-          {recipe && <RecipeThumb recipe={recipe} sizes="176px" art="size-10" className="min-h-0 flex-1" />}
+          {recipe && <RecipeThumb recipe={recipe} sizes="176px" art="size-10 -translate-y-4" className="min-h-0" />}
           {recipe && turned && (
-            <span className="p-2">
-              <span className="line-clamp-2 font-serif text-[0.9375rem] leading-tight wrap-anywhere text-primary">{recipe.title}</span>
+            <span className="on-photo px-2.5 pb-2.5 text-left [--fade:min(2.5rem,32cqw)]">
+              <span className="line-clamp-3 text-[min(0.9375rem,calc(15cqw+2px))] leading-tight font-bold wrap-anywhere">{recipe.title}</span>
             </span>
           )}
         </span>
@@ -194,7 +196,7 @@ function Picked({ recipe }: { recipe: LibraryRecipe }) {
   return (
     <div className="animate-in delay-200 duration-300 fill-mode-backwards fade-in-0 motion-reduce:animate-none">
       <p className="text-sm text-muted-foreground">{t('draw.result')}</p>
-      <h2 className="mt-1 line-clamp-3 font-serif text-2xl text-balance wrap-anywhere text-primary">{recipe.title}</h2>
+      <h2 className="mt-1 line-clamp-3 text-2xl text-balance wrap-anywhere">{recipe.title}</h2>
       {about && <p className="mt-1 line-clamp-2 text-sm wrap-anywhere text-muted-foreground">{about}</p>}
     </div>
   )

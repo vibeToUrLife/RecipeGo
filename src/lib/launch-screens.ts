@@ -1,16 +1,17 @@
+import { PAGE_COLOURS } from '@/lib/page-colours'
+
 // What an iPhone shows from the moment RecipeGo is tapped on its home screen
 // until the page first paints: an image the page names for that phone's exact
 // screen (a link rel="apple-touch-startup-image"), or, with none, a blank
 // screen, which can last a while when the phone has been away from the app.
-// Each image here is the welcome animation's first frame, its terracotta with
-// nothing on it yet (components/splash.tsx), so opening the app goes straight
-// from the tap into the animation. Drawn by app/launch/[image]/route.ts.
+// Each image here is the welcome animation's first frame, the page's colour
+// with nothing on it yet (components/splash.tsx), so opening the app goes
+// straight from the tap into the animation. Drawn by app/launch/[image]/route.ts.
 //
 // iOS takes these when the app is added to the home screen: one added before
 // they existed gets them once it's removed and added again.
 
-export const LAUNCH_COLOURS = { light: '#c65d3b', dark: '#a24a2c' } as const
-export type LaunchTheme = keyof typeof LAUNCH_COLOURS
+export type LaunchTheme = keyof typeof PAGE_COLOURS
 
 // Every iPhone screen iOS 26 runs on, in CSS pixels and pixels per CSS pixel.
 // The image for each is exactly that size in pixels, or iOS shows none.
@@ -30,9 +31,9 @@ const SCREENS = [
 
 export type LaunchImage = { file: string; width: number; height: number; theme: LaunchTheme; media: string }
 
-// Light and dark, each only in its own: the dark theme's splash is darker.
+// Light and dark, each only in its own.
 export const LAUNCH_IMAGES: LaunchImage[] = SCREENS.flatMap(({ width, height, ratio }) =>
-  (Object.keys(LAUNCH_COLOURS) as LaunchTheme[]).map((theme) => ({
+  (Object.keys(PAGE_COLOURS) as LaunchTheme[]).map((theme) => ({
     file: `${width * ratio}x${height * ratio}-${theme}.png`,
     width: width * ratio,
     height: height * ratio,

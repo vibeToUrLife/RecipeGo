@@ -60,7 +60,7 @@ function show(roomId: string | null, now: Asked) {
   toast(<UsedUp roomId={roomId} things={things} since={Date.now()} onDone={() => end(roomId, now)} />, {
     id: now.toastId,
     duration: Infinity, // it sees to that itself
-    className: 'under-dialogs',
+    className: 'under-dialogs as-card',
     classNames: { content: 'w-full min-w-0' },
     onDismiss: () => end(roomId, now), // swiped away
   })
@@ -117,7 +117,7 @@ function UsedUp({ roomId, things, since, onDone }: { roomId: string | null; thin
       className="space-y-2"
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-medium">{t('cook.usedUpAsk')}</p>
+        <p className="text-base leading-snug font-semibold mouse:text-sm">{t('cook.usedUpAsk')}</p>
         <button type="button" onClick={() => isSettled() && onDone()} aria-label={t('common.close')} className="relative shrink-0 text-muted-foreground after:absolute after:-inset-3.5 hover:text-foreground">
           <X className="pointer-events-none size-4" />
         </button>
@@ -133,7 +133,7 @@ function UsedUp({ roomId, things, since, onDone }: { roomId: string | null; thin
               onClick={() => tap(thing)}
               className={cn(
                 PILL, '*:pointer-events-none',
-                used ? 'border-primary bg-primary text-primary-foreground line-through' : 'border-input bg-background hover:bg-muted',
+                used ? 'bg-primary text-primary-foreground line-through' : 'bg-secondary hover:bg-accent',
               )}
             >
               {thing.name}{thing.amount && <span className={cn('ml-1.5 text-sm mouse:text-xs', !used && 'text-muted-foreground')}>{thing.amount}</span>}

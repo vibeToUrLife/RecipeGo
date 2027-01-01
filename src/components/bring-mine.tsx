@@ -48,7 +48,7 @@ export function BringMine({ roomId, mine, save }: {
 
   const names = mine.map((row) => row.short).sort(byName(locale))
   return (
-    <div className="space-y-2 rounded-lg bg-muted px-3 py-2.5 text-sm">
+    <div className="space-y-2 rounded-lg bg-secondary px-3 py-2.5 text-sm">
       <p className="wrap-anywhere">
         {t('cook.bringMine', { n: mine.length, names: names.slice(0, 8).join(t('common.comma')) + (names.length > 8 ? '…' : '') })}
       </p>
@@ -64,7 +64,7 @@ export function BringMine({ roomId, mine, save }: {
         >
           {t('cook.bringMineYes')}
         </Button>
-        <Button type="button" size="sm" variant="outline" className={GROWS} onClick={() => settle(true)}>{t('cook.bringMineNo')}</Button>
+        <Button type="button" size="sm" variant="secondary" className={GROWS} onClick={() => settle(true)}>{t('cook.bringMineNo')}</Button>
       </div>
     </div>
   )

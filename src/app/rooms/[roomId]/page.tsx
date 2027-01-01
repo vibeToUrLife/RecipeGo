@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
+import { PageHeading, PageTitle } from '@/components/page-title'
 import { RecipeLibrary } from '@/components/recipe-library'
 import { TodayCard } from '@/components/today-card'
 import { getToday } from '@/lib/data/meal-plan'
@@ -17,9 +18,9 @@ export default async function RoomPage({
 
   return (
     <>
-      <AppNav />
-      <main className="mx-auto max-w-5xl px-4 py-4 lg:py-6">
-        <h1 className="mb-2 font-serif text-lg text-primary lg:mb-4 lg:text-2xl">{room.name}</h1>
+      <AppNav title={<PageTitle room={room} />} />
+      <main className="mx-auto max-w-5xl px-4 pt-2 pb-6 lg:pt-6">
+        <PageHeading>{room.name}</PageHeading>
         <TodayCard {...today} recipes={recipes} roomId={roomId} />
         <RecipeLibrary recipes={recipes} roomId={roomId} />
       </main>

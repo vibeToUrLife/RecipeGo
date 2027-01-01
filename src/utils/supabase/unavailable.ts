@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { PAGE_COLOURS } from '@/lib/page-colours'
 
 // The page for when the sign-in service doesn't answer and nothing can be shown
 // without it: they're still signed in, and trying again shortly is all there is
@@ -7,10 +8,10 @@ const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RecipeGo</title>
 <style>
-  :root { color-scheme: light dark; --bg: #fefdfc; --fg: #3b2f25; --accent: #c65d3b; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0a0907; --fg: #f3f1ec; --accent: #e07a4d; } }
-  body { margin: 0; padding: 30vh 1.25rem 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; text-align: center; }
-  a { color: var(--accent); font-size: 1.1rem; }
+  :root { color-scheme: light dark; --page: ${PAGE_COLOURS.light}; --ink: #111113; }
+  @media (prefers-color-scheme: dark) { :root { --page: ${PAGE_COLOURS.dark}; --ink: #fff; } }
+  body { margin: 0; padding: 30vh 1.25rem 0; background: var(--page); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; text-align: center; }
+  a { display: inline-block; padding: .6rem 1.25rem; border-radius: 999px; background: var(--ink); color: var(--page); font-weight: 600; text-decoration: none; }
 </style></head>
 <body><p>暂时连不上，请过一会儿再试。<br>RecipeGo can’t be reached right now. Please try again in a moment.</p><p><a href="">重试 · Try again</a></p></body></html>`
 

@@ -41,18 +41,12 @@ describe('NavLinks', () => {
     ])
   })
 
-  it('renders the links as green pills', () => {
-    nav.pathname = '/rooms/r1'
-    nav.roomId = 'r1'
-    render(<NavLinks />)
-    for (const a of screen.getAllByRole('link')) expect(a).toHaveClass('bg-secondary')
-  })
-
   it('marks the current page active', () => {
     nav.pathname = '/rooms/r1/cook'
     nav.roomId = 'r1'
     render(<NavLinks />)
     expect(link('nav.ingredients')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('bg-secondary'))).toEqual([link('nav.ingredients')])
     // Recipes is the room's home link — a sub-page doesn't make it active.
     expect(link('nav.recipes')).not.toHaveAttribute('aria-current')
     expect(link('nav.plan')).not.toHaveAttribute('aria-current')

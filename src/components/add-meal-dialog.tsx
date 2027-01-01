@@ -62,7 +62,7 @@ function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealSpot & ToAddF
   if (selected) {
     return (
       <div className="flex flex-col gap-4">
-        <p className="font-medium">{selected.title}</p>
+        <p className="text-base font-semibold">{selected.title}</p>
         <ServingsStepper value={servings} onChange={setServings} label={t('plan.forPeople')} />
         {/* Optional — most meals don't need one, so it stays out of the way
             rather than blocking the add. */}
@@ -78,7 +78,7 @@ function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealSpot & ToAddF
           />
         </label>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setSelected(null)}>{t('common.back')}</Button>
+          <Button variant="secondary" onClick={() => setSelected(null)}>{t('common.back')}</Button>
           <Button disabled={pending} onClick={() => add(selected)}>
             {t('common.add')}
           </Button>
@@ -112,8 +112,8 @@ function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealSpot & ToAddF
             >
               <RecipeThumb recipe={recipe} sizes="48px" art="size-7" className="size-12 shrink-0 rounded-md mouse:size-10" />
               <span className="min-w-0">
-                <span className="line-clamp-2 leading-snug">{recipe.title}</span>
-                {via && <span className="block truncate text-[0.8125rem] text-primary">{t('home.usesIngredient', { name: via })}</span>}
+                <span className="line-clamp-2 leading-snug font-medium">{recipe.title}</span>
+                {via && <span className="block truncate text-[0.8125rem] text-muted-foreground">{t('home.usesIngredient', { name: via })}</span>}
               </span>
             </button>
           ))

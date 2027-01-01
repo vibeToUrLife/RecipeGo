@@ -27,7 +27,7 @@ export function AddSamplesButton() {
   })
 
   return (
-    <Button type="button" variant="outline" disabled={pending} onClick={add}>
+    <Button type="button" variant="secondary" disabled={pending} onClick={add}>
       {t(pending ? 'home.addingSamples' : 'home.addSamples')}
     </Button>
   )

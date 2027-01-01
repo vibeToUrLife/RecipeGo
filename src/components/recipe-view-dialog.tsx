@@ -66,12 +66,12 @@ export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, on
           the thumb as the recipe comes. */}
       <DialogContent sheet className={cn('flex max-h-[85vh] flex-col gap-3 overflow-y-auto pb-0 max-sm:max-h-none max-sm:pb-0 sm:max-w-lg', there && 'max-sm:h-[88dvh]')}>
         <DialogHeader className="gap-1">
-          <DialogTitle className="font-sans text-xl leading-tight font-bold wrap-anywhere">{recipe?.title ?? meal.recipe_title ?? t('plan.recipeMissing')}</DialogTitle>
+          <DialogTitle className="text-xl leading-tight wrap-anywhere">{recipe?.title ?? meal.recipe_title ?? t('plan.recipeMissing')}</DialogTitle>
           <DialogDescription className="text-[0.9375rem]">
             {dayName(fromISODate(meal.plan_date), locale)} · {t(`plan.${meal.meal_slot}`)} · {meal.servings} {t('form.people', { n: meal.servings })}
           </DialogDescription>
           {meal.note && <p className="text-[0.9375rem] whitespace-pre-line"><NoteIcon className="mr-1 text-muted-foreground" />{meal.note}</p>}
-          <Button type="button" variant="ghost" onClick={onAddAnother} className="-my-1 -ml-2 self-start px-2 dark:text-primary">
+          <Button type="button" variant="ghost" onClick={onAddAnother} className="-my-1 -ml-2 self-start px-2">
             <Plus /> {t('plan.addAnother')}
           </Button>
         </DialogHeader>
@@ -81,7 +81,7 @@ export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, on
         )}
         {recipe && (
           <div className="flex min-w-0 grow flex-col gap-3">
-            {img && <RecipePhoto src={img} alt={recipe.title} sizes="(max-width: 640px) 100vw, 32rem" className="h-48 w-full shrink-0 rounded-2xl sm:h-56" />}
+            {img && <RecipePhoto src={img} alt={recipe.title} fills sizes="(max-width: 640px) 100vw, 32rem" className="h-48 w-full shrink-0 rounded-2xl sm:h-56" />}
             {recipe.description && <p className="text-base whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
             {facts.length > 0 && <p className="text-[0.9375rem] text-muted-foreground">{facts.join(' · ')}</p>}
 
@@ -92,7 +92,7 @@ export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, on
             {/* Shops for this one planned meal, scaled to the stepper above — the
                 plan's "add this week" button is all-or-nothing. Sends you to the
                 list afterwards, same as the recipe page's copy. */}
-            {scaled.length > 0 && <AddToListButton variant="outline" recipeId={recipe.id} servings={servings} recipeRoomId={recipe.room_id} onAdded={onClose} />}
+            {scaled.length > 0 && <AddToListButton variant="secondary" recipeId={recipe.id} servings={servings} recipeRoomId={recipe.room_id} onAdded={onClose} />}
 
             {recipe.steps.length > 0 && (
               <section className="pb-3">
@@ -107,16 +107,19 @@ export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, on
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               aria-pressed={eaten}
               aria-label={eaten ? t('plan.markNotEaten') : t('plan.markEaten')}
               onClick={onToggleEaten}
-              className={cn(GROWS, 'px-3', eaten && 'border-primary bg-primary/15 dark:border-primary dark:bg-primary/15')}
+              className={cn(GROWS, 'px-3')}
             >
-              <Check strokeWidth={eaten ? 3 : 2} className={cn('size-5 mouse:size-4', eaten && 'text-primary')} />
+              {/* As on the shopping list: a ring, and filled with a tick in it. */}
+              <span className={cn('grid size-5 shrink-0 place-items-center rounded-full border-2 mouse:size-4', eaten ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/45')}>
+                {eaten && <Check strokeWidth={3.5} className="size-3.5 mouse:size-3" />}
+              </span>
               <span className="@max-[18.5rem]:sr-only">{t('plan.eaten')}</span>
             </Button>
-            <Button type="button" variant="outline" aria-label={t('plan.editMeal')} onClick={onEdit} className={cn(GROWS, 'px-3')}>
+            <Button type="button" variant="secondary" aria-label={t('plan.editMeal')} onClick={onEdit} className={cn(GROWS, 'px-3')}>
               <CalendarCog /> <span className="@max-[18.5rem]:sr-only">{t('plan.change')}</span>
             </Button>
             {/* Till the recipe has come, it isn't known to have no steps. */}

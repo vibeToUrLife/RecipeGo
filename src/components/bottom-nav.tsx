@@ -61,7 +61,7 @@ export function BottomNav({ roomId: roomIdProp, loading = false }: {
       aria-label={t('nav.pages')}
       data-bottom-nav
       hidden={typing}
-      className="fixed inset-x-0 bottom-[calc(var(--foot)-var(--foot-most))] z-15 border-t bg-card pb-(--foot-most) print:hidden lg:hidden"
+      className="fixed inset-x-0 bottom-[calc(var(--foot)-var(--foot-most))] z-15 border-t bg-bar/94 pb-(--foot-most) backdrop-blur-lg print:hidden lg:hidden"
     >
       <ul className="mx-auto flex h-(--bottom-nav) max-w-lg">
         {pages.map((page, i) => {
@@ -76,13 +76,11 @@ export function BottomNav({ roomId: roomIdProp, loading = false }: {
                 // As an app's own would: no zooming in on two quick taps, nor a
                 // look at the link on a long press.
                 className={cn(
-                  'flex h-full touch-manipulation flex-col items-center justify-center gap-0.5 rounded-md -outline-offset-2 select-none [-webkit-touch-callout:none] active:bg-muted low:flex-row',
-                  here ? 'font-semibold text-primary' : 'text-muted-foreground',
+                  'flex h-full touch-manipulation flex-col items-center justify-center gap-0.5 rounded-md -outline-offset-2 select-none [-webkit-touch-callout:none] active:opacity-60 low:flex-row low:gap-1.5',
+                  here ? 'font-bold' : 'text-muted-foreground',
                 )}
               >
-                <span className={cn('flex h-6 w-12 items-center justify-center rounded-full', here && 'bg-primary/12')}>
-                  <Icon className="size-5" />
-                </span>
+                <Icon className={cn('size-5.5', here && 'stroke-[2.4]')} />
                 {/* No bigger than there's room for five of. */}
                 <span className={cn('max-w-full truncate text-[min(0.6875rem,3.4vw)]/4', locale === 'zh' && 'text-[min(0.6875rem,4.6vw)]/4')}>{t(short ?? page.label)}</span>
               </Link>

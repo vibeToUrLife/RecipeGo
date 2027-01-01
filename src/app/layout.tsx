@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Fraunces } from "next/font/google";
+import { Inter } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider } from "@/components/i18n-provider";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -12,11 +12,11 @@ import { RememberTimeZone } from "@/components/remember-time-zone";
 import { MISSING_FILES_SCRIPT } from "@/lib/missing-files";
 import { WELCOMED_SCRIPT } from "@/lib/welcome";
 import { APPLE_WEB_APP_CAPABLE, launchStartupImages } from "@/lib/launch-screens";
+import { PAGE_COLOURS } from "@/lib/page-colours";
 import { getLocale } from "@/lib/i18n-server";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
-const fraunces = Fraunces({ subsets: ["latin"], display: "swap", axes: ["opsz"], variable: "--font-fraunces" });
 
 const about = { title: "RecipeGo", description: "Save recipes and build smart shopping lists." };
 
@@ -27,8 +27,8 @@ export const metadata: Metadata = {
   openGraph: { ...about, siteName: "RecipeGo", type: "website", images: [{ url: "/icon-512.png", width: 512, height: 512 }] },
   // On an iPhone's home screen it's named RecipeGo and opens full screen (see
   // manifest.ts). The default status bar keeps the page below it, so the sticky
-  // header stays where it is. While it opens, it shows the welcome animation's
-  // terracotta (lib/launch-screens.ts).
+  // header stays where it is. While it opens, it shows the page's colour, which
+  // the welcome animation starts on (lib/launch-screens.ts).
   appleWebApp: { title: "RecipeGo", statusBarStyle: "default", startupImage: launchStartupImages() },
   other: { ...APPLE_WEB_APP_CAPABLE },
 };
@@ -37,19 +37,19 @@ export const metadata: Metadata = {
 // sides of the camera too, and keeps what matters clear of them (globals.css).
 // Otherwise what's pinned to the foot of the screen stops above that strip on
 // an iPhone, with the page going by underneath.
-// The phone's status bar and browser bar take the header's colour in each theme.
+// The phone's status bar and browser bar take the page's colour in each theme.
 export const viewport: Viewport = {
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fefdfc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0907" },
+    { media: "(prefers-color-scheme: light)", color: PAGE_COLOURS.light },
+    { media: "(prefers-color-scheme: dark)", color: PAGE_COLOURS.dark },
   ],
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = await getLocale();
   return (
-    <html lang={locale} className={`${inter.variable} ${fraunces.variable}`} suppressHydrationWarning>
+    <html lang={locale} className={inter.variable} suppressHydrationWarning>
       <body className="font-sans antialiased min-h-screen">
         {/* Before anything paints: a session that has seen the welcome animation
             doesn't see it again (lib/welcome.ts). */}
@@ -64,7 +64,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {/* Clear of what's at the foot of a phone's screen, and of the camera
                 at its side. */}
             <Toaster
-              richColors
               offset={{ bottom: "calc(24px + var(--pinned-foot))", right: "calc(24px + env(safe-area-inset-right, 0px))" }}
               mobileOffset={{ bottom: "calc(16px + var(--pinned-foot))" }}
             />

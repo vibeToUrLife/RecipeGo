@@ -25,7 +25,7 @@ const entry: MealPlanEntryView = {
 }
 
 // Nothing opened, moved or ticked, unless a test looks.
-const still = { onView: vi.fn(), onEdit: vi.fn(), onToggleEaten: vi.fn() }
+const still = { today: false, onView: vi.fn(), onEdit: vi.fn(), onToggleEaten: vi.fn() }
 beforeEach(() => vi.clearAllMocks())
 
 describe('PlannedMeal', () => {
@@ -68,7 +68,7 @@ describe('PlannedMeal eaten', () => {
     render(<PlannedMeal entry={{ ...entry, eaten_at: '2026-07-20T19:30:00Z' }} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
     expect(within(meal).getByRole('img', { name: 'plan.eaten' })).toBeInTheDocument()
-    expect(meal.parentElement).toHaveClass('bg-primary/7', 'text-muted-foreground')
+    expect(meal.parentElement).toHaveClass('bg-card/50', 'text-muted-foreground')
 
     fireEvent.click(screen.getByRole('button', { name: 'plan.markNotEaten' }))
     expect(still.onToggleEaten).toHaveBeenCalledTimes(1)
@@ -78,8 +78,18 @@ describe('PlannedMeal eaten', () => {
     render(<PlannedMeal entry={entry} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
     expect(within(meal).queryByRole('img')).toBeNull()
-    expect(meal.parentElement).toHaveClass('bg-primary/15')
+    expect(meal.parentElement).toHaveClass('bg-card')
     expect(screen.queryByRole('button', { name: 'plan.markNotEaten' })).toBeNull()
+  })
+
+  // What there is today is the other way round, black on a light page, till it's eaten.
+  it('stands out today', () => {
+    const { rerender } = render(<PlannedMeal entry={entry} {...still} today />)
+    const card = () => screen.getByTitle('plan.viewRecipe').parentElement
+    expect(card()).toHaveClass('bg-primary', 'text-primary-foreground')
+    rerender(<PlannedMeal entry={{ ...entry, eaten_at: '2026-07-20T19:30:00Z' }} {...still} today />)
+    expect(card()).toHaveClass('bg-secondary', 'text-muted-foreground')
+    expect(card()).not.toHaveClass('bg-primary')
   })
 })
 

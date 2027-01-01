@@ -181,7 +181,7 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, atHome, avoid 
 
   return (
     <>
-      <Button variant="outline" className={className} onClick={openDialog}>
+      <Button variant="secondary" className={className} onClick={openDialog}>
         <Dices /> {t('plan.randomFill')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

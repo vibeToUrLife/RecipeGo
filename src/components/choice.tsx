@@ -10,8 +10,8 @@ export function Choice({ on, className, ...button }: { on: boolean } & Omit<Comp
       type="button"
       aria-pressed={on}
       className={cn(
-        'flex min-h-11 min-w-0 items-center justify-center rounded-xl border px-1 text-base transition-colors disabled:pointer-events-none disabled:opacity-50 mouse:min-h-9 mouse:text-sm',
-        on ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'border-input bg-background hover:bg-muted',
+        'flex min-h-11 min-w-0 items-center justify-center rounded-lg px-1 text-base transition-colors disabled:pointer-events-none disabled:opacity-50 mouse:min-h-9 mouse:text-sm',
+        on ? 'bg-primary font-semibold text-primary-foreground' : 'bg-secondary hover:bg-accent',
         className,
       )}
       {...button}

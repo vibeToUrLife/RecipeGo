@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { getT } from '@/lib/i18n-server'
 import { PlateArt } from '@/components/icons'
 
@@ -8,9 +8,9 @@ export default async function NotFound() {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
       <PlateArt className="size-16" />
-      <h1 className="font-serif text-2xl text-primary">{t('notFound.title')}</h1>
+      <h1 className="text-2xl">{t('notFound.title')}</h1>
       <p className="text-sm text-muted-foreground">{t('notFound.body')}</p>
-      <Button asChild><Link href="/">{t('error.home')}</Link></Button>
+      <Button asChild className={GROWS}><Link href="/">{t('error.home')}</Link></Button>
     </main>
   )
 }

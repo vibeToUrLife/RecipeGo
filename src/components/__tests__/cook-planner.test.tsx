@@ -38,7 +38,7 @@ const chips = () => within(screen.getByRole('group', { name: 'cook.pickHint' }))
 const chip = (name: string) => within(screen.getByRole('group', { name: 'cook.pickHint' })).getByRole('button', { name })
 // Each thing at home as its chip has it; a * for one that's picked.
 const shown = () => (screen.queryByRole('group', { name: 'cook.pickHint' }) ? chips().map((c) => `${c.getAttribute('aria-pressed') === 'true' ? '*' : ''}${c.textContent}`) : [])
-const offered = () => screen.queryAllByRole('button').filter((b) => b.className.includes('border-dashed')).map((b) => b.textContent!.trim())
+const offered = () => screen.queryAllByRole('button').filter((b) => b.className.includes('ring-inset')).map((b) => b.textContent!.trim())
 // Two taps in a row are a moment apart.
 const aMoment = () => new Promise((ok) => setTimeout(ok, 400))
 // What can be cooked, under each of the three headings.
