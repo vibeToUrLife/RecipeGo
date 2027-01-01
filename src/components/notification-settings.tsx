@@ -108,7 +108,7 @@ export function NotificationSettings() {
   return (
     <Card className="mb-8">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 font-serif text-lg text-primary">
+        <CardTitle className="flex items-center gap-2 font-serif text-lg wrap-anywhere text-primary">
           <Bell className="size-5" />
           {t('notify.title')}
         </CardTitle>

@@ -38,21 +38,17 @@ export function PlannedMeal({ entry, onView, onEdit, onToggleEaten, onDragOver, 
       onDragOver?.(null)
     },
   })
-  // Ticked as eaten: it stays on the plan, the meal faded well back and its card
-  // see-through, so it reads as done at a glance. The ✓ and ✎ keep full
-  // strength, so it's plain the tick is on and can come off again.
+  // Ticked as eaten: it stays on the plan, set back and with a ✓, so it reads as
+  // done at a glance.
   const eaten = !!entry.eaten_at
-
-  // Its recipe may have been moved out of the room since it was planned: it
-  // says so, and all there is to do is to take it off.
-  const title = entry.recipe_title ?? t('plan.recipeMissing')
+  const button = 'shrink-0 items-center border-l border-primary/15 px-3 hover:bg-primary/15 mouse:px-2 hidden sm:not-print:flex'
 
   return (
     <div
       ref={chip}
       className={cn(
-        'flex items-stretch overflow-hidden rounded-md text-sm',
-        eaten ? 'bg-background/40' : 'bg-background',
+        'flex min-h-10 shrink-0 grow items-stretch overflow-hidden rounded-[0.625rem] text-sm/[1.3] sm:min-h-11 mouse:min-h-9',
+        eaten ? 'bg-primary/7 text-muted-foreground' : 'bg-primary/15',
         dragging && 'opacity-50',
         // Pressing and moving it (or a long press) picks it up, rather than
         // selecting its text or opening the phone's menu for it.
@@ -73,39 +69,35 @@ export function PlannedMeal({ entry, onView, onEdit, onToggleEaten, onDragOver, 
       <button
         type="button"
         onClick={onView}
-        disabled={entry.recipe_title === null}
-        className={cn('flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1 text-left enabled:hover:bg-muted', eaten && 'opacity-30')}
         title={t('plan.viewRecipe')}
+        className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1.5 py-1 text-center hover:bg-primary/10 sm:items-start sm:px-2.5 sm:text-left"
       >
-        <span className="flex w-full items-center justify-between gap-1">
-          <span className={cn('truncate print:whitespace-normal', entry.recipe_title === null && 'text-muted-foreground italic')}>{title}</span>
-          <span className="shrink-0 text-muted-foreground">× {entry.servings}</span>
+        <span className={cn('line-clamp-3 max-w-full wrap-anywhere print:line-clamp-none', entry.recipe_title === null && 'text-muted-foreground italic')}>
+          {/* Where there's room, its button says so. */}
+          {eaten && <Check role="img" aria-label={t('plan.eaten')} strokeWidth={3} className="mr-0.5 inline size-3.5 align-[-0.125em] text-primary sm:not-print:hidden" />}
+          {/* Its recipe may have been moved out of the room since it was planned. */}
+          {entry.recipe_title ?? t('plan.recipeMissing')}
+          <span className="text-muted-foreground max-sm:not-print:hidden"> ×&nbsp;{entry.servings}</span>
         </span>
         {/* Shown on the grid itself — a note you have to open a dialog to read
             is no use while you're glancing at the week. */}
         {entry.note && (
-          <span className="line-clamp-2 text-xs text-muted-foreground print:line-clamp-none"><NoteIcon className="mr-1" />{entry.note}</span>
+          <span className="line-clamp-1 max-w-full text-xs wrap-anywhere text-muted-foreground sm:line-clamp-2 print:line-clamp-none"><NoteIcon className="mr-1" />{entry.note}</span>
         )}
       </button>
+      {/* On a phone these two are in the pop-up with its recipe, for the whole
+          week to fit the screen. */}
       <button
         type="button"
         onClick={onToggleEaten}
         aria-label={eaten ? t('plan.markNotEaten') : t('plan.markEaten')}
         title={eaten ? t('plan.markNotEaten') : t('plan.markEaten')}
-        className={cn(
-          'flex shrink-0 items-center border-l px-2 print:hidden',
-          eaten ? 'bg-primary/10 text-primary hover:bg-primary/20' : 'text-muted-foreground hover:bg-muted hover:text-primary',
-        )}
+        className={cn(button, eaten ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
       >
-        <Check className="size-3.5" strokeWidth={eaten ? 3 : 2} />
+        <Check className="size-4" strokeWidth={eaten ? 3 : 2} />
       </button>
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={t('plan.editMeal')}
-        className="flex shrink-0 items-center border-l px-2 text-muted-foreground hover:bg-muted hover:text-foreground print:hidden"
-      >
-        <Pencil className="size-3.5" />
+      <button type="button" onClick={onEdit} aria-label={t('plan.editMeal')} title={t('plan.editMeal')} className={cn(button, 'text-muted-foreground hover:text-foreground')}>
+        <Pencil className="size-4" />
       </button>
     </div>
   )

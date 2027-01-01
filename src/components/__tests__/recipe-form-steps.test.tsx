@@ -1,12 +1,14 @@
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { RecipeForm } from '@/components/recipe-form'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 // The form pulls in a server action and the Supabase-backed image uploader —
 // neither matters for step reordering, so stub them out.
 vi.mock('@/app/recipes/actions', () => ({ saveRecipe: vi.fn(), saveRecipeImageAction: vi.fn() }))
-vi.mock('@/components/image-upload', () => ({ ImageUpload: () => null }))
+const pick = vi.hoisted(() => vi.fn())
+vi.mock('@/components/image-upload', () => ({ ImageUpload: () => null, usePhoto: () => ({ busy: false, pick, image: null, inputs: null }) }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 
 const recipe: RecipeWithChildren = {
@@ -34,6 +36,8 @@ const recipe: RecipeWithChildren = {
   ],
 }
 
+beforeEach(() => localStorage.clear())
+
 const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
 
 function stepTexts() {
@@ -41,10 +45,23 @@ function stepTexts() {
     .map((el) => (el as HTMLTextAreaElement).value)
 }
 
+// An iPhone before iOS 26.2 can't do it by itself.
+it('has boxes as tall as what’s in them, also once the phone is turned', () => {
+  let tall = 90
+  const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => tall)
+  render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
+  const box = screen.getAllByPlaceholderText('form.describeStep')[0]
+  expect(box).toHaveStyle({ height: '90px' })
+  tall = 50
+  fireEvent(window, new Event('resize'))
+  expect(box).toHaveStyle({ height: '50px' })
+  height.mockRestore()
+})
+
 describe('RecipeForm add step button', () => {
   // As with an ingredient: within the tap, or a phone’s keyboard stays down.
   it('has the cursor in the new step while the tap is still going on', () => {
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     let during: Element | null = null
     document.addEventListener('click', () => { during = document.activeElement }, { once: true })
 
@@ -57,7 +74,7 @@ describe('RecipeForm add step button', () => {
 
 describe('RecipeForm step drag-and-drop', () => {
   it('arms a row for dragging only while its grip is pressed', () => {
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     const handles = screen.getAllByLabelText('form.dragToReorder')
     const row = handles[0].closest('[draggable]')!
     expect(row).toHaveAttribute('draggable', 'false')
@@ -68,7 +85,7 @@ describe('RecipeForm step drag-and-drop', () => {
   })
 
   it('reorders steps (and renumbers) when a row is dragged over another', () => {
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     const handles = screen.getAllByLabelText('form.dragToReorder')
     const rows = handles.map((h) => h.closest('[draggable]')!)
 
@@ -79,33 +96,41 @@ describe('RecipeForm step drag-and-drop', () => {
     expect(stepTexts()).toEqual(['Step B', 'Step C', 'Step A'])
 
     // Numbers follow position, so a save renumbers 1..n in the new order.
-    const numbers = screen.getAllByText(/^\d\.$/).map((el) => el.textContent)
-    expect(numbers).toEqual(['1.', '2.', '3.'])
+    const numbers = screen.getAllByText(/^\d$/).map((el) => el.textContent)
+    expect(numbers).toEqual(['1', '2', '3'])
 
     // Drop cleanup disarms the row again.
     fireEvent.dragEnd(rows[0], { dataTransfer })
     expect(rows[0]).toHaveAttribute('draggable', 'false')
   })
 
-  it('moves a step with the mobile up/down arrows and disables them at the edges', () => {
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
-    const ups = screen.getAllByLabelText('form.moveStepUp')
-    const downs = screen.getAllByLabelText('form.moveStepDown')
-
-    // Edge rows can't move past the ends.
-    expect(ups[0]).toBeDisabled()
-    expect(downs[2]).toBeDisabled()
-    expect(ups[1]).toBeEnabled()
-
-    // "Step A" down one → B, A, C; then "Step C" up one → B, C, A.
-    fireEvent.click(downs[0])
+  it('moves a step from its menu, which stays open for more, but not past the ends', async () => {
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
+    await userEvent.click(screen.getAllByRole('button', { name: 'form.stepMenu' })[0])
+    await screen.findByRole('menu')
+    const item = (name: string) => screen.getByRole('menuitem', { name })
+    expect(item('form.moveStepUp')).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(item('form.moveStepDown'))
     expect(stepTexts()).toEqual(['Step B', 'Step A', 'Step C'])
-    fireEvent.click(screen.getAllByLabelText('form.moveStepUp')[2])
+    await userEvent.click(item('form.moveStepDown'))
     expect(stepTexts()).toEqual(['Step B', 'Step C', 'Step A'])
+    expect(item('form.moveStepDown')).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(item('form.moveStepUp'))
+    expect(stepTexts()).toEqual(['Step B', 'Step A', 'Step C'])
+  })
+
+  it('takes a step away, or a photo for it, from its menu', async () => {
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
+    await userEvent.click(screen.getAllByRole('button', { name: 'form.stepMenu' })[1])
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'form.photo' }))
+    expect(pick).toHaveBeenCalledOnce()
+    await userEvent.click(screen.getAllByRole('button', { name: 'form.stepMenu' })[1])
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'form.removeStep' }))
+    expect(stepTexts()).toEqual(['Step A', 'Step C'])
   })
 
   it('does not reorder when no step drag is in flight (e.g. dragging a file over the form)', () => {
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     const handles = screen.getAllByLabelText('form.dragToReorder')
     const rows = handles.map((h) => h.closest('[draggable]')!)
     fireEvent.dragEnter(rows[2], { dataTransfer })

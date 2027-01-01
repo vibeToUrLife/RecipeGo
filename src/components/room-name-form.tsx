@@ -25,8 +25,8 @@ export function RoomNameForm({ room }: { room?: { id: string; name: string } }) 
   }
 
   return (
-    <form onSubmit={submit} className="flex gap-2">
-      <div className="flex-1 space-y-1">
+    <form onSubmit={submit} className="flex flex-wrap gap-2">
+      <div className="min-w-[min(8rem,100%)] flex-1 space-y-1">
         <Label htmlFor="room-name" className="sr-only">{t('rooms.roomName')}</Label>
         <Input
           id="room-name"

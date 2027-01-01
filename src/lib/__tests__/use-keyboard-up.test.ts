@@ -36,6 +36,9 @@ const show = (what: Partial<Seen>) => act(() => {
   seen.dispatchEvent(new Event('resize'))
 })
 const up = () => renderHook(() => useKeyboardUp()).result
+// A tap elsewhere takes the focus from the box; the tap's own click comes next.
+const leave = (id: string) => act(() => document.getElementById(id)!.blur())
+const tapIsOver = () => act(() => vi.advanceTimersByTime(0))
 
 describe('useKeyboardUp', () => {
   it.each(['box', 'long'])('is up when there’s much less to see while something is typed in (%s)', (id) => {
@@ -44,8 +47,22 @@ describe('useKeyboardUp', () => {
     expect(now.current).toBe(false)
     show({ height: 508 })
     expect(now.current).toBe(true)
-    act(() => document.getElementById(id)!.blur())
+    // Not at once, or what comes back to the foot of the screen would be under
+    // the finger for the rest of the tap.
+    leave(id)
+    expect(now.current).toBe(true)
+    tapIsOver()
     expect(now.current).toBe(false)
+  })
+
+  it('stays up from one box to the next', () => {
+    const now = up()
+    focus('box')
+    show({ height: 508 })
+    leave('box')
+    focus('long')
+    tapIsOver()
+    expect(now.current).toBe(true)
   })
 
   it('is down once put away, the box still in focus', () => {
@@ -135,7 +152,8 @@ describe('once the keyboard has gone', () => {
     const now = up()
     focus('box')
     show({ height: 508, offsetTop: 100 })
-    act(() => document.getElementById('box')!.blur())
+    leave('box')
+    tapIsOver()
     expect(now.current).toBe(false)
     focus('long')
     expect(now.current).toBe(true)

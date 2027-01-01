@@ -22,8 +22,8 @@ export function MemberRow({ roomId, userId, name, role, canRemove }: MemberRowPr
   }
 
   return (
-    <div className="flex items-center justify-between gap-2 py-2">
-      <div className="flex min-w-0 items-center gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+      <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-x-2">
         <span className="min-w-0 font-medium">{name}</span>
         <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
           {t(role === 'owner' ? 'rooms.owner' : 'rooms.defaultMemberName')}

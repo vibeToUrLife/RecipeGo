@@ -6,6 +6,7 @@ import {
   setItemChecked,
   setItemQuantity,
   setItemName,
+  stepItemQuantity,
   removeItem,
   addShoppingItem,
   completeShopping,
@@ -77,6 +78,11 @@ export async function updateItemQuantityAction(id: string, quantity: number | nu
   const clean = cleanQuantity(quantity)
   if (clean === undefined) return { error: (await getT())('shop.badQty') }
   return stillThere(await setItemQuantity(id, clean))
+}
+
+// − and + beside an amount.
+export async function stepItemQuantityAction(id: string, by: 1 | -1): Promise<Answer> {
+  return stillThere(await stepItemQuantity(id, by === -1 ? -1 : 1))
 }
 
 export async function updateItemNameAction(id: string, name: string): Promise<Answer> {

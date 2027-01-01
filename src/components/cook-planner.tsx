@@ -18,6 +18,7 @@ import { useScrollKept } from '@/lib/use-scroll-kept'
 import { isComposing } from '@/lib/ime'
 import { cn } from '@/lib/utils'
 import { BringMine } from '@/components/bring-mine'
+import { PILL } from '@/components/chip'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -147,12 +148,12 @@ export function CookPlanner({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-wrap items-center justify-between">
           <CardTitle className="flex items-center gap-2 font-serif text-lg text-primary">
             <BasketIcon className="size-5" /> {t(roomId ? 'cook.roomIngredients' : 'cook.myIngredients')} <CountBadge>{things.length}</CountBadge>
           </CardTitle>
           {have.size > 0 && (
-            <CardAction>
+            <CardAction className="self-auto">
               <Button type="button" variant="outline" size="sm" onClick={() => setEditing(!editing)}>{t(editing ? 'cook.editDone' : 'common.edit')}</Button>
             </CardAction>
           )}
@@ -163,8 +164,8 @@ export function CookPlanner({
           {editing ? (
             <ul className="space-y-1.5">
               {things.flatMap((thing) => thing.names).map((name) => have.get(name)!).map((row) => (
-                <li key={row.name} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5">
-                  <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{capital(row.name)}</span>
+                <li key={row.name} className="flex items-center gap-2 rounded-lg border bg-background px-3 py-1 mouse:py-1.5">
+                  <span className="min-w-0 flex-1 text-base font-medium wrap-anywhere mouse:text-sm">{capital(row.name)}</span>
                   <AmountField
                     amount={row.amount ?? ''}
                     label={t('cook.amountAria', { name: capital(row.name) })}
@@ -174,7 +175,7 @@ export function CookPlanner({
                     type="button"
                     onClick={(e) => takeOff(row.name, e.timeStamp)}
                     aria-label={t('cook.removeAria', { name: capital(row.name) })}
-                    className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive"
+                    className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-3.5 after:-right-5 after:-left-2 hover:text-destructive"
                   >
                     <X className="size-4" />
                   </button>
@@ -195,11 +196,11 @@ export function CookPlanner({
                         aria-pressed={on}
                         onClick={() => pick(thing)}
                         className={cn(
-                          'min-h-9 max-w-full rounded-2xl border px-3 py-1 text-left text-sm wrap-anywhere transition-colors',
+                          PILL,
                           on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-muted',
                         )}
                       >
-                        {thing.name}{thing.amount && <span className={cn('ml-1.5 text-xs', !on && 'text-muted-foreground')}>{thing.amount}</span>}
+                        {thing.name}{thing.amount && <span className={cn('ml-1.5 text-sm mouse:text-xs', !on && 'text-muted-foreground')}>{thing.amount}</span>}
                       </button>
                     )
                   })}
@@ -221,7 +222,7 @@ export function CookPlanner({
         {recipes.length === 0 ? (
           <div className="space-y-4 rounded-2xl border border-dashed p-10 text-center">
             <p className="text-sm text-muted-foreground">{t(hasRecipes ? 'cook.noIngredients' : 'cook.noRecipes')}</p>
-            <Button asChild><Link href={roomId ? `/recipes/new?room=${roomId}` : '/recipes/new'}>{t('lib.addRecipe')}</Link></Button>
+            <Button asChild><Link href={roomId ? `/recipes/new?room=${roomId}` : '/recipes/new'}><Plus /> {t('lib.addRecipe')}</Link></Button>
           </div>
         ) : things.length === 0 ? (
           <Hint>{t('cook.start')}</Hint>
@@ -332,7 +333,7 @@ function Match({ match, listed = [], roomId }: { match: CookMatch; listed?: stri
 
   function putOnList() {
     start(async () => {
-      const answer = await attempt(() => addMissingAction(match.id, wanted), t('detail.addToListFailed'))
+      const answer = await attempt(() => addMissingAction(match.id, wanted), t('detail.addToListFailed'), t('shop.addUnsure'))
       if (!answer) return
       if (answer.added) toast.success(t('detail.addedToList'))
       else toast.info(t('cook.onListAlready'))
@@ -367,7 +368,7 @@ function Match({ match, listed = [], roomId }: { match: CookMatch; listed?: stri
           onClick={putOnList}
           aria-label={onList ? undefined : t('cook.toListAria', { recipe: match.title })}
           // Tapped again when there's nothing more to add, it isn't the link beneath.
-          className="relative mt-1 h-auto min-h-7 max-w-full py-0.5 whitespace-normal disabled:pointer-events-auto"
+          className="relative mt-1 h-auto min-h-10 max-w-full py-1 whitespace-normal after:absolute after:-inset-0.75 disabled:pointer-events-auto mouse:h-auto mouse:min-h-7 mouse:py-0.5"
         >
           {onList ? <Check /> : <CartIcon />} {t(pending ? 'detail.addingToList' : onList ? 'cook.onList' : 'cook.toList')}
         </Button>
@@ -481,7 +482,7 @@ function AddToHome({ ideas, isThere, isOfUse, offer, searchOnly, onAdd }: {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => take(idea, e.timeStamp)}
                 className={cn(
-                  'inline-flex min-h-9 max-w-full items-center gap-1 rounded-2xl border px-3 py-1 text-left text-sm wrap-anywhere transition',
+                  PILL, 'inline-flex items-center gap-1',
                   there ? 'border-transparent bg-muted text-muted-foreground' : 'border-dashed border-primary/40 bg-background text-foreground hover:border-primary hover:bg-accent/15',
                 )}
               >
@@ -490,7 +491,7 @@ function AddToHome({ ideas, isThere, isOfUse, offer, searchOnly, onAdd }: {
             )
           })}
           {showing === offered && others([...seen, ...offered]).length + seen.length > 0 && (
-            <button type="button" onClick={showOthers} className="min-h-9 px-2 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">{t('cook.otherIdeas')}</button>
+            <button type="button" onClick={showOthers} className="min-h-11 px-2 text-[0.9375rem] text-muted-foreground underline underline-offset-2 hover:text-foreground mouse:min-h-9 mouse:text-sm">{t('cook.otherIdeas')}</button>
           )}
         </div>
       )}
@@ -541,7 +542,7 @@ function AmountField({ amount, label, onSave }: { amount: string; label: string;
       placeholder={t('cook.amountPlaceholder')}
       maxLength={MAX_AMOUNT}
       aria-label={label}
-      className="h-8 w-28 text-sm"
+      className="w-28"
     />
   )
 }

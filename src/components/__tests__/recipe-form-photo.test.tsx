@@ -9,9 +9,13 @@ vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 // Each uploader the form draws, with what it was handed.
 const uploaders = vi.hoisted(() => [] as { name?: string; onUploaded?: (path: string) => Promise<boolean> }[])
 vi.mock('@/components/image-upload', () => ({
-  ImageUpload: (props: { name?: string; onUploaded?: (path: string) => Promise<boolean> }) => {
-    uploaders.push(props)
+  ImageUpload: (props: object) => {
+    uploaders.push({ name: 'image_path', ...props })
     return null
+  },
+  usePhoto: (props: { name: string }) => {
+    uploaders.push(props)
+    return { busy: false, pick: () => {}, image: null, inputs: null }
   },
 }))
 
@@ -25,6 +29,7 @@ const recipe = {
 const last = (name: string) => uploaders.filter((u) => u.name === name).at(-1)!
 
 beforeEach(() => {
+  localStorage.clear()
   uploaders.length = 0
   vi.mocked(saveRecipeImageAction).mockReset()
 })
@@ -32,22 +37,22 @@ beforeEach(() => {
 describe('RecipeForm photo', () => {
   it('saves a new photo to a recipe that exists the moment it uploads', async () => {
     vi.mocked(saveRecipeImageAction).mockResolvedValue({ ok: true })
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     expect(await last('image_path').onUploaded!('u1/photo.jpg')).toBe(true)
     expect(saveRecipeImageAction).toHaveBeenCalledWith('r1', 'u1/photo.jpg')
   })
 
   it('passes on that it couldn’t be saved', async () => {
     vi.mocked(saveRecipeImageAction).mockResolvedValue({ ok: false })
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     expect(await last('image_path').onUploaded!('u1/photo.jpg')).toBe(false)
   })
 
   it('leaves a new recipe’s photo, and step photos, to be saved with the form', () => {
-    render(<RecipeForm rooms={[]} />)
+    render(<RecipeForm owner="u1" rooms={[]} />)
     expect(last('image_path').onUploaded).toBeUndefined()
     uploaders.length = 0
-    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    render(<RecipeForm owner="u1" recipe={recipe} rooms={[]} />)
     expect(last('step_image').onUploaded).toBeUndefined()
   })
 })

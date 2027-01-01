@@ -22,6 +22,9 @@ function cameFrom(path: string): boolean {
   return !!before && new URL(before).pathname === path
 }
 
+// Nearer the edge of the screen, for what it's drawn on to be in line with the page.
+const CLOSE = 'max-lg:-ml-3.5'
+
 // Pages that know their recipe's room (detail/edit) pass roomId so "back" lands
 // on the right recipe list.
 export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = {}) {
@@ -40,7 +43,7 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   // Where the page before this one is the one it leads to, it goes back there,
   // which finds the list scrolled to where it was. A new page starts at its top.
   const back = (href: string) => (
-    <Button asChild variant="ghost" size="sm">
+    <Button asChild variant="ghost" size="sm" className={CLOSE}>
       <Link
         href={href}
         onNavigate={(e) => {
@@ -73,7 +76,7 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
       size="sm"
       onClick={() => (canGoBack() ? router.back() : router.push(list))}
       aria-label={t('common.back')}
-      className={cn(inBar && 'max-lg:hidden')}
+      className={cn(CLOSE, inBar && 'max-lg:hidden')}
     >
       {label}
     </Button>

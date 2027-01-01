@@ -2,37 +2,68 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { X, ChevronLeft, ChevronRight, ListChecks, Lightbulb, LightbulbOff, CircleCheck } from 'lucide-react'
 import type { RecipeWithChildren } from '@/lib/db-types'
 import type { IngredientInput } from '@/lib/types'
 import { scaleIngredients } from '@/lib/scaling'
-import { formatQuantity } from '@/lib/fraction'
+import { shownIngredient } from '@/lib/recipe/ingredient-text'
 import { publicImageUrl } from '@/lib/image-url'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { forgetCookingPlace, keepCookingPlace, useCookingPlace } from '@/lib/cooking-place'
+import { setPlanEntryEatenAction } from '@/app/plan/actions'
+import { askUsedUp, mealTicked } from '@/components/used-up'
+import { attempt } from '@/lib/attempt'
+import { forgetCookingPlace, keepCookingPlace, startedCooking, useCookingPlace, wasStartedHere } from '@/lib/cooking-place'
+import { mealAt, type MealSlot } from '@/lib/plan/week'
+import { useRequest } from '@/lib/use-request'
 import { useT } from '@/components/i18n-provider'
+import { cn } from '@/lib/utils'
 
-// Done comes up under the finger that just pressed Next, so for this long after
-// reaching the last step it isn't taken for a press of its own.
+// Done comes up under the finger that just pressed Next, and either of them under
+// one that pressed Start cooking again, as the page took a moment: for this long
+// that isn't taken for a press of their own.
 const SETTLE_MS = 600
+const settled = (since: number) => performance.now() - since >= SETTLE_MS
+// How long what's said of the ✓, and its Undo, has the screen to itself.
+const SAID_MS = 5000
+// The buttons at the foot, deliberately oversized, on a laptop in the kitchen too:
+// these get tapped with a knuckle. With big letters on a narrow phone their
+// pictures give way.
+const FOOT = 'h-12 text-base mouse:h-12 mouse:text-base @max-[17rem]:px-3 @max-[17rem]:[&_svg]:hidden'
+
+// A meal on the plan that this may be the cooking of.
+export interface MealToCook { id: string; room_id: string | null; meal_slot: MealSlot }
 
 // Hands-on cooking screen: one step at a time in large type, a tickable
-// ingredient list, and the screen held awake. A view over the recipe: nothing
-// here writes to the database, only to this tab, where it keeps the place.
-export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; servings: number }) {
+// ingredient list, and the screen held awake. A view over the recipe: where it
+// has got to is kept in this tab, and all it changes is the plan, where the meal
+// gets its ✓ once it's done.
+export function CookMode({ recipe, servings, meals = [] }: {
+  recipe: RecipeWithChildren
+  servings: number
+  // The one it was started from, or what there is of it on today's plan.
+  meals?: MealToCook[]
+}) {
   const t = useT()
   const router = useRouter()
+  const [, startTick] = useRequest()
+  const leaving = useRef(false)
+  const [finished, setFinished] = useState(false)
+  // Lunch that's done after two is still lunch.
+  const [mealTime] = useState(() => mealAt(new Date().getHours()))
   const place = useCookingPlace(recipe.id)
   const [panelOpen, setPanelOpen] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const panelButton = useRef<HTMLButtonElement>(null)
-  const reachedLast = useRef(-Infinity)
+  const cameUp = useRef(-Infinity), reachedLast = useRef(-Infinity)
+  useEffect(() => { cameUp.current = performance.now() }, [])
 
   const steps = recipe.steps
   const last = steps.length - 1
-  // The recipe may have lost steps since.
-  const index = Math.max(0, Math.min(place?.step ?? 0, last))
+  // The recipe may have lost steps since. Once it's done its place is forgotten,
+  // but the last step stays till the next page has come.
+  const index = finished ? last : Math.max(0, Math.min(place?.step ?? 0, last))
   const checked: ReadonlySet<string> = new Set(place?.ticked)
   const base: IngredientInput[] = recipe.ingredients.map((i) => ({
     name: i.name, quantity: i.quantity, unit: i.unit, category: i.category,
@@ -43,16 +74,59 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
     if (step < 0 || step > last || step === index) return
     if (step === last) reachedLast.current = performance.now()
     keepCookingPlace(recipe.id, step, [...checked])
+    // A long one was read to its end: the next starts from its beginning.
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }
-  const next = () => goTo(index + 1)
+  const next = () => { if (settled(cameUp.current)) goTo(index + 1) }
   const prev = () => goTo(index - 1)
 
-  // In place of this page, so that Back from the recipe doesn't start cooking.
-  const exit = () => router.replace(`/recipes/${recipe.id}`)
+  // Back to where it was started: the plan, say. Opened on its own, it's on to the
+  // recipe, in place of this page, so that Back from there doesn't start cooking.
+  function exit() {
+    if (leaving.current) return // tapped twice
+    leaving.current = true
+    const back = wasStartedHere(recipe.id) && window.history.length > 1
+    startedCooking(null)
+    if (back) router.back()
+    else router.replace(`/recipes/${recipe.id}`)
+  }
+  // The sheet (below) may have gone without its page: the phone loaded this one
+  // anew, or was turned on its side, or Forward was pressed. What leaving goes
+  // back to is then still the cooking, and it goes on from there.
+  useEffect(() => {
+    const goOn = () => {
+      if (leaving.current && window.location.pathname.endsWith('/cook')) window.history.back()
+    }
+    window.addEventListener('popstate', goOn)
+    return () => window.removeEventListener('popstate', goOn)
+  }, [])
+
   function finish() {
-    if (performance.now() - reachedLast.current < SETTLE_MS) return
+    if (leaving.current || !settled(cameUp.current) || !settled(reachedLast.current)) return
+    const meal = meals.find((m) => m.meal_slot === mealTime) ?? meals[0]
+    // Left with no network, the page would take with it what's said of that.
+    if (meal && !navigator.onLine) return void toast.error(t('cookMode.tickOffline'))
+    if (meal) tick(meal)
+    setFinished(true)
     forgetCookingPlace(recipe.id)
     exit()
+  }
+
+  // Done: the meal gets its ✓ on the plan. It's on its way before the page is
+  // left, and what came of it is said wherever they are by then. Once that has
+  // been read, it's asked what's used up, as when the ✓ is tapped on the plan.
+  function tick(meal: MealToCook, eaten = true) {
+    mealTicked(meal.room_id, meal.id, eaten, SAID_MS)
+    startTick(async () => {
+      const done = await attempt(() => setPlanEntryEatenAction(meal.id, eaten), t(eaten ? 'cookMode.tickFailed' : 'common.errorRetry'))
+      if (!done || !eaten) return
+      toast.success(t('cookMode.ticked', { meal: t(`plan.${meal.meal_slot}`) }), {
+        duration: SAID_MS,
+        action: { label: t('common.undo'), onClick: () => tick(meal, false) },
+      })
+      mealTicked(meal.room_id, meal.id, true, SAID_MS)
+      askUsedUp(meal.room_id, meal.id, done.used ?? [])
+    })
   }
 
   const awake = useScreenWakeLock()
@@ -82,7 +156,7 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
-    if (e.key === 'ArrowRight') { e.preventDefault(); next() }
+    if (e.key === 'ArrowRight') { e.preventDefault(); goTo(index + 1) }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
     else if (e.key === 'Escape') { if (panelOpen) closePanel(); else exit() }
   })
@@ -105,16 +179,16 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
         const key = String(i)
         const labelId = `cook-ing-${i}`
         const isOn = checked.has(key)
+        const { name, amount } = shownIngredient({ ...ing, unit: ing.unit ?? '' }, t)
         return (
           <li key={key} className="flex items-center gap-3 rounded-md px-2 py-2.5 text-base hover:bg-muted/60">
             <Checkbox checked={isOn} onCheckedChange={() => toggleIngredient(key)} aria-labelledby={labelId} />
             <span
               id={labelId}
               onClick={() => toggleIngredient(key)}
-              className={`min-w-0 flex-1 cursor-pointer select-none ${isOn ? 'text-muted-foreground line-through' : ''}`}
+              className={`min-w-0 flex-1 cursor-pointer wrap-anywhere select-none ${isOn ? 'text-muted-foreground line-through' : ''}`}
             >
-              <span className="font-medium">{formatQuantity(ing.quantity)}{ing.unit ? ` ${t('unit.' + ing.unit)}` : ''}</span>
-              {' '}{ing.name}
+              {amount && <span className="font-medium">{amount}</span>}{amount && ' '}{name}
             </span>
           </li>
         )
@@ -198,21 +272,23 @@ export function CookMode({ recipe, servings }: { recipe: RecipeWithChildren; ser
         </main>
       </div>
 
-      <footer className="edge-to-edge sticky bottom-[calc(var(--foot)-var(--foot-most))] border-t bg-card/90 pt-3 pb-[max(0.75rem,var(--foot-most))] backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4">
-          {/* Deliberately oversized: these get tapped with a knuckle. */}
-          <Button variant="outline" size="lg" className="h-12 px-5 text-base" onClick={prev} disabled={index === 0}>
-            <ChevronLeft className="size-5" /> {t('cookMode.prev')}
-          </Button>
-          {index === last ? (
-            <Button size="lg" className="h-12 px-6 text-base" onClick={finish}>
-              <CircleCheck className="size-5" /> {t('cookMode.finish')}
+      {/* What a toast says keeps clear of it (app/globals.css). */}
+      <footer data-cook-bar className="edge-to-edge sticky bottom-[calc(var(--foot)-var(--foot-most))] border-t bg-card/90 pt-3 pb-[max(0.75rem,var(--foot-most))] backdrop-blur">
+        <div className="@container mx-auto max-w-5xl px-4">
+          <div className="flex items-center justify-between gap-3">
+            <Button variant="outline" size="lg" className={cn(FOOT, 'px-5 mouse:px-5')} onClick={prev} disabled={index === 0}>
+              <ChevronLeft className="size-5" /> {t('cookMode.prev')}
             </Button>
-          ) : (
-            <Button size="lg" className="h-12 px-6 text-base" onClick={next}>
-              {t('cookMode.next')} <ChevronRight className="size-5" />
-            </Button>
-          )}
+            {index === last ? (
+              <Button size="lg" className={cn(FOOT, 'px-6 mouse:px-6')} onClick={finish}>
+                <CircleCheck className="size-5" /> {t('cookMode.finish')}
+              </Button>
+            ) : (
+              <Button size="lg" className={cn(FOOT, 'px-6 mouse:px-6')} onClick={next}>
+                {t('cookMode.next')} <ChevronRight className="size-5" />
+              </Button>
+            )}
+          </div>
         </div>
       </footer>
 

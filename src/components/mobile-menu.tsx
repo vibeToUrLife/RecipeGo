@@ -15,9 +15,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-// A finger's height for each.
-const item = 'px-3 py-2.5'
-
 // The hamburger menu, below lg, where the header has no room for the rooms and
 // signing out; the pages are at the foot of the screen (BottomNav). Pages that
 // know their room (a recipe's, say) can pass roomId, when it isn't in the URL.
@@ -32,16 +29,16 @@ export function MobileMenu({ rooms, roomId, invites = 0 }: { rooms: Room[]; room
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         aria-label={invites ? `${t('nav.menu')} (${t('invite.waiting', { n: invites })})` : t('nav.menu')}
-        className="relative flex items-center rounded-md p-2 text-foreground hover:bg-muted lg:hidden"
+        className="relative -mr-2 flex size-11 items-center justify-center rounded-md text-foreground hover:bg-muted lg:hidden"
       >
         {open ? <X className="size-5" /> : <Menu className="size-5" />}
-        {!open && <InvitesWaiting n={invites} dot className="absolute top-1 right-1 ring-2 ring-card" />}
+        {!open && <InvitesWaiting n={invites} dot className="absolute top-2 right-2 ring-2 ring-card" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={8} className="w-56">
         {/* An explicit prop (even null = personal) wins over the URL-derived value. */}
-        <RoomItems rooms={rooms} roomId={roomId !== undefined ? roomId : hookRoomId} invites={invites} className={item} />
+        <RoomItems rooms={rooms} roomId={roomId !== undefined ? roomId : hookRoomId} invites={invites} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem closeOnClick={false} disabled={leaving} onClick={leave} className={item}>{t('nav.signOut')}</DropdownMenuItem>
+        <DropdownMenuItem closeOnClick={false} disabled={leaving} onClick={leave}>{t('nav.signOut')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

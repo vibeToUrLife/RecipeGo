@@ -7,7 +7,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { fromBase64Url } from '@/lib/base64url'
-import { forgetAllUnsaved } from '@/lib/recipe/form-values'
+import { forgetAllDrafts } from '@/lib/recipe/drafts'
 import { page } from '@/lib/recover'
 
 // What the link in the email brings along after the "#", unknown to the server.
@@ -50,7 +50,7 @@ export function NewPasswordForm() {
       const { home, error } = await setNewPassword(keys!, String(form.get('password')))
       if (!home) return { error }
       // Whoever was signed in here before leaves nothing behind.
-      forgetAllUnsaved()
+      forgetAllDrafts()
       await forgetLastAccount()
       page.replace(home) // Back doesn't lead here again: the link has been used
       return { leaving: true }

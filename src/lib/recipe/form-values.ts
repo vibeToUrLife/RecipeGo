@@ -3,8 +3,7 @@ import type { ImportedRecipe } from '@/lib/recipe/types'
 import { parseIngredientLine } from '@/lib/recipe/parse-ingredient'
 
 // What's in the recipe form's boxes, as text. The form is filled from a set of
-// these: a recipe's, an import's, or what had been typed when a save couldn't
-// go through.
+// these: a recipe's, an import's, or what was typed before (lib/recipe/drafts.ts).
 export interface RecipeFormValues {
   title: string
   description: string
@@ -116,38 +115,34 @@ export function wouldLose(typed: RecipeFormValues, filled: RecipeFormValues): bo
   return told(typed) !== told(filled) && told(typed) !== told(blankValues(null))
 }
 
-// ---- kept over a reload ----
-// The text of a save that got no answer (no signal, a new version of the app
-// out, signed out meanwhile) is kept in this tab until it's saved, so the page
-// can be loaded again without losing it.
-const KEY = 'recipego:unsaved-recipe:'
-const keyOf = (recipeId: string | null) => KEY + (recipeId ?? 'new')
+// What was typed before, over the recipe as it is now. That may have another photo
+// since: of the one typed, only a photo that isn't in the recipe yet counts.
+export const typedOver = (now: RecipeFormValues, typed: RecipeFormValues): RecipeFormValues =>
+  typed.photo === typed.photoWas ? { ...typed, photo: now.photo, photoWas: now.photoWas } : typed
 
-export function keepUnsaved(recipeId: string | null, values: RecipeFormValues) {
-  try {
-    sessionStorage.setItem(keyOf(recipeId), JSON.stringify(values))
-  } catch {
-    // Storage blocked or full: it lasts as long as the page does.
-  }
+// Whether there's something in the boxes that none of these has. As the page comes
+// to life, that's what was typed before it did. The browser puts back what was
+// in some of them by itself, when a page is loaded again.
+export function isNew(typed: RecipeFormValues, known: RecipeFormValues[]): boolean {
+  const told = ({ title, description, servings, prep, cook, room, difficulty, category, ingredients, steps }: RecipeFormValues) => [
+    ...Object.entries({ title: oneLine(title), description, servings, prep, cook, room, difficulty, category }).map(([box, text]) => `${box} ${plain(text)}`),
+    ...ingredients.filter((i) => i.name.trim() || i.qty.trim()).map((i) => `ingredient ${oneLine(i.name)} ${i.qty} ${i.unit}`),
+    ...steps.filter((s) => s.text.trim()).map((s) => `step ${plain(s.text)}`),
+  ]
+  const all = new Set(known.flatMap(told))
+  return told(typed).some((part) => !all.has(part))
 }
 
-export function forgetUnsaved(recipeId: string | null) {
-  try {
-    sessionStorage.removeItem(keyOf(recipeId))
-  } catch {}
-}
-
-export function unsaved(recipeId: string | null): RecipeFormValues | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(keyOf(recipeId)) ?? 'null') as RecipeFormValues | null
-  } catch {
-    return null
-  }
-}
-
-// Signing out: the next person to use this tab isn't shown them.
-export function forgetAllUnsaved() {
-  try {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith(KEY)) sessionStorage.removeItem(key)
-  } catch {}
+// Whether two of them come to the same recipe. A row with nothing in it, and a
+// space at the end, are nothing; nor does a box tell one way to end a line from
+// the other, or keep any where there's room for one line only.
+const plain = (text: string) => text.replace(/\r\n?/g, '\n').trim()
+const oneLine = (text: string) => text.replace(/[\r\n]/g, '').trim()
+export function sameValues(one: RecipeFormValues, other: RecipeFormValues): boolean {
+  const told = (v: RecipeFormValues) => JSON.stringify([
+    [oneLine(v.title), ...[v.description, v.servings, v.prep, v.cook, v.room, v.difficulty, v.category, v.source, v.photo].map(plain)],
+    v.ingredients.filter((i) => i.name.trim() || i.qty.trim()).map((i) => [oneLine(i.name), i.qty, i.unit]),
+    v.steps.filter((s) => s.text.trim() || s.photo).map((s) => [plain(s.text), s.photo]),
+  ])
+  return told(one) === told(other)
 }

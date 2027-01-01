@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import ShoppingListLayout from '../layout'
 import { OwnRealtime } from '@/components/room-realtime'
+
+vi.mock('server-only', () => ({}))
 
 describe('ShoppingListLayout', () => {
   it('mounts OwnRealtime and renders its children', () => {

@@ -11,7 +11,7 @@ export function InvitesWaiting({ n, dot = false, className }: { n: number; dot?:
     <span
       role="img"
       aria-label={t('invite.waiting', { n })}
-      className={cn('shrink-0 rounded-full bg-destructive', dot ? 'size-2.5' : 'px-1.5 text-xs leading-5 font-semibold text-background', className)}
+      className={cn('shrink-0 rounded-full bg-destructive', dot ? 'size-2.5' : 'px-1.5 text-xs/[1.25rem] font-semibold text-background', className)}
     >
       {!dot && n}
     </span>

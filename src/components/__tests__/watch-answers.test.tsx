@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 
 const recover = vi.hoisted(() => ({ reload: vi.fn(() => true), cutOff: vi.fn(() => false), open: vi.fn() }))
+const shown = vi.hoisted(() => ({ path: '/shopping-list', words: '' }))
 vi.mock('@/lib/recover', () => ({ reloadToRecover: recover.reload, wasCutOff: recover.cutOff, page: { open: recover.open } }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => t }))
+vi.mock('next/navigation', () => ({ usePathname: () => shown.path, useSearchParams: () => shown.words }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 const t = (k: string) => k
 
 import { WatchAnswers } from '@/components/watch-answers'
+import { onRouterTransitionStart } from '@/instrumentation-client'
 import { callOffFor } from '@/lib/fetched-ahead'
 
 let original: typeof fetch
@@ -87,12 +90,14 @@ describe('what Next.js fetches ahead of a tap', () => {
     const res = await window.fetch('/plan?_rsc=1', { headers: { 'next-router-prefetch': '1' } })
     expect(await res.text()).toBe('ok')
     expect(vi.mocked(original).mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+    reply(200, 'the page', { 'content-type': 'text/x-component' })
     await window.fetch('/plan?_rsc=1', { headers: { rsc: '1' } }) // the tap's own
     expect(vi.mocked(original).mock.calls[1][1]?.signal).toBeUndefined()
   })
 
   it('can’t be any more once Next.js has asked for the page it’s for', async () => {
     const parts = window.fetch('/plan?_rsc=1', { headers: { 'next-router-prefetch': '1' } })
+    vi.mocked(original).mockReturnValueOnce(new Promise(() => {}))
     void window.fetch('/plan?_rsc=2', { headers: { rsc: '1' } })
     document.body.insertAdjacentHTML('beforeend', '<a id="again" href="/plan">Plan</a>')
     callOffFor({ target: document.getElementById('again'), isTrusted: true })
@@ -107,6 +112,29 @@ describe('what Next.js fetches ahead of a tap', () => {
     expect(removed).toHaveBeenCalledWith('click', callOffFor, true)
     added.mockRestore()
     removed.mockRestore()
+  })
+})
+
+// lib/__tests__/whole-page.test.ts tests the rest of it.
+describe('a page that fails', () => {
+  const ask = (address: string) => {
+    let fail!: () => void
+    vi.mocked(original).mockReturnValueOnce(new Promise((_, no) => { fail = () => no(new TypeError('no signal')) }))
+    const heard = vi.fn()
+    window.fetch(`${address}?_rsc=1`, { headers: { rsc: '1' } }).then(heard, heard)
+    return { fail, heard }
+  }
+
+  it('isn’t heard of any more once they’ve gone on to another', async () => {
+    onRouterTransitionStart('/plan')
+    const plan = ask('/plan')
+    onRouterTransitionStart('/cook')
+    const cook = ask('/cook')
+    plan.fail()
+    cook.fail()
+    // Last, as from then on the browser is loading that one.
+    await vi.waitFor(() => expect(cook.heard).toHaveBeenCalledTimes(1))
+    expect(plan.heard).not.toHaveBeenCalled()
   })
 })
 

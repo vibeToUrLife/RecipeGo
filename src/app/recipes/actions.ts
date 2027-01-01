@@ -1,15 +1,17 @@
 'use server'
 import { redirect, RedirectType } from 'next/navigation'
-import { revalidatePath } from 'next/cache'
-import { createRecipe, updateRecipe, deleteRecipe, getRecipe, setFavourite, setRecipeImage } from '@/lib/data/recipes'
+import { refresh, revalidatePath } from 'next/cache'
+import { createRecipe, updateRecipe, deleteRecipe, deleteRecipes, getRecipe, getRecipeNamed, setFavourite, setRecipeImage } from '@/lib/data/recipes'
 import { clearUnusedPhotos, photosIn, photosOf, withoutLostPhotos } from '@/lib/data/photos'
 import { categorizeIngredient } from '@/lib/aisles'
 import { VALID_UNITS } from '@/lib/unit-options'
 import { MAX_INGREDIENT, MAX_MINUTES, MAX_QUANTITY, MAX_SERVINGS, MAX_TEXT, MAX_TITLE } from '@/lib/recipe/limits'
 import { CATEGORIES } from '@/lib/recipe/category'
-import { getT } from '@/lib/i18n-server'
+import { recipeValues, sameValues, typedValues } from '@/lib/recipe/form-values'
+import { samplesIn } from '@/lib/recipe/samples'
+import { getLocale, getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
-import type { RecipeFormData } from '@/lib/db-types'
+import type { RecipeFormData, RecipeWithChildren } from '@/lib/db-types'
 import type { Unit } from '@/lib/types'
 
 // A box with a number in it, as one the database takes; null when it's empty.
@@ -78,15 +80,24 @@ function parseForm(formData: FormData): RecipeFormData {
   }
 }
 
+// Whether a recipe is the way the form has it: it was saved, and only the answer
+// got lost, with the signal say. Left empty, it's for one.
+const isSaved = (recipe: RecipeWithChildren | null, formData: FormData): boolean => {
+  const typed = typedValues(formData)
+  return !!recipe && sameValues(recipeValues(recipe), { ...typed, servings: typed.servings.trim() || '1' })
+}
+
 // What the form is told when a recipe isn't saved: why, and what to send for the
 // next press of Save to go through all the same. `seen`: someone else's changes
-// have been told of, and are to be saved over. `gone`: the recipe is no longer
-// there, so it's to be saved as a new one.
-export type SaveRecipeState = { error?: string; seen?: string; gone?: boolean } | null
+// have been told of, and are to be saved over (sent as `over`). `gone`: the
+// recipe is no longer there, so it's to be saved as a new one. `folded`: what's
+// wrong is in what the form keeps folded away.
+export type SaveRecipeState = { error?: string; seen?: string; gone?: boolean; folded?: boolean } | null
 
 export async function saveRecipe(before: SaveRecipeState, formData: FormData): Promise<SaveRecipeState> {
   const t = await getT()
   const id = (formData.get('id') as string | null) || null
+  const refused = (error: string, folded = false) => ({ ...before, error, folded })
 
   // The save inside try/catch, so what can go wrong becomes a message on the
   // form. redirect()/revalidatePath() run AFTER, never inside the catch
@@ -94,15 +105,19 @@ export async function saveRecipe(before: SaveRecipeState, formData: FormData): P
   let targetId: string
   try {
     let data = parseForm(formData)
-    if (!data.title) return { ...before, error: t('form.titleNeeded') }
-    // Pressed again, over someone else's changes or after they deleted it.
-    if (before?.seen || before?.gone) data = await withoutLostPhotos(data)
+    if (!data.title) return refused(t('form.titleNeeded'))
+    // Pressed again, over someone else's changes or after they deleted it; or
+    // gone on with some time after it was begun.
+    if (before?.seen || before?.gone || formData.get('check_photos')) data = await withoutLostPhotos(data)
     if (id) {
       const had = await photosOf({ recipe: id })
-      const saved = await updateRecipe(id, data, (formData.get('seen') as string | null) || null)
-      if (saved.status === 'changed') return { error: t('form.changedMeanwhile'), seen: saved.updatedAt }
+      const saved = await updateRecipe(id, data, ((formData.get('over') ?? formData.get('seen')) as string | null) || null)
+      if (saved.status === 'changed' && !isSaved(await getRecipe(id), formData)) {
+        refresh() // for the form to have theirs, should they give their own up
+        return { error: t('form.changedMeanwhile'), seen: saved.updatedAt }
+      }
       if (saved.status === 'gone') return { error: t('form.recipeGone'), gone: true }
-      targetId = saved.id
+      targetId = id
       const kept = [...formData.getAll('image_path'), ...formData.getAll('step_image')]
       const left = had.filter((photo) => !kept.includes(photo))
       if (left.length) clearUnusedPhotos(left)
@@ -110,14 +125,22 @@ export async function saveRecipe(before: SaveRecipeState, formData: FormData): P
       targetId = await createRecipe(data)
     }
   } catch (e: unknown) {
-    if (e instanceof BadNumber) return { ...before, error: t('form.badNumber') }
-    if (e instanceof TooLong) return { ...before, error: t('form.tooLong', { start: e.text.slice(0, 30), n: e.max }) }
+    if (e instanceof BadNumber) return refused(t('form.badNumber'), true)
+    if (e instanceof TooLong) {
+      const inDescription = (formData.get('description') as string | null)?.trim() === e.text
+      return refused(t('form.tooLong', { start: e.text.slice(0, 30), n: e.max }), inDescription)
+    }
     const code = (e as { code?: string })?.code
-    if (code === '23505') return { ...before, error: t('form.duplicateName') }
     // Not a member of the room it's for (any more).
-    if (code === '42501') return { ...before, error: t('form.notInRoom') }
-    console.error(e)
-    return { ...before, error: t('form.saveFailed') }
+    if (code === '42501') return refused(t('form.notInRoom'), true)
+    if (code !== '23505') {
+      console.error(e)
+      return refused(t('form.saveFailed'))
+    }
+    const { title, room } = typedValues(formData)
+    const there = id ? null : await getRecipeNamed(title.trim(), room || null).catch(() => null)
+    if (!isSaved(there, formData)) return refused(t('form.duplicateName'))
+    targetId = there!.id
   }
 
   revalidatePath(id ? `/recipes/${id}` : '/')
@@ -147,6 +170,35 @@ export async function setFavouriteAction(recipeId: string, on: boolean): Promise
     revalidatePath('/', 'layout')
     return { error: (await getT())('plan.recipeGone') }
   }
+  revalidatePath('/', 'layout')
+  return {}
+}
+
+// The sample recipes (lib/recipe/samples.ts) into an empty library of one's own,
+// in the language they use: all of them, or none if it doesn't work out. One
+// whose name is there already, from another phone a moment ago, is left out.
+// `ids` are what was added, for the Undo.
+export async function addSamplesAction(): Promise<Answer<{ ids: string[] }>> {
+  const ids: string[] = []
+  try {
+    // The newest comes first in the library.
+    for (const sample of samplesIn(await getLocale()).reverse()) {
+      try {
+        ids.push(await createRecipe(sample))
+      } catch (e) {
+        if ((e as { code?: string }).code !== '23505') throw e
+      }
+    }
+  } catch (e) {
+    if (ids.length) await deleteRecipes(ids).catch(console.error)
+    throw e
+  }
+  revalidatePath('/', 'layout')
+  return { ids }
+}
+
+export async function removeSamplesAction(ids: string[]): Promise<Answer> {
+  await deleteRecipes(ids)
   revalidatePath('/', 'layout')
   return {}
 }

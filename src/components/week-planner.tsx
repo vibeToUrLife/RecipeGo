@@ -3,22 +3,22 @@ import Link from 'next/link'
 import { useEffect, useOptimistic, useRef, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { AddMealDialog } from '@/components/add-meal-dialog'
+import { AddMealDialog, type MealSpot } from '@/components/add-meal-dialog'
 import { EditMealDialog } from '@/components/edit-meal-dialog'
 import { RecipeViewDialog } from '@/components/recipe-view-dialog'
 import { RandomFillDialog } from '@/components/random-fill-dialog'
 import { PlannedMeal } from '@/components/planned-meal'
-import { PrintButton } from '@/components/print-button'
+import { PlanMenu } from '@/components/plan-menu'
+import { CartIcon } from '@/components/icons'
 import { askUsedUp, mealTicked } from '@/components/used-up'
 import {
-  weekDays, startOfWeek, fromISODate, toISODate, addWeeks, dayName, dayOfMonth,
+  weekDays, startOfWeek, fromISODate, toISODate, addWeeks, dayName, dayOfMonth, weekdayName,
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
-import { pinnedHeight } from '@/lib/pinned-height'
+import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 import {
   addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, removePlanEntriesAction, setPlanEntryEatenAction, updatePlanEntryAction,
 } from '@/app/plan/actions'
@@ -26,7 +26,6 @@ import { attempt } from '@/lib/attempt'
 import { listPath } from '@/lib/nav-pages'
 import { keepForOffline } from '@/lib/offline-list'
 import { useRequest } from '@/lib/use-request'
-import { WeekStartSelector } from '@/components/week-start-selector'
 import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
 import { useT, useLocale } from '@/components/i18n-provider'
 import { cn } from '@/lib/utils'
@@ -44,6 +43,11 @@ function byAdded(a: MealPlanEntryView, b: MealPlanEntryView) {
 // server and for the hydration render, so the two render alike.
 const noSubscribe = () => () => {}
 const localToday = () => toISODate(new Date())
+
+// A day, or the names of the meals above them all: a timetable, the whole week of
+// which shows at once on a phone. How high a day is at least, --plan-row, is in
+// app/globals.css; one with many dishes is higher.
+const ROW = 'grid grid-cols-[2.75rem_repeat(3,minmax(0,1fr))] gap-1.5 sm:grid-cols-[4rem_repeat(3,minmax(0,1fr))] sm:gap-2'
 
 export function WeekPlanner({
   weekStartISO, todayWeekISO, entries, recipes, roomId, weekStartsOn, atHome,
@@ -68,12 +72,15 @@ export function WeekPlanner({
   const [copying, startCopy] = useRequest()
   const [clearing, startClear] = useRequest()
   const [dropCell, setDropCell] = useState<string | null>(null)
-  // The pop-up of a meal that's open: its recipe, or its ✎. It's here rather than
-  // with the meal, which is drawn anew in its new place should someone else move
-  // it meanwhile, and what was being typed would go with the old one. It goes
-  // with its week (below).
-  const [popup, setPopup] = useState<{ meal: MealPlanEntryView; edit: boolean } | null>(null)
+  // The pop-up that's open: a meal's recipe, or what there is to change about it,
+  // or a dish to add. It's here rather than with the meal, which is drawn anew in
+  // its new place should someone else move it meanwhile, and what was being typed
+  // would go with the old one. It goes with its week (below).
+  const [popup, setPopup] = useState<{ meal: MealPlanEntryView; edit: boolean } | { add: MealSpot } | null>(null)
   const closePopup = () => setPopup(null)
+  const picked = popup && 'meal' in popup ? popup : null
+  // As it is now: ticked meanwhile, say, or changed by someone else.
+  const open = picked && (optimistic.find((e) => e.id === picked.meal.id) ?? picked.meal)
   // Which dish has gone from which meal of this week while the plan has been
   // open, taken off or moved elsewhere, by anyone: filling at random doesn't
   // put the same one straight back there (RandomFillDialog). Worked out as the
@@ -105,17 +112,17 @@ export function WeekPlanner({
   const onCurrentWeek = weekStartISO === todayWeekISO
   const today = useSyncExternalStore(noSubscribe, localToday, () => null)
   const todayInView = days.some((d) => toISODate(d) === today)
-  const todayCard = useRef<HTMLDivElement>(null)
+  const todayRow = useRef<HTMLDivElement>(null)
 
-  // Arriving at the week with today in it, bring today's card up under the
-  // header — unless it's already in the top half of the screen, or the page has
-  // been scrolled (by you, or by the browser putting you back where you were).
-  // A refresh for a change on another device keeps the week, so nothing moves.
+  // Arriving at the week with today in it, bring today up under the header —
+  // unless all of it shows already, or the page has been scrolled (by you, or by
+  // the browser putting you back where you were). A refresh for a change on
+  // another device keeps the week, so nothing moves.
   useEffect(() => {
-    const card = todayCard.current
-    if (!card || window.scrollY > 0) return
-    const { top } = card.getBoundingClientRect()
-    if (top < window.innerHeight / 2) return
+    const row = todayRow.current
+    if (!row || window.scrollY > 0) return
+    const { top, bottom } = row.getBoundingClientRect()
+    if (bottom <= window.innerHeight - pinnedFoot()) return
     window.scrollTo({ top: top + window.scrollY - pinnedHeight() - 12 })
   }, [weekStartISO, todayInView])
 
@@ -196,7 +203,7 @@ export function WeekPlanner({
   // whose recipe isn't there any more can't be shopped for, which is said.
   function addWeekToList() {
     start(async (stillHere) => {
-      const res = await attempt(() => addWeekToShoppingListAction(weekStartISO, roomId), t('plan.addWeekFailed'))
+      const res = await attempt(() => addWeekToShoppingListAction(weekStartISO, roomId), t('plan.addWeekFailed'), t('shop.addUnsure'))
       if (!res) return
       const left = res.missing ? t('plan.mealsLeftOut', { n: res.missing }) : undefined
       if (!res.meals) { toast.info(left ?? t('plan.nothingToAdd')); return }
@@ -208,151 +215,146 @@ export function WeekPlanner({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Everything here is screen-only except the week-range label, which is
-          the printed sheet's only clue about which week it covers. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1">
-            <Button asChild variant="outline" size="icon" className="h-8 w-8 print:hidden" aria-label={t('plan.prevWeek')}>
-              <Link href={`${base}?week=${prev}`}><ChevronLeft className="size-4" /></Link>
-            </Button>
-            <span className="min-w-[8rem] text-center text-sm font-medium tabular-nums print:min-w-0 print:text-left" aria-live="polite">
-              {weekRangeLabel}
-            </span>
-            <Button asChild variant="outline" size="icon" className="h-8 w-8 print:hidden" aria-label={t('plan.nextWeek')}>
-              <Link href={`${base}?week=${next}`}><ChevronRight className="size-4" /></Link>
-            </Button>
-            {!onCurrentWeek && (
-              <Button asChild variant="outline" size="sm" className="print:hidden">
-                <Link href={`${base}?week=${thisWeek}`}>{t('plan.thisWeek')}</Link>
-              </Button>
-            )}
-          </div>
-          <div className="print:hidden">
-            <WeekStartSelector value={weekStartsOn} onChanged={showSameDays} />
-          </div>
+    <div className="flex flex-col gap-3">
+      {/* Everything here is screen-only except the week's own dates, which are
+          the printed sheet's only clue about which week it covers. On a phone the
+          two big buttons have a line of their own, under the rest, and the
+          arrows reach in over the ends of the dates, to keep that on one line. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-3 sm:gap-x-2">
+        <div className="flex items-center">
+          <Button asChild variant="ghost" size="icon" className="-mr-1.5 -ml-3 mouse:mr-0 mouse:-ml-1.5 print:hidden" aria-label={t('plan.prevWeek')}>
+            <Link href={`${base}?week=${prev}`}><ChevronLeft className="size-5" /></Link>
+          </Button>
+          <span className="pointer-events-none text-center text-lg font-bold break-keep tabular-nums" aria-live="polite">{weekRangeLabel}</span>
+          <Button asChild variant="ghost" size="icon" className="-mr-1 -ml-1.5 mouse:ml-0 print:hidden" aria-label={t('plan.nextWeek')}>
+            <Link href={`${base}?week=${next}`}><ChevronRight className="size-5" /></Link>
+          </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <Button variant="outline" disabled={copying} onClick={copyLastWeek}>{t('plan.copyLastWeek')}</Button>
-          <RandomFillDialog key={`fill ${weekStartISO}`} weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} atHome={atHome} avoid={seen.gone} />
-          <ClearWeekButton key={weekStartISO} count={optimistic.length} inRoom={!!roomId} disabled={clearing} onConfirm={clearWeek} />
-          <PrintButton size="default" label={t('print.plan')} hint={t('print.hint')} />
+        {!onCurrentWeek && (
+          <Button asChild variant="ghost" className="-ml-1 px-2 font-semibold text-primary print:hidden">
+            <Link href={`${base}?week=${thisWeek}`}>{t('plan.thisWeek')}</Link>
+          </Button>
+        )}
+        <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-2 max-sm:order-1 sm:ml-auto sm:w-auto sm:grid-cols-[auto_auto] print:hidden">
+          <RandomFillDialog key={`fill ${weekStartISO}`} className="px-2 sm:px-3" weekStartISO={weekStartISO} recipes={recipes} roomId={roomId} atHome={atHome} avoid={seen.gone} />
           {/* Eaten meals have nothing left to buy, so with every meal eaten (or
               none planned) there is nothing to add. */}
           <Button
+            aria-label={t('plan.addWeekToList')}
+            title={t('plan.addWeekToList')}
             disabled={pending || optimistic.every((e) => e.eaten_at)}
             onClick={addWeekToList}
-            className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
+            className="px-2 font-semibold sm:px-3"
           >
-            {t('plan.addWeekToList')}
+            <CartIcon /> {t('plan.addWeekShort')}
           </Button>
         </div>
+        <PlanMenu
+          key={`menu ${weekStartISO}`}
+          dishes={optimistic.length}
+          inRoom={!!roomId}
+          copying={copying}
+          clearing={clearing}
+          weekStartsOn={weekStartsOn}
+          onCopyLastWeek={copyLastWeek}
+          onClear={clearWeek}
+          onWeekStart={showSameDays}
+        />
       </div>
 
-      <div className="grid grid-cols-1 gap-3">
+      <div role="table" aria-label={weekRangeLabel} className="flex flex-col gap-1.5 sm:gap-2">
+        {/* In English these are long, for big letters. */}
+        <div role="row" className={cn(ROW, 'text-muted-foreground', locale === 'zh' ? 'text-[0.8125rem]/[1.25rem]' : 'text-[min(0.8125rem,max(13px,3.7vw))]/[1.25rem]')}>
+          <span role="columnheader"><span className="sr-only">{t('plan.day')}</span></span>
+          {MEAL_SLOTS.map((slot) => <span key={slot} role="columnheader" className="truncate text-center">{slotLabel[slot]}</span>)}
+        </div>
         {days.map((d) => {
           const iso = toISODate(d)
           const day = grouped[iso] ?? { breakfast: [], lunch: [], dinner: [] }
           const isToday = iso === today
+          const name = dayName(d, locale)
           return (
             // Today stands out, outlined and labelled, on screen only.
             <div
               key={iso}
-              ref={isToday ? todayCard : undefined}
+              role="row"
+              ref={isToday ? todayRow : undefined}
               aria-current={isToday ? 'date' : undefined}
               className={cn(
-                'rounded-xl border bg-card p-3 print:break-inside-avoid',
-                isToday && 'relative border-primary ring-1 ring-primary/40 print:border-border print:ring-0',
+                ROW,
+                'print:break-inside-avoid',
+                isToday && '-mx-1.5 rounded-2xl border-[1.5px] border-primary p-[calc(0.375rem-1.5px)] print:mx-0 print:border-0 print:p-0',
               )}
             >
-              <p className="mb-2 font-serif text-sm font-semibold text-primary">{dayName(d, locale)}</p>
-              {isToday && (
-                <span className="absolute top-3 right-3 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground print:hidden">
-                  {t('plan.today')}
-                </span>
-              )}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {MEAL_SLOTS.map((slot) => {
-                  const cell = `${iso} ${slot}`
-                  return (
-                    // Slot fills don't print, so borrow a border to keep the three
-                    // columns readable on paper.
-                    <div
-                      key={slot}
-                      data-plan-cell={cell}
+              <div
+                role="rowheader"
+                aria-label={isToday ? `${name} ${t('plan.today')}` : name}
+                className={cn('flex flex-col items-center justify-center text-[0.8125rem]/[1.25rem] max-sm:tracking-tight', isToday && 'not-print:font-semibold not-print:text-primary')}
+              >
+                <span className={cn(isToday && 'hidden print:inline')}>{weekdayName(d, locale)}</span>
+                {isToday && <span className="print:hidden">{t('plan.today')}</span>}
+                <span className="text-lg/[1.5rem] font-semibold tabular-nums">{d.getDate()}</span>
+              </div>
+              {MEAL_SLOTS.map((slot) => {
+                const cell = `${iso} ${slot}`
+                const empty = day[slot].length === 0
+                return (
+                  // Fills don't print, so borrow a border to keep the three
+                  // columns readable on paper.
+                  <div
+                    key={slot}
+                    role="cell"
+                    data-plan-cell={cell}
+                    className={cn(
+                      'flex min-h-(--plan-row) min-w-0 flex-col gap-1 rounded-[0.625rem] print:min-h-10 print:border print:p-1',
+                      dropCell === cell && 'bg-primary/10 ring-2 ring-primary/40',
+                    )}
+                  >
+                    {day[slot].map((e) => (
+                      <PlannedMeal
+                        key={e.id}
+                        entry={e}
+                        onView={() => setPopup({ meal: e, edit: false })}
+                        onEdit={() => setPopup({ meal: e, edit: true })}
+                        onToggleEaten={() => toggleEaten(e)}
+                        onDragOver={setDropCell}
+                        onDrop={(to) => dropMealOnCell(e.id, to)}
+                      />
+                    ))}
+                    {/* On a phone one more is added from a dish's own pop-up, as
+                        there's no room here for a button that's easy to hit. */}
+                    <button
+                      type="button"
+                      aria-label={t('plan.addTo', { day: name, meal: slotLabel[slot] })}
+                      onClick={() => setPopup({ add: { planDate: iso, slot } })}
                       className={cn(
-                        'rounded-lg bg-muted/40 p-2 print:border',
-                        dropCell === cell && 'bg-primary/10 ring-2 ring-primary/40',
+                        'items-center justify-center gap-1 rounded-[0.625rem] text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground print:hidden',
+                        empty ? 'flex flex-1 border border-dashed border-input' : 'hidden min-h-11 sm:flex mouse:min-h-7',
                       )}
                     >
-                      <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">{slotLabel[slot]}</p>
-                      <div className="flex flex-col gap-1">
-                        {day[slot].map((e) => (
-                          <PlannedMeal
-                            key={e.id}
-                            entry={e}
-                            onView={() => setPopup({ meal: e, edit: false })}
-                            onEdit={() => setPopup({ meal: e, edit: true })}
-                            onToggleEaten={() => toggleEaten(e)}
-                            onDragOver={setDropCell}
-                            onDrop={(to) => dropMealOnCell(e.id, to)}
-                          />
-                        ))}
-                        <div className="print:hidden">
-                          <AddMealDialog planDate={iso} slot={slot} recipes={recipes} roomId={roomId} />
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+                      <Plus className={empty ? 'size-4.5' : 'size-3.5'} />{!empty && t('plan.addMeal')}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           )
         })}
       </div>
-      {popup && !popup.edit && (
+      {picked && !picked.edit && (
         <RecipeViewDialog
-          recipeId={popup.meal.recipe_id}
-          title={popup.meal.recipe_title ?? t('plan.recipeMissing')}
-          plannedServings={popup.meal.servings}
+          meal={open!}
+          onToggleEaten={() => {
+            toggleEaten(open!)
+            closePopup()
+          }}
+          onEdit={() => setPopup({ meal: open!, edit: true })}
+          onAddAnother={() => setPopup({ add: { planDate: open!.plan_date, slot: open!.meal_slot } })}
           onClose={closePopup}
         />
       )}
-      <EditMealDialog meal={popup?.edit ? popup.meal : null} onClose={closePopup} />
+      <EditMealDialog meal={picked?.edit ? picked.meal : null} onClose={closePopup} />
+      <AddMealDialog to={popup && 'add' in popup ? popup.add : null} recipes={recipes} roomId={roomId} onClose={closePopup} />
     </div>
-  )
-}
-
-// "Delete all" for the week in view. It asks first, in a dialog of its own:
-// eaten meals go too, and on a room's plan, everyone's.
-function ClearWeekButton({ count, inRoom, disabled, onConfirm }: {
-  count: number
-  inRoom: boolean
-  disabled: boolean
-  onConfirm: () => void
-}) {
-  const t = useT()
-  const [asking, setAsking] = useState(false)
-  // Nothing left to ask about (someone else just deleted them, say).
-  if (asking && count === 0) setAsking(false)
-
-  return (
-    <>
-      <Button type="button" variant="outline" disabled={disabled || count === 0} onClick={() => setAsking(true)}>
-        <Trash2 className="size-4" /> {t('plan.clearAll')}
-      </Button>
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title={t('plan.clearTitle')}
-        body={<>
-          {t('plan.clearBody', { n: count })}
-          {inRoom && <> {t('plan.clearRoom')}</>}
-        </>}
-        confirm={<><Trash2 className="size-4" /> {t('plan.clearConfirm')}</>}
-        onConfirm={onConfirm}
-      />
-    </>
   )
 }

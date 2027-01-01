@@ -636,4 +636,38 @@ Left as they are, knowingly:
   tomatoes, 番茄 2个 大的). All of it stays in the name, to be put right before saving.
 
 ---
+
+## 9. The screens gone over, 1 Jan 2027
+
+Eight things about using the app on a phone were changed, and then tested the same way as in §8:
+random people writing recipes, planning, shopping and cooking, read by three reviewers who hadn't
+seen the code, on every size of screen from 280 px up, with letters up to twice their usual size,
+with no signal, with two windows of one person, and with the version before it still open while the
+new one went out. Real presses were made in WebKit too, which is what an iPhone has.
+
+| Area | How it was | How it is |
+|---|---|---|
+| **Writing a recipe** | Gone without a word when you went back half way. Three boxes for each ingredient, with eight more before the first of them | Kept as a draft on the phone, one for each recipe, till it's saved (`drafts.ts`, `use-draft.ts`). One line, "chicken breast 200g", told apart by the app (`ingredient-text.ts`); what's seldom used is folded away, and Save is always in sight |
+| **A recipe's page** | It couldn't be put on the plan, nor cooked from there; small letters | Both can. Cooking done, the meal is ticked on the plan. Printing, changing and deleting are in the ⋯ menu |
+| **The plan** | Some three screens long on a phone | A timetable: seven days by three meals on one screen |
+| **The start** | "14 saved recipes" | Today's meals, each a tap away from cooking. A recipe without a photo has a picture of its kind of dish |
+| **The shopping list** | Ticked items stayed where they were | They go to the foot of the list, a moment after the last tick, and never from under a finger (`use-sunk.ts`) |
+| **Buttons** | 24 to 36 px high | At least 44, or as much to tap, everywhere on a phone |
+| **Changing room** | Led to the room's recipes, from wherever you were | Stays on the list, the plan or the ingredients |
+| **Someone new** | An empty page | A few sample recipes with one tap, and as easily gone again |
+
+What testing them turned up, in them and in what was there before; all of it is fixed:
+
+| Area | What was wrong | What it does now |
+|---|---|---|
+| **Tapping twice** | The second of two quick taps landed on whatever had come up under the finger: a dish on the plan opened and was ticked, or the last step's "Next" finished the cooking | It's taken for what it is (`double-taps.tsx`) |
+| **Two drafts** | A recipe begun in two windows, or one changed by someone else since, wrote over the other | The older one is kept, and can be opened from the form |
+| **No answer** | Where the answer to adding something was lost, it said that it had failed, though it had been saved | It says that it isn't sure, and shows what the server has |
+| **Amounts** | 一百五十克, 三分之二杯 and 十二个 weren't read, in pasted recipes and links either; 番茄 3,4个 was 3.4 tomatoes, and 7喜 seven of something | They're read (`parse-ingredient.ts`); a number that's part of a name stays in it |
+| **Big letters** | On a narrow phone with its letters set large, some thirty places went past the edge of the screen, or lay over each other | Gaps stay as they are and leave the room to the letters, and buttons go onto a second line (`globals.css`, `button.tsx`) |
+| **A planned recipe** | On a weak signal, a meal's ✓ tapped while its recipe was still on its way waited for that, and was lost if the page was left | The two don't wait for each other (`/api/planned-recipe`, which only gives a recipe to who may see it) |
+| **From page to page on a weak signal** | A page that failed took the place of the one tapped after it: the plan, then the list, and seconds later the plan after all. Right after a tick no other page opened at all until the answer to it was in, and when that failed, what was on the screen gave way to "no signal" | The last tap counts, and a page on the screen stays there while it's asked for again (`whole-page.ts`). One that waits in vain for part of another is loaded whole |
+| **Notices** | One tapped with a finger, "Added to shopping list" say, never went away again, and lay over the row beneath it | It goes at a tap; one with a button on it, when its time is up (`sonner.tsx`) |
+
+---
 *The first audit was read-only: it wrote this report and changed nothing else.*

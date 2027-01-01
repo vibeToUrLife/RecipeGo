@@ -1,8 +1,10 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Check, ChevronDown } from 'lucide-react'
 import type { Room } from '@/lib/db-types'
+import { samePage } from '@/lib/nav-pages'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import {
   DropdownMenu,
@@ -29,7 +31,7 @@ export function RoomSwitcher({ rooms, roomId, invites = 0 }: RoomSwitcherProps) 
   // An explicit prop (even null = personal) wins over the URL-derived value.
   const currentRoomId = roomId !== undefined ? roomId : hookRoomId
   const currentRoom = currentRoomId ? rooms.find((r) => r.id === currentRoomId) : null
-  const currentLabel = currentRoom ? currentRoom.name : t('nav.myRecipes')
+  const currentLabel = currentRoom ? currentRoom.name : t('nav.mine')
 
   return (
     <DropdownMenu>
@@ -47,25 +49,26 @@ export function RoomSwitcher({ rooms, roomId, invites = 0 }: RoomSwitcherProps) 
   )
 }
 
-// Your own recipes, each of your rooms, and the page to manage them: here, and
-// in a phone's menu (MobileMenu).
-export function RoomItems({ rooms, roomId, invites, className }: {
+// What's your own, each of your rooms, and the page to manage them: here, and in
+// a phone's menu (MobileMenu). Each leads to the page they're on, of its own:
+// from your shopping list to the room's.
+export function RoomItems({ rooms, roomId, invites }: {
   rooms: Room[]
   // The one they're in, or null among their own.
   roomId: string | null
   invites: number
-  className?: string
 }) {
   const t = useT()
+  const pathname = usePathname()
   return (
     <>
-      {[{ id: null, name: t('nav.myRecipes') }, ...rooms].map(({ id, name }) => {
+      {[{ id: null, name: t('nav.mine') }, ...rooms].map(({ id, name }) => {
         const active = id === roomId
         return (
           <DropdownMenuItem
             key={id ?? 'mine'}
-            render={<Link href={id ? `/rooms/${id}` : '/?home=1'} />}
-            className={cn('wrap-anywhere', active && 'font-semibold text-primary', className)}
+            render={<Link href={samePage(pathname, id)} />}
+            className={cn('wrap-anywhere', active && 'font-semibold text-primary')}
           >
             {name}
             {active && <Check className="ml-auto size-4" />}
@@ -73,7 +76,7 @@ export function RoomItems({ rooms, roomId, invites, className }: {
         )
       })}
       <DropdownMenuSeparator />
-      <DropdownMenuItem render={<Link href="/rooms" />} className={cn('whitespace-nowrap', className)}>
+      <DropdownMenuItem render={<Link href="/rooms" />} className="whitespace-nowrap">
         {t('nav.manageRooms')}
         <InvitesWaiting n={invites} className="ml-auto" />
       </DropdownMenuItem>

@@ -173,7 +173,7 @@ You'll see `✓ Ready` and a local address. Open **http://localhost:3000** in yo
 
 > **Want to skip email confirmation** (handy while testing)? Supabase → **Authentication → Sign In / Providers → Email** → turn **Confirm email** off. Turn it back on before sharing the app publicly: a room's invites go by email address, so without it anyone could sign up with someone else's and accept theirs.
 
-**Try the features:** Add a recipe (＋ Add) or import one from a URL → open it and use the **＋ / –** servings stepper to scale ingredients → **🛒 Add ingredients to shopping list** → add a second recipe and watch duplicates merge by aisle → check items off as you shop → open **Ingredients** and pick something you have at home, to see what you can cook with it.
+**Try the features:** Tap **Add sample recipes**, type one in (**Add recipe**) or import one from a URL → open it and use the **＋ / –** servings stepper to scale ingredients → put it on the **plan** for today, and start cooking from the top of your recipes → **Add ingredients to shopping list** → add a second recipe and watch duplicates merge by aisle → check items off as you shop → open **Ingredients** and pick something you have at home, to see what you can cook with it.
 
 ---
 

@@ -1,28 +1,28 @@
 'use client'
-import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { toast } from 'sonner'
-import { House, Minus, Plus, Share, Trash2, WifiOff } from 'lucide-react'
+import { Check, House, Minus, Plus, Share, Trash2, WifiOff, X } from 'lucide-react'
+import { AddItemForm, MAX_ITEM_NAME, type NewItem } from '@/components/add-item-form'
 import { useAtHomeText } from '@/components/at-home'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useT } from '@/components/i18n-provider'
 import { AppleIcon, BasketIcon } from '@/components/icons'
 import type { ShoppingListRow } from '@/lib/data/shopping'
-import type { Unit } from '@/lib/types'
-import { findStackTarget, stackedTotal } from '@/lib/stack'
+import { findStackTarget, stackedTotal, stepped } from '@/lib/stack'
 import { AISLE_ORDER, categorizeIngredient } from '@/lib/aisles'
-import { UNIT_GROUPS } from '@/lib/unit-options'
 import { attempt } from '@/lib/attempt'
 import { useRequest } from '@/lib/use-request'
 import { catchUp } from '@/lib/catch-up'
 import { isComposing } from '@/lib/ime'
 import { listPath } from '@/lib/nav-pages'
+import { countedIn, withMeasure } from '@/lib/recipe/ingredient-text'
 import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import { listAmount } from '@/lib/units'
-import { uuid } from '@/lib/uuid'
+import { useSunk } from '@/lib/use-sunk'
 import { fmtQty, shoppingListText } from '@/lib/shopping-text'
 import type { HomeThing } from '@/lib/cook/match'
 import { keepForOffline, keepNow, keepOnceSettled, sendTick, sendUnsentTicks, ticksSettled, unsentTicks, useOnline, useSentTicks, useUnsentTicks } from '@/lib/offline-list'
-import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
+import { toggleItemAction, removeItemAction, completeShoppingAction, clearShoppingListAction, addShoppingItemAction, stepItemQuantityAction, updateItemQuantityAction, updateItemNameAction } from '@/app/shopping-list/actions'
 import { usedUpAction } from '@/app/cook/actions'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -55,13 +55,14 @@ const STALE_MS = 60_000
 const NOTHING = new Map<string, HomeThing[]>()
 
 // The tick, the name, the amount, its unit and ✕ stand in the same columns all
-// down the list, whichever aisle a row is in. The amount's and the unit's are as
-// wide as the widest there is on the list, and the name has the rest.
-const COLUMNS = 'grid grid-cols-(--columns) gap-x-2 [--columns:auto_minmax(0,1fr)_auto_auto_auto]'
+// down the list, whichever aisle a row is in, and among what's bought too. The
+// amount's and the unit's are as wide as the widest there is on the list, and the
+// name has the rest. On a phone a unit in two words, to taste, is on two lines.
+const COLUMNS = 'grid grid-cols-(--columns) gap-x-2 [--columns:auto_minmax(0,1fr)_auto_auto_auto] @max-[24rem]:gap-x-1.5 @max-[24rem]:[--columns:auto_minmax(0,1fr)_auto_fit-content(2.25rem)_auto]'
 // A part of the list, down to a row, that keeps to the list's columns.
 const IN_COLUMNS = 'col-span-full grid grid-cols-subgrid'
 // In a browser too old for that, each row has columns of its own.
-const ROW = `${IN_COLUMNS} gap-x-2 not-supports-[grid-template-columns:subgrid]:grid-cols-(--columns)`
+const ROW = `${IN_COLUMNS} gap-x-2 @max-[24rem]:gap-x-1.5 not-supports-[grid-template-columns:subgrid]:grid-cols-(--columns)`
 
 export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, renderedAt }: {
   items: ShoppingListRow[]
@@ -92,6 +93,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
   )
   const unsent = items.filter((i) => i.id in waiting).length
   const anyWaiting = Object.keys(waiting).length > 0
+  const list = useRef<HTMLDivElement>(null)
   const [optimistic, setOptimistic] = useOptimistic(shown)
   const [stocked, usedUp] = useOptimistic(atHome, (now, gone: HomeThing) =>
     new Map([...now].map(([name, things]) => [name, things.filter((thing) => thing.names[0] !== gone.names[0])])))
@@ -157,57 +159,24 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     wasOnline.current = online
   }, [online])
 
-  // Add-item form state
-  const [typed, setTyped] = useState({ name: '', qty: '' })
-  const [unit, setUnit] = useState('')
-  const [kind, setKind] = useState<'food' | 'other'>('food')
-  const [adding, setAdding] = useState(false)
-  const addingRef = useRef(false) // synchronous guard against double-submit
-
-  function submitAdd() {
-    const v = typed.name.trim()
-    if (!v) return // empty: nothing to add (silent)
-    if (addingRef.current) {
-      // re-entrant (e.g. Enter mashed while the previous add is in flight)
-      toast.info(t('shop.stillAdding'))
-      return
-    }
-    if (v.length > 200) {
-      toast.error(t('shop.nameTooLong'))
-      return
-    }
-    const q = typed.qty.trim() === '' ? null : Number(typed.qty)
-    if (q !== null && (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) {
-      toast.error(t('shop.badQty'))
-      return
-    }
-    addingRef.current = true
-    setAdding(true)
-    const u = (unit === '' ? null : unit) as Unit
-    const isFood = kind === 'food'
-    // clear the text fields right away so the next item can be typed immediately
-    setTyped({ name: '', qty: '' })
-    const optimisticRow: ShoppingListRow = {
+  async function addItem({ id, name, quantity, unit, isFood }: NewItem) {
+    const item: ShoppingListRow = {
       // The one it's saved under too: ticked, changed or taken off before it has
       // been, which takes a moment on a weak signal, it's the same item.
-      id: uuid(),
-      name: v,
-      total_quantity: q,
-      unit: u,
-      category: isFood ? categorizeIngredient(v) : 'Other',
+      id,
+      name,
+      total_quantity: quantity,
+      unit,
+      category: isFood ? categorizeIngredient(name) : 'Other',
       checked: false,
       source_recipe_ids: [],
       is_food: isFood,
       room_id: rid,
     }
-    start(async () => {
-      setOptimistic((prev) => stackInto(prev, optimisticRow)) // shows instantly, stacking duplicates
-      const added = await attempt(() => addShoppingItemAction(rid, { id: optimisticRow.id, name: v, isFood, quantity: q, unit: u }), t('shop.addFailed'))
-      addingRef.current = false
-      setAdding(false)
-      // Put back what was typed, unless the next item is being typed already.
-      if (!added) setTyped((now) => (now.name || now.qty ? now : typed))
-    })
+    return new Promise<boolean>((done) => start(async () => {
+      setOptimistic((prev) => stackInto(prev, item)) // shows instantly, stacking duplicates
+      done(!!(await attempt(() => addShoppingItemAction(rid, { id, name, isFood, quantity, unit }), t('shop.addFailed'), t('shop.addUnsure'))))
+    }))
   }
 
   // A tick is sent straight away; with no signal it waits on this phone.
@@ -265,6 +234,13 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     })
   }
 
+  function stepQuantity(id: string, by: 1 | -1) {
+    start(async () => {
+      setOptimistic((prev) => prev.map((i) => (i.id === id ? { ...i, total_quantity: stepped(i.total_quantity, by) } : i)))
+      await attempt(() => stepItemQuantityAction(id, by), t('shop.qtyUpdateFailed'))
+    })
+  }
+
   function renameRow(id: string, name: string) {
     start(async () => {
       // Mirror the server's re-filing so the row moves to its new aisle at once
@@ -298,23 +274,60 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     }
   }
 
+  const ticked = optimistic.filter((i) => i.checked).map((i) => i.id)
+  const left = optimistic.length - ticked.length
+  // What's bought stands at the bottom, for what's left to be seen at a glance.
+  // One just ticked stays where it is for a moment yet (see useSunk).
+  const sunk = useSunk(ticked, list)
+  const bought = sunk.flatMap((id) => optimistic.find((i) => i.id === id) ?? [])
+  const toBuy = optimistic.filter((i) => !sunk.includes(i.id))
+  const food = toBuy.filter((i) => i.is_food)
+  const daily = toBuy.filter((i) => !i.is_food)
+  const byAisle = AISLE_ORDER
+    .map((aisle) => ({ aisle, rows: food.filter((i) => i.category === aisle) }))
+    .filter((g) => g.rows.length > 0)
+  const digits = Math.max(...optimistic.map((i) => fmtQty(i.total_quantity).length))
+
   function renderRow(row: ShoppingListRow) {
-    const things = row.is_food ? stocked.get(row.name) ?? [] : []
+    const down = sunk.includes(row.id)
+    // Bought, it's no longer a question what there is of it at home.
+    const things = row.is_food && !down ? stocked.get(row.name) ?? [] : []
+    // 牛奶（盒） is 牛奶, in 盒.
+    const counted = countedIn({ name: row.name, quantity: row.total_quantity, unit: row.unit })
     return (
-      <li key={row.id} className={cn(ROW, 'items-center border-b py-2 text-sm')}>
-        <Checkbox checked={row.checked} onCheckedChange={() => toggle(row)} aria-label={row.name} />
-        <div>
-          <NameEditor row={row} onCommit={renameRow} />
-          {row.source_recipe_ids.length > 1 && (
+      <li key={row.id} data-place={row.id} className={cn(ROW, 'min-h-13 items-center border-b py-0.5 mouse:min-h-0 mouse:py-2')}>
+        {/* Easily hit: as tall as its row, and as wide as the page's edge. */}
+        <Checkbox
+          checked={row.checked}
+          onCheckedChange={() => toggle(row)}
+          aria-label={row.name}
+          className="after:-inset-y-3.5 after:-right-1.75 after:-left-4 mouse:after:-inset-2"
+        />
+        {/* Where the letters are big and the screen isn't, on a line of its own. */}
+        <div className="@max-[16.5rem]:col-[2/-1]">
+          <NameEditor
+            name={counted?.name ?? row.name}
+            done={row.checked}
+            // Unless it's typed with what it's counted in now: 牛奶（瓶）.
+            onCommit={(name) => renameRow(row.id, counted && !countedIn({ name, quantity: 1, unit: null }) ? withMeasure(name, counted.measure) : name)}
+          />
+          {row.source_recipe_ids.length > 1 && !down && (
             <p className="px-1 text-xs text-muted-foreground">{t('shop.merged', { n: row.source_recipe_ids.length })}</p>
           )}
         </div>
-        <QtyEditor row={row} onCommit={setQuantity} />
-        <span className="text-muted-foreground">{row.unit && t('unit.' + row.unit)}</span>
-        <button type="button" onClick={() => removeRow(row.id)} aria-label={t('shop.removeItem', { item: row.name })} className="relative pl-1 text-muted-foreground after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-destructive">✕</button>
+        {down ? <span className="text-center text-sm text-muted-foreground @max-[16.5rem]:col-start-3">{fmtQty(row.total_quantity)}</span> : <QtyEditor row={row} onCommit={setQuantity} onStep={stepQuantity} />}
+        <span className="text-sm text-muted-foreground">{row.unit ? t('unit.' + row.unit) : counted?.measure}</span>
+        <button
+          type="button"
+          onClick={() => removeRow(row.id)}
+          aria-label={t('shop.removeItem', { item: row.name })}
+          className="relative -mr-1.5 grid size-7 place-items-center text-muted-foreground after:absolute after:-inset-2 hover:text-destructive mouse:size-5 mouse:after:-inset-1.5"
+        >
+          <X className="size-4.5 mouse:size-4" />
+        </button>
         {/* On a line of its own: on a phone there's little room beside the amount. */}
         {things.length > 0 && (
-          <div className="col-[2/-1] pt-1 pl-1">
+          <div className="col-[2/-1] pt-1.5 pb-2 pl-1 mouse:pt-1 mouse:pb-0">
             <AtHomeMark row={row} things={things} onSkip={() => removeRow(row.id)} onUsedUp={takeFromHome} />
           </div>
         )}
@@ -322,18 +335,10 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
     )
   }
 
-  const checkedCount = optimistic.filter((i) => i.checked).length
-  const foodItems = optimistic.filter((i) => i.is_food)
-  const dailyItems = optimistic.filter((i) => !i.is_food)
-  const byAisle = AISLE_ORDER
-    .map((aisle) => ({ aisle, rows: foodItems.filter((i) => i.category === aisle) }))
-    .filter((g) => g.rows.length > 0)
-  const digits = Math.max(...optimistic.map((i) => fmtQty(i.total_quantity).length))
-
   return (
     // data-shopping-list: how the service worker knows a page with the list in
     // it, to keep for offline, from one that failed.
-    <div className="space-y-5" data-shopping-list>
+    <div className="@container space-y-3 lg:space-y-5" data-shopping-list>
       {(!online || unsent > 0) && (
         <p role="status" className="flex items-start gap-2 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
           <WifiOff className="mt-0.5 size-4 shrink-0" />
@@ -341,68 +346,7 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
         </p>
       )}
 
-      {/* Add an extra item (name + optional quantity/unit + food/daily) */}
-      <div className="rounded-xl border border-dashed p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={typed.name}
-            onChange={(e) => setTyped({ ...typed, name: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isComposing(e)) {
-                e.preventDefault()
-                submitAdd()
-              }
-            }}
-            placeholder={t('shop.addPlaceholder')}
-            aria-label={t('shop.itemName')}
-            className="min-w-[10rem] flex-1"
-          />
-          <Input
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="any"
-            value={typed.qty}
-            onChange={(e) => setTyped({ ...typed, qty: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isComposing(e)) {
-                e.preventDefault()
-                submitAdd()
-              }
-            }}
-            placeholder={t('form.qty')}
-            aria-label={t('shop.quantityAria')}
-            className="w-20"
-          />
-          <select
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            aria-label={t('shop.unitAria')}
-            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            <option value="">{t('form.unit')}</option>
-            {UNIT_GROUPS.map((g) => (
-              <optgroup key={g.label} label={t('unitGroup.' + g.label)}>
-                {g.units.map((u) => (
-                  <option key={u} value={u}>{t('unit.' + u)}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as 'food' | 'other')}
-            aria-label={t('shop.itemTypeAria')}
-            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            <option value="food">{t('shop.food')}</option>
-            <option value="other">{t('shop.daily')}</option>
-          </select>
-          <Button type="button" onClick={submitAdd} disabled={adding} className="shrink-0">
-            <Plus className="size-4" /> {adding ? t('shop.adding') : t('common.add')}
-          </Button>
-        </div>
-      </div>
+      <AddItemForm onAdd={addItem} isListed={(id) => items.some((i) => i.id === id)} />
 
       {optimistic.length === 0 ? (
         <div className="rounded-xl border border-dashed p-10 text-center">
@@ -414,50 +358,54 @@ export function ShoppingListView({ items, atHome = NOTHING, roomId, userId, rend
       ) : (
         <>
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">{t('shop.checkedOf', { checked: checkedCount, total: optimistic.length })}</p>
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="xs" onClick={share} disabled={checkedCount === optimistic.length}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <p className="text-sm text-muted-foreground">{left > 0 ? t('shop.left', { n: left }) : t('shop.allBought')}</p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button type="button" variant="outline" size="xs" onClick={share} disabled={left === 0}>
                   <Share /> {t('shop.share')}
                 </Button>
                 <ClearAllButton count={optimistic.length} inRoom={!!rid} onConfirm={clearAll} />
               </div>
             </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full bg-secondary transition-all"
-                style={{ width: `${Math.round((checkedCount / optimistic.length) * 100)}%` }}
+                style={{ width: `${Math.round((ticked.length / optimistic.length) * 100)}%` }}
               />
             </div>
           </div>
 
-          <div className={cn(COLUMNS, 'gap-y-5')} style={{ '--digits': digits } as CSSProperties}>
-            {foodItems.length > 0 && (
-              <div className={cn(IN_COLUMNS, 'gap-y-4')}>
-                <h2 className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><AppleIcon className="size-5" />{t('shop.foodHeading')}</h2>
+          <div ref={list} className={cn(COLUMNS, 'gap-y-4 [overflow-anchor:none]')} style={{ '--digits': digits } as CSSProperties}>
+            {food.length > 0 && (
+              <div className={cn(IN_COLUMNS, 'gap-y-3')}>
+                <h2 data-place="food" className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><AppleIcon className="size-5" />{t('shop.foodHeading')}</h2>
                 {byAisle.map((group) => (
                   <section key={group.aisle} className={IN_COLUMNS}>
-                    <h3 className="col-span-full mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('aisle.' + group.aisle)}</h3>
+                    <h3 data-place={group.aisle} className="col-span-full text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t('aisle.' + group.aisle)}</h3>
                     <ul className={IN_COLUMNS}>{group.rows.map(renderRow)}</ul>
                   </section>
                 ))}
               </div>
             )}
 
-            {dailyItems.length > 0 && (
-              <div className={cn(IN_COLUMNS, 'gap-y-1')}>
-                <h2 className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><BasketIcon className="size-5" />{t('shop.dailyHeading')}</h2>
-                <ul className={IN_COLUMNS}>{dailyItems.map(renderRow)}</ul>
+            {daily.length > 0 && (
+              <div className={IN_COLUMNS}>
+                <h2 data-place="daily" className="col-span-full flex items-center gap-2 font-serif text-lg text-primary"><BasketIcon className="size-5" />{t('shop.dailyHeading')}</h2>
+                <ul className={IN_COLUMNS}>{daily.map(renderRow)}</ul>
               </div>
             )}
-          </div>
 
-          {checkedCount > 0 && (
-            // Too long for one line on a narrow phone.
-            <Button type="button" onClick={complete} className="h-auto min-h-8 max-w-full py-1 whitespace-normal">
-              {t('shop.done', { n: checkedCount })}
-            </Button>
-          )}
+            {(ticked.length > 0 || bought.length > 0) && (
+              <section className={IN_COLUMNS}>
+                <div data-place="bought" className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pt-2">
+                  <h2 className="mr-auto font-serif text-lg text-primary">{t('shop.bought', { n: ticked.length })}</h2>
+                  <Button type="button" onClick={complete} disabled={ticked.length === 0}><Check /> {t('shop.done')}</Button>
+                  <p className="w-full text-sm text-muted-foreground">{t('shop.doneHint')}</p>
+                </div>
+                <ul className={IN_COLUMNS}>{bought.map(renderRow)}</ul>
+              </section>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -505,16 +453,16 @@ function AtHomeMark({ row, things, onSkip, onUsedUp }: {
       <DropdownMenuTrigger
         aria-label={`${row.name}: ${says}`}
         className={cn(
-          'flex max-w-full items-center gap-1 rounded-2xl bg-accent/25 px-2 py-1 text-left text-xs font-medium wrap-anywhere text-foreground hover:bg-accent/40',
+          'relative flex min-h-8 max-w-full items-center gap-1.5 rounded-2xl bg-accent/25 px-2.5 py-1 text-left text-[0.8125rem] font-medium wrap-anywhere text-foreground after:absolute after:-inset-y-1.5 after:inset-x-0 hover:bg-accent/40 mouse:min-h-0 mouse:gap-1 mouse:px-2 mouse:text-xs',
           row.checked && 'bg-muted text-muted-foreground',
         )}
       >
-        <House className="size-3 shrink-0" /> {says}
+        <House className="size-3.5 shrink-0 mouse:size-3" /> {says}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-auto max-w-(--available-width)">
-        <DropdownMenuItem className="py-2" onClick={onSkip}>{t('shop.dontBuy')}</DropdownMenuItem>
+        <DropdownMenuItem onClick={onSkip}>{t('shop.dontBuy')}</DropdownMenuItem>
         {things.map((thing) => (
-          <DropdownMenuItem key={thing.names[0]} className="py-2" onClick={() => onUsedUp(thing)}>
+          <DropdownMenuItem key={thing.names[0]} onClick={() => onUsedUp(thing)}>
             {things.length === 1 ? t('shop.usedUp') : t('shop.usedUpOne', { name: thing.name })}
           </DropdownMenuItem>
         ))}
@@ -526,51 +474,25 @@ function AtHomeMark({ row, things, onSkip, onUsedUp }: {
 // Click-to-edit name for a row: the name reads as text until you click it, then
 // becomes a field. Commits on blur or Enter; Escape reverts. Same validation the
 // add-item form applies, so a rename can't produce a row the form couldn't.
-function NameEditor({
-  row,
-  onCommit,
-}: {
-  row: ShoppingListRow
-  onCommit: (id: string, name: string) => void
-}) {
+function NameEditor({ name, done, onCommit }: { name: string; done: boolean; onCommit: (name: string) => void }) {
   const t = useT()
   const [editing, setEditing] = useState(false)
-  const [val, setVal] = useState(row.name)
-  // Re-sync the field when the stored name changes elsewhere (a revalidation, or
-  // a rejected edit being reverted).
-  const [synced, setSynced] = useState(row.name)
+  // What's typed over it stays as it is, whatever someone else makes of the name
+  // meanwhile.
+  const [typed, setTyped] = useState<string | null>(null)
   // Escape has to beat the blur it triggers: the reverted value is still a
-  // pending state update by the time commit() reads `val`, so flag it in a ref.
+  // pending state update by the time commit() reads it, so flag it in a ref.
   const escaped = useRef(false)
-
-  if (synced !== row.name) {
-    setSynced(row.name)
-    setVal(row.name)
-  }
 
   function commit() {
     setEditing(false)
-    if (escaped.current) {
-      escaped.current = false
-      setVal(row.name)
-      return
-    }
-    const clean = val.trim()
-    if (!clean) {
-      setVal(row.name)
-      toast.error(t('shop.enterName'))
-      return
-    }
-    if (clean.length > 200) {
-      setVal(row.name)
-      toast.error(t('shop.nameTooLong'))
-      return
-    }
-    if (clean === row.name) {
-      setVal(row.name) // normalise display (trims stray whitespace)
-      return
-    }
-    onCommit(row.id, clean)
+    setTyped(null)
+    const clean = escaped.current || typed === null ? name : typed.trim()
+    escaped.current = false
+    const failure = !clean ? 'shop.enterName' : clean.length > MAX_ITEM_NAME ? 'shop.nameTooLong' : null
+    if (clean === name) return // the same, but for spaces around it
+    if (failure) toast.error(t(failure))
+    else onCommit(clean)
   }
 
   if (!editing) {
@@ -580,11 +502,11 @@ function NameEditor({
         onClick={() => setEditing(true)}
         title={t('shop.editName')}
         className={cn(
-          'cursor-text rounded px-1 py-0.5 text-left wrap-anywhere hover:bg-muted',
-          row.checked && 'text-muted-foreground line-through',
+          'min-h-11 min-w-11 max-w-full cursor-text rounded px-1 py-1 text-left leading-snug wrap-anywhere hover:bg-muted mouse:min-h-0 mouse:py-0.5 mouse:text-sm',
+          done && 'text-muted-foreground line-through',
         )}
       >
-        {row.name}
+        {name}
       </button>
     )
   }
@@ -592,8 +514,8 @@ function NameEditor({
   return (
     <Input
       autoFocus
-      value={val}
-      onChange={(e) => setVal(e.target.value)}
+      value={typed ?? name}
+      onChange={(e) => setTyped(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !isComposing(e)) {
@@ -605,108 +527,107 @@ function NameEditor({
         }
       }}
       aria-label={t('shop.editName')}
-      className="h-7 px-2 py-0"
+      enterKeyHint="done"
+      className="px-2 mouse:h-7 mouse:px-2 mouse:py-0"
     />
   )
+}
+
+// What's typed as an amount: null for none of it, undefined for what isn't one.
+function amountIn(typed: string): number | null | undefined {
+  if (!typed.trim()) return null
+  const q = Number(typed)
+  return Number.isFinite(q) && q >= 0 && q <= MAX_QUANTITY ? listAmount(q) : undefined
 }
 
 // Inline, editable quantity for a row. Commits on blur or Enter; Escape reverts.
 // An empty field clears the quantity (unspecified). − and + either side step it
 // by one and save straight away; they stand in for the browser's own spin
 // arrows, which are hidden. The field is as wide as the longest amount on the
-// list needs (--digits, set there), or that would show with its end cut off. On
-// a screen under 320 px wide the name needs the room that − and + take.
+// list needs (--digits, set there), and the one being typed, or that would show
+// with its end cut off. On a narrow screen, or with big letters, the name needs
+// the room they'd take.
 function QtyEditor({
   row,
   onCommit,
+  onStep,
 }: {
   row: ShoppingListRow
   onCommit: (id: string, quantity: number | null) => void
+  onStep: (id: string, by: 1 | -1) => void
 }) {
   const t = useT()
-  const [val, setVal] = useState(fmtQty(row.total_quantity))
-  // Re-sync the field when the row's quantity changes elsewhere (stacking a
-  // duplicate, a server revalidation, or reverting a rejected edit).
-  const [synced, setSynced] = useState(row.total_quantity)
-  if (synced !== row.total_quantity) {
-    setSynced(row.total_quantity)
-    setVal(fmtQty(row.total_quantity))
-  }
+  const box = useRef<HTMLInputElement>(null)
+  const stored = row.total_quantity
+  // What's typed over it stays as it is, whatever someone else makes of the
+  // amount meanwhile.
+  const [typed, setTyped] = useState<string | null>(null)
+  const escaped = useRef(false) // as in NameEditor
+  const read = typed === null ? stored : amountIn(typed)
+  const shown = read === undefined ? stored : read
+  // What the box can't read as a number at all, 2e or 1..5, it gives as ''.
+  const isUnread = () => !!box.current?.validity.badInput
 
   function commit() {
-    const raw = val.trim()
-    const q = raw === '' ? null : Number(raw)
-    if (q !== null && (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) {
-      setVal(fmtQty(row.total_quantity)) // reject invalid input, restore stored value
-      toast.error(t('shop.badQty'))
-      return
-    }
-    const next = q === null ? null : listAmount(q)
-    if (next === row.total_quantity) {
-      setVal(fmtQty(row.total_quantity)) // normalise display (e.g. "3.0" -> "3")
-      return
-    }
-    onCommit(row.id, next)
+    const bad = read === undefined || isUnread()
+    const wanted = bad || escaped.current ? stored : read
+    if (bad && !escaped.current) toast.error(t('shop.badQty'))
+    escaped.current = false
+    setTyped(null)
+    // By hand too, as React hears nothing of what the box couldn't read.
+    if (box.current) box.current.value = fmtQty(wanted)
+    if (wanted !== stored) onCommit(row.id, wanted)
   }
 
   // Step from what the field shows, so a tap straight after typing counts from
-  // the typed number. − stops at 1 (✕ removes an item); an unspecified quantity
-  // can only go up, to 1.
-  const typed = val.trim() === '' ? null : Number(val)
-  const shown = typed === null || (Number.isFinite(typed) && typed >= 0 && typed <= MAX_QUANTITY)
-    ? typed
-    : row.total_quantity
-
-  function step(delta: 1 | -1) {
-    const next = listAmount(Math.min(MAX_QUANTITY, Math.max(1, (shown ?? 0) + delta)))
-    setVal(fmtQty(next))
-    onCommit(row.id, next)
+  // the typed number.
+  function step(by: 1 | -1) {
+    setTyped(null)
+    if (typed === null || isUnread()) onStep(row.id, by)
+    else onCommit(row.id, stepped(shown, by))
   }
 
   return (
-    <span className="flex items-center gap-1 text-muted-foreground">
-      <Button
-        type="button"
-        variant="outline"
-        size="icon-sm"
-        className="max-[319px]:hidden"
-        onClick={() => step(-1)}
-        disabled={shown === null || shown <= 1}
-        aria-label={t('shop.decQtyAria')}
-      >
-        <Minus />
-      </Button>
-      <Input
+    <span className="flex h-10 rounded-lg border border-input @max-[16.5rem]:col-start-3 bg-background text-muted-foreground focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 mouse:h-7 dark:bg-input/30">
+      <StepButton onClick={() => step(-1)} disabled={shown === null || shown <= 1} label={t('shop.decQtyAria')}><Minus /></StepButton>
+      <input
+        ref={box}
         type="number"
         inputMode="decimal"
         min="0"
         step="any"
-        value={val}
-        onChange={(e) => setVal(e.target.value)}
+        value={typed ?? fmtQty(stored)}
+        onChange={(e) => setTyped(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !isComposing(e)) {
             e.preventDefault()
             e.currentTarget.blur()
           } else if (e.key === 'Escape' && !isComposing(e)) {
-            setVal(fmtQty(row.total_quantity))
+            escaped.current = true
             e.currentTarget.blur()
           }
         }}
         aria-label={t('shop.editQtyAria')}
-        className="h-7 w-[max(3rem,calc(var(--digits)*1ch+0.75rem))] [appearance:textfield] px-1 py-0 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        enterKeyHint="done"
+        // No longer than the longest there can be: 99999.99.
+        style={{ '--typed': Math.min(typed?.length ?? 0, 8) } as CSSProperties}
+        className="-my-0.75 h-11 w-[max(--spacing(11),calc(max(var(--digits),var(--typed))*1ch+--spacing(2)))] mouse:w-[max(--spacing(9),calc(max(var(--digits),var(--typed))*1ch+--spacing(2)))] [appearance:textfield] mouse:my-0 mouse:h-auto bg-transparent text-center text-base text-foreground outline-none @max-[21rem]:min-w-12 mouse:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      <Button
-        type="button"
-        variant="outline"
-        size="icon-sm"
-        className="max-[319px]:hidden"
-        onClick={() => step(1)}
-        disabled={shown !== null && shown >= MAX_QUANTITY}
-        aria-label={t('shop.incQtyAria')}
-      >
-        <Plus />
-      </Button>
+      <StepButton onClick={() => step(1)} disabled={shown !== null && shown >= MAX_QUANTITY} label={t('shop.incQtyAria')}><Plus /></StepButton>
     </span>
+  )
+}
+
+// The box around the two is 40px high, and so wide is each of them; a little
+// over its edges, they're 44.
+function StepButton({ label, ...button }: { label: string } & Pick<ComponentProps<'button'>, 'onClick' | 'disabled' | 'children'>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className="relative grid w-10 place-items-center rounded-lg outline-none after:absolute after:inset-x-0 after:-inset-y-1 first:after:-left-1 last:after:-right-1 hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground disabled:opacity-40 @max-[21rem]:hidden mouse:w-7 [&_svg]:size-4.5 mouse:[&_svg]:size-3.5"
+      {...button}
+    />
   )
 }

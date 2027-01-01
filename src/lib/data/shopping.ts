@@ -3,7 +3,7 @@ import { createClient } from '@/utils/supabase/server'
 import { getRecipe } from '@/lib/data/recipes'
 import { scaleIngredients } from '@/lib/scaling'
 import { mergeIngredients } from '@/lib/merge'
-import { findStackTarget } from '@/lib/stack'
+import { findStackTarget, stepped } from '@/lib/stack'
 import { convert } from '@/lib/units'
 import { homeRows, isNoFood } from '@/lib/cook/at-home'
 import { isStaple, needsOf } from '@/lib/cook/food'
@@ -58,13 +58,15 @@ export interface ListAddition {
 export async function addToList(roomId: string | null, additions: ListAddition[]): Promise<void> {
   if (additions.length === 0) return
   const supabase = await createClient()
-  const q = supabase.from('shopping_list_items').select('name, unit, total_quantity, is_food').eq('checked', false)
+  const q = supabase.from('shopping_list_items').select('id, checked, name, unit, total_quantity, is_food')
   const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null))
   if (error) throw error
-  const rows = (data ?? []) as Pick<ShoppingListRow, 'name' | 'unit' | 'total_quantity' | 'is_food'>[]
+  const rows = (data ?? []) as Pick<ShoppingListRow, 'id' | 'checked' | 'name' | 'unit' | 'total_quantity' | 'is_food'>[]
 
-  const items = additions.map((a) => {
-    const kind = rows.filter((r) => r.is_food === a.isFood).map((r) => ({ name: r.name, unit: r.unit, totalQuantity: r.total_quantity }))
+  // One that's there by its own id is sent again, as the answer to the first time
+  // got lost.
+  const items = additions.filter((a) => !a.id || rows.every((r) => r.id !== a.id)).map((a) => {
+    const kind = rows.filter((r) => !r.checked && r.is_food === a.isFood).map((r) => ({ name: r.name, unit: r.unit, totalQuantity: r.total_quantity }))
     const onto = kind[findStackTarget(kind, a)]
     const converted = onto && onto.unit !== a.unit && a.quantity !== null
     return {
@@ -77,6 +79,7 @@ export async function addToList(roomId: string | null, additions: ListAddition[]
       source_recipe_ids: a.recipeIds,
     }
   })
+  if (items.length === 0) return
   const { error: addError } = await supabase.rpc('add_to_shopping_list', { p_room: roomId, p_items: items })
   if (addError) throw addError
 }
@@ -226,6 +229,25 @@ export async function setItemChecked(id: string, checked: boolean): Promise<bool
 // "unspecified" (the amount is hidden); the unit is left unchanged.
 export async function setItemQuantity(id: string, quantity: number | null): Promise<boolean> {
   return changeItem(id, { total_quantity: quantity })
+}
+
+// One more of an item, or one less, than there is by now: two people pressing +
+// at the same moment add two. So it's only changed from what it was read as, and
+// read again where someone else was quicker.
+export async function stepItemQuantity(id: string, by: 1 | -1): Promise<boolean> {
+  const supabase = await createClient()
+  for (let tries = 0; tries < 10; tries++) {
+    const { data, error } = await supabase.from('shopping_list_items').select('total_quantity').eq('id', id).maybeSingle()
+    if (error) throw error
+    if (!data) return false
+    const was = data.total_quantity as number | null, next = stepped(was, by)
+    if (next === was) return true
+    const change = supabase.from('shopping_list_items').update({ total_quantity: next }).eq('id', id)
+    const { data: changed, error: failed } = await (was === null ? change.is('total_quantity', null) : change.eq('total_quantity', was)).select('id')
+    if (failed) throw failed
+    if (changed.length > 0) return true
+  }
+  throw new Error('The amount changes too fast')
 }
 
 // Rename an item already on the list. A food row is re-filed into whichever

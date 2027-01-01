@@ -14,8 +14,9 @@ const back = () => {
 }
 
 // Persists which "collection" the user is viewing — a room id, or "personal" —
-// so opening the site fresh returns them there (see lib/last-collection.ts). Set
-// client-side because server components can't write cookies; read server-side.
+// so opening the site fresh returns them there (see lib/last-collection.ts). On
+// every page of a room's, and all but a recipe's of your own. Set client-side
+// because server components can't write cookies; read server-side.
 export function RememberCollection({ value }: { value: string }) {
   useEffect(() => {
     remember(value)

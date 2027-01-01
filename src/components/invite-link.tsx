@@ -4,7 +4,7 @@ import { roomLinkAction, stopRoomLinkAction } from '@/app/rooms/actions'
 import { ConfirmButton } from '@/components/confirm-dialog'
 import { LinkIcon } from '@/components/icons'
 import { useT } from '@/components/i18n-provider'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { attempt } from '@/lib/attempt'
 import { useRequest } from '@/lib/use-request'
 import type { RoomLink } from '@/lib/db-types'
@@ -62,7 +62,7 @@ export function InviteLink({ room, link }: { room: { id: string; name: string };
     <div className="space-y-3">
       <p className="text-sm">{t('invite.linkIntro')}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={pending} onClick={send}>
+        <Button type="button" className={GROWS} disabled={pending} onClick={send}>
           <LinkIcon />
           {t('invite.sendLink')}
         </Button>

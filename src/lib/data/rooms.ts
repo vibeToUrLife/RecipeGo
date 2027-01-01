@@ -11,12 +11,12 @@ export async function listMyRooms(): Promise<Room[]> {
   return data ?? []
 }
 
-export async function getRoom(id: string): Promise<Room | null> {
+export const getRoom = cache(async (id: string): Promise<Room | null> => {
   const s = await createClient()
   const { data, error } = await s.from('rooms').select('*').eq('id', id).maybeSingle()
   if (error) throw error
   return data ?? null
-}
+})
 
 export async function createRoom(name: string): Promise<string> {
   const s = await createClient()

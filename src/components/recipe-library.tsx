@@ -1,8 +1,9 @@
 'use client'
 import { useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import type { LibraryRecipe } from '@/lib/db-types'
+import { AddSamplesButton } from '@/components/add-samples-button'
 import { RecipeCard } from '@/components/recipe-card'
 import { RecipeFilterChips } from '@/components/recipe-filter-chips'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ import { useKeptLook } from '@/lib/kept-look'
 import { looks } from '@/lib/recipe/last-look'
 import { pinnedHeight } from '@/lib/pinned-height'
 import { useScrollKept } from '@/lib/use-scroll-kept'
+import { cn } from '@/lib/utils'
 
 // The header above changes height only when the window does: from lg up it holds
 // other things. On the server, a phone's: 61px.
@@ -39,10 +41,13 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
 
   if (recipes.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed p-10 text-center">
+      <div className="rounded-xl border border-dashed px-5 py-10 text-center">
         <p className="text-lg">{t('home.noRecipes')}</p>
-        <p className="mb-4 text-sm text-muted-foreground">{t('home.noRecipesHint')}</p>
-        <Button asChild><Link href={addHref}>＋ {t('home.addRecipe')}</Link></Button>
+        <p className="mt-1 mb-5 text-[0.9375rem] text-muted-foreground">{t('home.noRecipesHint')}</p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button asChild><Link href={addHref}><Plus /> {t('home.addRecipe')}</Link></Button>
+          {!roomId && <AddSamplesButton />}
+        </div>
       </div>
     )
   }
@@ -55,27 +60,39 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
           so at rest nothing moves. */}
       <div
         style={{ top }}
-        className="sticky z-10 -mx-4 -mt-2 mb-2 flex items-center justify-between gap-2 bg-background/80 px-4 py-2 backdrop-blur"
+        className="@container sticky z-10 -mx-4 -mt-2 mb-2 bg-background/80 px-4 py-2 backdrop-blur"
       >
-        <div className="relative min-w-0 flex-1 sm:max-w-sm">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input placeholder={t('home.searchPlaceholder')} value={q} onChange={(e) => setLook({ ...look, q: e.target.value })} className={q ? 'px-8' : 'pl-8'} />
-          {q && (
-            <button
-              type="button"
-              aria-label={t('common.clear')}
-              onClick={() => setLook({ ...look, q: '' })}
-              className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </div>
-        <div className="flex shrink-0 gap-2">
-          {/* On a phone just the die, so the search beside it has room; the
-              words are still there for a screen reader. */}
-          <Button asChild variant="outline"><Link href={roomId ? `/rooms/${roomId}/spin` : '/spin'}><DiceIcon /><span className="max-sm:sr-only">{t('spin.button')}</span></Link></Button>
-          <Button asChild><Link href={addHref}>{t('lib.addRecipe')}</Link></Button>
+        <div className="flex items-center justify-between gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder={t('home.searchPlaceholder')}
+              value={q}
+              onChange={(e) => setLook({ ...look, q: e.target.value })}
+              className={cn('pl-8 mouse:pl-8', q && 'pr-11 mouse:pr-8')}
+            />
+            {q && (
+              <button
+                type="button"
+                aria-label={t('common.clear')}
+                onClick={() => setLook({ ...look, q: '' })}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground hover:text-foreground mouse:w-8"
+              >
+                <X className="size-5 mouse:size-4" />
+              </button>
+            )}
+          </div>
+          {/* On a phone just the die, and with least room just a ＋, so the
+              search beside them has some. The words are still there for a screen
+              reader. */}
+          <div className="flex shrink-0 gap-2">
+            <Button asChild variant="outline" className="max-sm:w-11 max-sm:px-0">
+              <Link href={roomId ? `/rooms/${roomId}/spin` : '/spin'}><DiceIcon /><span className="max-sm:sr-only">{t('spin.button')}</span></Link>
+            </Button>
+            <Button asChild className="px-3.5 @max-[20rem]:w-11 @max-[20rem]:px-0">
+              <Link href={addHref}><Plus /><span className="@max-[20rem]:sr-only">{t('lib.addRecipe')}</span></Link>
+            </Button>
+          </div>
         </div>
       </div>
       <RecipeFilterChips recipes={recipes} filter={filter} onChange={(filter) => setLook({ ...look, filter })} heart className="mb-4" />

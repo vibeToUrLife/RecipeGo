@@ -9,7 +9,7 @@ export function LoginCard({ subtitle, children }: { subtitle?: string; children:
     <main className="flex min-h-screen items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-3xl"><BrandMark className="size-9" />RecipeGo</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-[min(1.875rem,9vw)]"><BrandMark className="size-[1.2em]" />RecipeGo</CardTitle>
           {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
         </CardHeader>
         <CardContent>{children}</CardContent>

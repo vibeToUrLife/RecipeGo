@@ -1,135 +1,135 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { CalendarCog, Check, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button, GROWS } from '@/components/ui/button'
 import { ServingsStepper } from '@/components/servings-stepper'
 import { AddToListButton } from '@/components/add-to-list-button'
-import { AtHome } from '@/components/at-home'
-import { getPlannedRecipeAction } from '@/app/plan/actions'
+import { CookButton } from '@/components/cook-button'
+import { IngredientList, PartHeading, StepList } from '@/components/recipe-parts'
 import { scaleIngredients } from '@/lib/scaling'
-import { formatQuantity } from '@/lib/fraction'
 import { publicImageUrl } from '@/lib/image-url'
-import type { IngredientInput } from '@/lib/types'
-import { useT } from '@/components/i18n-provider'
-import { TimerIcon } from '@/components/icons'
+import { getPlannedRecipe, type PlannedRecipe } from '@/lib/plan/planned-recipe'
+import { dayName, fromISODate } from '@/lib/plan/week'
+import type { MealPlanEntryView } from '@/lib/db-types'
+import { useLocale, useT } from '@/components/i18n-provider'
+import { NoteIcon } from '@/components/icons'
 import { RecipePhoto } from '@/components/recipe-photo'
 import { DIFFICULTY } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
-// A read-only recipe view shown in a modal from a planned meal — lets you check
-// the ingredients and method without leaving the plan. Fetches the full recipe
-// on mount (the plan grid only has titles) and scales quantities to the number
-// of people this meal is planned for. The parent mounts this only while open, so
-// each open starts fresh — no state to reset and no synchronous setState churn.
-export function RecipeViewDialog({
-  recipeId,
-  title,
-  plannedServings,
-  onClose,
-}: {
-  recipeId: string
-  title: string
-  plannedServings: number
+// A planned meal, opened from the plan: its recipe to read without leaving that,
+// for as many people as it's planned for, and all that's done with the meal. It
+// gets its ✓ here, is cooked from here, or changed (onEdit). Those are there at
+// once; the recipe is fetched as it opens, as the plan only has its title. With
+// its recipe gone there's the rest. The parent mounts this only while it's open,
+// so that each time starts fresh.
+export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, onClose }: {
+  // As it is on the plan now, whoever changes it.
+  meal: MealPlanEntryView
+  onToggleEaten: () => void
+  onEdit: () => void
+  // Another dish for the same meal.
+  onAddAnother: () => void
   onClose: () => void
 }) {
   const t = useT()
-  const [recipe, setRecipe] = useState<Awaited<ReturnType<typeof getPlannedRecipeAction>>>(null)
-  const [loading, setLoading] = useState(true)
-  const [servings, setServings] = useState(plannedServings)
+  const locale = useLocale()
+  const [recipe, setRecipe] = useState<PlannedRecipe | null>(null)
+  const [there] = useState(meal.recipe_title !== null)
+  const [loading, setLoading] = useState(there)
+  const [servings, setServings] = useState(meal.servings)
+  const recipeId = meal.recipe_id
+  const eaten = !!meal.eaten_at
 
   useEffect(() => {
+    if (!there) return
     let active = true
-    getPlannedRecipeAction(recipeId)
+    getPlannedRecipe(recipeId)
       .then((r) => { if (active) setRecipe(r) })
       .catch(() => { if (active) toast.error(t('plan.recipeLoadFailed')) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [recipeId, t])
+  }, [there, recipeId, t])
 
   const scaled = recipe
-    ? scaleIngredients(
-        recipe.ingredients.map((i): IngredientInput => ({
-          name: i.name, quantity: i.quantity, unit: i.unit, category: i.category,
-        })),
-        recipe.servings,
-        servings,
-      )
+    ? scaleIngredients(recipe.ingredients.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit, category: i.category })), recipe.servings, servings)
     : []
   const total = recipe ? (recipe.prep_minutes ?? 0) + (recipe.cook_minutes ?? 0) : 0
+  const facts = recipe ? [...(total > 0 ? [t('detail.min', { n: total })] : []), ...(recipe.difficulty ? [t(DIFFICULTY[recipe.difficulty])] : [])] : []
   const img = recipe ? publicImageUrl(recipe.image_path) : null
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="max-h-[85vh] gap-3 overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="font-serif text-xl text-primary">{recipe?.title ?? title}</DialogTitle>
+      {/* On a phone it takes its height from the start, rather than grow under
+          the thumb as the recipe comes. */}
+      <DialogContent sheet className={cn('flex max-h-[85vh] flex-col gap-3 overflow-y-auto pb-0 max-sm:max-h-none max-sm:pb-0 sm:max-w-lg', there && 'max-sm:h-[88dvh]')}>
+        <DialogHeader className="gap-1">
+          <DialogTitle className="font-sans text-xl leading-tight font-bold wrap-anywhere">{recipe?.title ?? meal.recipe_title ?? t('plan.recipeMissing')}</DialogTitle>
+          <DialogDescription className="text-[0.9375rem]">
+            {dayName(fromISODate(meal.plan_date), locale)} · {t(`plan.${meal.meal_slot}`)} · {meal.servings} {t('form.people', { n: meal.servings })}
+          </DialogDescription>
+          {meal.note && <p className="text-[0.9375rem] whitespace-pre-line"><NoteIcon className="mr-1 text-muted-foreground" />{meal.note}</p>}
+          <Button type="button" variant="ghost" onClick={onAddAnother} className="-my-1 -ml-2 self-start px-2 dark:text-primary">
+            <Plus /> {t('plan.addAnother')}
+          </Button>
         </DialogHeader>
 
-        {loading && !recipe ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
-        ) : !recipe ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{t('plan.recipeLoadFailed')}</p>
-        ) : (
-          <div className="flex min-w-0 flex-col gap-3">
-            <RecipePhoto
-              src={img}
-              alt={recipe.title}
-              sizes="(max-width: 640px) 100vw, 32rem"
-              className={img ? 'aspect-[4/3] max-h-[50vh] w-full rounded-xl' : 'h-40 rounded-xl'}
-            />
+        {there && !recipe && (
+          <p className="grow py-8 text-center text-base text-muted-foreground">{t(loading ? 'common.loading' : 'plan.recipeLoadFailed')}</p>
+        )}
+        {recipe && (
+          <div className="flex min-w-0 grow flex-col gap-3">
+            {img && <RecipePhoto src={img} alt={recipe.title} sizes="(max-width: 640px) 100vw, 32rem" className="h-48 w-full shrink-0 rounded-2xl sm:h-56" />}
+            {recipe.description && <p className="text-base whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
+            {facts.length > 0 && <p className="text-[0.9375rem] text-muted-foreground">{facts.join(' · ')}</p>}
 
-            {recipe.description && <p className="text-sm whitespace-pre-line text-muted-foreground">{recipe.description}</p>}
-            {(total > 0 || recipe.difficulty) && (
-              <p className="text-sm text-muted-foreground">
-                {total > 0 && <><TimerIcon /> {t('detail.min', { n: total })}</>}
-                {recipe.difficulty ? ` · ${t(DIFFICULTY[recipe.difficulty])}` : ''}
-              </p>
+            <section>
+              <PartHeading aside={<ServingsStepper value={servings} onChange={setServings} />}>{t('detail.ingredients')}</PartHeading>
+              <IngredientList ingredients={scaled} atHome={recipe.atHome} />
+            </section>
+            {/* Shops for this one planned meal, scaled to the stepper above — the
+                plan's "add this week" button is all-or-nothing. Sends you to the
+                list afterwards, same as the recipe page's copy. */}
+            {scaled.length > 0 && <AddToListButton variant="outline" recipeId={recipe.id} servings={servings} recipeRoomId={recipe.room_id} onAdded={onClose} />}
+
+            {recipe.steps.length > 0 && (
+              <section className="pb-3">
+                <PartHeading>{t('detail.method')}</PartHeading>
+                <StepList steps={recipe.steps} sizes="(max-width: 640px) 100vw, 30rem" />
+              </section>
             )}
-
-            <ServingsStepper value={servings} onChange={setServings} />
-
-            {/* Shops for this one planned meal, scaled to the stepper above —
-                the plan's "add this week" button is all-or-nothing. Sends you
-                to the list afterwards, same as the recipe page's copy. */}
-            <AddToListButton
-              recipeId={recipe.id}
-              servings={servings}
-              recipeRoomId={recipe.room_id}
-              onAdded={onClose}
-            />
-
-            <section>
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.ingredients')}</h2>
-              <ul className="space-y-1 text-sm">
-                {scaled.map((ing, idx) => (
-                  <li key={idx} className="flex flex-wrap items-center justify-between gap-x-2 border-b py-1">
-                    <span className="min-w-0">{formatQuantity(ing.quantity)} {ing.unit ? t('unit.' + ing.unit) : ''} {ing.name}</span>
-                    <AtHome name={ing.name} atHome={recipe.atHome} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <section>
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">{t('detail.method')}</h2>
-              <ol className="space-y-3 text-sm">
-                {recipe.steps.map((s) => {
-                  const stepImg = publicImageUrl(s.image_path)
-                  return (
-                    <li key={s.id} className="flex gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs">{s.step_number}</span>
-                      <div className="min-w-0 flex-1 space-y-2">
-                        {s.text && <p className="whitespace-pre-line">{s.text}</p>}
-                        {stepImg && (
-                          <RecipePhoto src={stepImg} alt="" sizes="(max-width: 640px) 100vw, 30rem" className="aspect-[4/3] w-full rounded-lg" />
-                        )}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            </section>
           </div>
         )}
+
+        <div className="@container sticky bottom-0 z-10 -mx-4 mt-auto border-t bg-popover px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              aria-pressed={eaten}
+              aria-label={eaten ? t('plan.markNotEaten') : t('plan.markEaten')}
+              onClick={onToggleEaten}
+              className={cn(GROWS, 'px-3', eaten && 'border-primary bg-primary/15 dark:border-primary dark:bg-primary/15')}
+            >
+              <Check strokeWidth={eaten ? 3 : 2} className={cn('size-5 mouse:size-4', eaten && 'text-primary')} />
+              <span className="@max-[18.5rem]:sr-only">{t('plan.eaten')}</span>
+            </Button>
+            <Button type="button" variant="outline" aria-label={t('plan.editMeal')} onClick={onEdit} className={cn(GROWS, 'px-3')}>
+              <CalendarCog /> <span className="@max-[18.5rem]:sr-only">{t('plan.change')}</span>
+            </Button>
+            {/* Till the recipe has come, it isn't known to have no steps. */}
+            {(recipe ? recipe.steps.length > 0 : loading) && (
+              <CookButton
+                recipeId={recipeId}
+                mealId={meal.id}
+                servings={servings}
+                className={cn(GROWS, 'min-w-0 flex-1 px-2 text-center leading-tight font-semibold @max-[23rem]:[&_svg]:hidden')}
+              />
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )

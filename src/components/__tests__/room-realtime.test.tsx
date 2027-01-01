@@ -13,6 +13,11 @@ let subscribeCb: ((status: string) => void) | undefined
 const removeChannel = vi.fn()
 const setAuth = vi.fn()
 const getSession = vi.fn()
+const realtime = { setAuth, isConnected: vi.fn(), disconnect: vi.fn(), connect: vi.fn() }
+
+// When the server read the page; what's asked for starts two seconds before.
+const AT = 1_798_000_000_000
+const CONFIG = { config: { private: true, broadcast: { replay: { since: AT - 2_000, limit: 1 } } } }
 
 const channel = {
   on(type: string, filter: unknown, cb: () => void) {
@@ -35,7 +40,7 @@ vi.mock('@/utils/supabase/client', () => ({
     },
     removeChannel,
     auth: { getSession },
-    realtime: { setAuth },
+    realtime,
   }),
 }))
 
@@ -48,27 +53,41 @@ beforeEach(() => {
   refresh.mockResolvedValue({})
   removeChannel.mockClear()
   setAuth.mockClear()
+  realtime.isConnected.mockReset().mockReturnValue(true)
+  realtime.disconnect.mockReset().mockResolvedValue('ok')
+  realtime.connect.mockReset()
   getSession.mockReset()
   getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } } })
 })
 
 describe('RoomRealtime', () => {
   it('sets the realtime auth token and registers change handlers', async () => {
-    render(<RoomRealtime roomId="room-1" />)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     expect(setAuth).toHaveBeenCalledWith('tok')
   })
 
-  // Private: Realtime asks the database whether they may listen.
-  it("listens to the room's own channel, as the database names it, for word of a change", async () => {
-    render(<RoomRealtime roomId="AB12-cd" />)
+  // Private: Realtime asks the database whether they may listen. And what changed
+  // between the page being read and this is told again.
+  it("listens to the room's own channel, as the database names it, for word of a change since the page was read", async () => {
+    render(<RoomRealtime roomId="AB12-cd" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
-    expect(channels).toEqual([['room:ab12-cd', { config: { private: true } }]])
+    expect(channels).toEqual([['room:ab12-cd', CONFIG]])
     expect(watched).toEqual([['broadcast', { event: 'changed' }]])
   })
 
+  // Each time the page is brought up to date, its layouts come again too.
+  it('stays on that channel as the page is read again', async () => {
+    const { rerender } = render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
+    await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
+    rerender(<RoomRealtime roomId="room-1" renderedAt={AT + 60_000} />)
+    await act(async () => {})
+    expect(channels).toHaveLength(1)
+    expect(removeChannel).not.toHaveBeenCalled()
+  })
+
   it('debounces a burst of changes into a single refresh', async () => {
-    render(<RoomRealtime roomId="room-1" />)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
 
     vi.useFakeTimers()
@@ -81,7 +100,7 @@ describe('RoomRealtime', () => {
   })
 
   it('refreshes once after a reconnect (a later SUBSCRIBED)', async () => {
-    render(<RoomRealtime roomId="room-1" />)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(subscribeCb).toBeDefined())
 
     vi.useFakeTimers()
@@ -93,7 +112,7 @@ describe('RoomRealtime', () => {
   })
 
   it('removes the channel on unmount', async () => {
-    const { unmount } = render(<RoomRealtime roomId="room-1" />)
+    const { unmount } = render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     unmount()
     expect(removeChannel).toHaveBeenCalledWith(channel)
@@ -108,7 +127,7 @@ describe('a connection that comes late, or ends', () => {
   it('catches up when it took a while to connect the first time', async () => {
     let answer = (_: unknown) => {}
     getSession.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
-    render(<RoomRealtime roomId="room-1" />)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await vi.advanceTimersByTimeAsync(6_000)
     answer({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } } })
     await vi.advanceTimersByTimeAsync(300)
@@ -117,7 +136,7 @@ describe('a connection that comes late, or ends', () => {
 
   // The token ran out in a tab left in the background, where nothing renews it.
   it('connects again, as whoever is signed in by then, when the server closes it', async () => {
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await settle()
     getSession.mockResolvedValue({ data: { session: { access_token: 'newer', user: { id: 'user-1' } } } })
     subscribeCb!('CLOSED')
@@ -132,7 +151,7 @@ describe('a connection that comes late, or ends', () => {
 
   it('keeps trying while there’s no signal to renew the token with', async () => {
     getSession.mockResolvedValue({ data: { session: null }, error: new Error('Failed to fetch') })
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await vi.advanceTimersByTimeAsync(15_000)
     expect(channels).toEqual([])
     getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } }, error: null })
@@ -140,8 +159,20 @@ describe('a connection that comes late, or ends', () => {
     expect(channels).toHaveLength(1)
   })
 
+  it('tries again at once, back online', async () => {
+    getSession.mockResolvedValueOnce({ data: { session: null }, error: new Error('Failed to fetch') })
+    render(<OwnRealtime renderedAt={AT} />)
+    await settle()
+    expect(channels).toEqual([])
+    window.dispatchEvent(new Event('online'))
+    await settle()
+    expect(channels).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(channels).toHaveLength(1) // and not a second time
+  })
+
   it('stops once the page is left', async () => {
-    const { unmount } = render(<OwnRealtime />)
+    const { unmount } = render(<OwnRealtime renderedAt={AT} />)
     await settle()
     subscribeCb!('CLOSED')
     unmount()
@@ -157,7 +188,7 @@ describe('nobody signed in', () => {
   it('isn’t asked about again and again', async () => {
     vi.useFakeTimers()
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(getSession).toHaveBeenCalledTimes(1)
     expect(channels).toEqual([])
@@ -167,15 +198,15 @@ describe('nobody signed in', () => {
 
 describe('OwnRealtime', () => {
   it("listens to the signed-in user's own planned meals", async () => {
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     expect(setAuth).toHaveBeenCalledWith('tok')
-    expect(channels).toEqual([['plan:user-1', { config: { private: true } }]])
+    expect(channels).toEqual([['plan:user-1', CONFIG]])
     expect(watched).toEqual([['broadcast', { event: 'changed' }]])
   })
 
   it('re-pulls the plan once for a burst of changes, such as a meal ticked as eaten elsewhere', async () => {
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
 
     vi.useFakeTimers()
@@ -189,14 +220,14 @@ describe('OwnRealtime', () => {
 
   it('opens no channel when no one is signed in', async () => {
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(getSession).toHaveBeenCalled())
     await act(async () => {}) // let the subscribe step that follows the session run
     expect(channels).toEqual([])
   })
 
   it('removes the channel on unmount', async () => {
-    const { unmount } = render(<OwnRealtime />)
+    const { unmount } = render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     unmount()
     expect(removeChannel).toHaveBeenCalledWith(channel)
@@ -217,7 +248,7 @@ describe('coming back to the page', () => {
   afterEach(() => vi.useRealTimers())
 
   it('catches up at once after a while away (the connection may have dropped unnoticed)', async () => {
-    render(<RoomRealtime roomId="room-1" />)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     vi.useFakeTimers()
     setVisibility('hidden')
@@ -230,7 +261,7 @@ describe('coming back to the page', () => {
   })
 
   it('but not after a moment away', async () => {
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     vi.useFakeTimers()
     setVisibility('hidden')
@@ -242,13 +273,32 @@ describe('coming back to the page', () => {
   })
 
   it('catches up on coming back online', async () => {
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     vi.useFakeTimers()
     window.dispatchEvent(new Event('online'))
     vi.advanceTimersByTime(300)
     expect(refresh).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
+  })
+
+  // By then the library only tries again every ten seconds.
+  it('connects again at once, back online', async () => {
+    realtime.isConnected.mockReturnValue(false)
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
+    await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
+    window.dispatchEvent(new Event('online'))
+    await waitFor(() => expect(realtime.connect).toHaveBeenCalledTimes(1))
+    expect(realtime.disconnect.mock.invocationCallOrder[0]).toBeLessThan(realtime.connect.mock.invocationCallOrder[0])
+  })
+
+  it('but leaves a connection that held alone', async () => {
+    render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
+    await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
+    window.dispatchEvent(new Event('online'))
+    await act(async () => {})
+    expect(realtime.disconnect).not.toHaveBeenCalled()
+    expect(realtime.connect).not.toHaveBeenCalled()
   })
 
   // As in a shop: the phone's unlocked, and what it asks for doesn't get through.
@@ -262,7 +312,7 @@ describe('coming back to the page', () => {
     afterEach(() => delete (navigator as unknown as Record<string, unknown>).onLine)
 
     const unlock = async () => {
-      render(<OwnRealtime />)
+      render(<OwnRealtime renderedAt={AT} />)
       await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
       vi.useFakeTimers()
       setVisibility('hidden')
@@ -334,7 +384,7 @@ describe('coming back to the page', () => {
 
   it('leaves a page with nothing to watch (no one signed in) alone', async () => {
     getSession.mockResolvedValue({ data: { session: null } })
-    render(<OwnRealtime />)
+    render(<OwnRealtime renderedAt={AT} />)
     await waitFor(() => expect(getSession).toHaveBeenCalled())
     await act(async () => {})
     vi.useFakeTimers()
@@ -348,7 +398,7 @@ describe('coming back to the page', () => {
   })
 
   it('stops once the page is left', async () => {
-    const { unmount } = render(<RoomRealtime roomId="room-1" />)
+    const { unmount } = render(<RoomRealtime roomId="room-1" renderedAt={AT} />)
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     unmount()
     vi.useFakeTimers()

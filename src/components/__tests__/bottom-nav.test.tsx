@@ -5,7 +5,7 @@ const at = vi.hoisted(() => ({ pathname: '/', roomId: null as string | null, typ
 vi.mock('next/navigation', () => ({ usePathname: () => at.pathname }))
 vi.mock('@/lib/use-current-room-id', () => ({ useCurrentRoomId: () => at.roomId }))
 vi.mock('@/lib/use-keyboard-up', () => ({ useKeyboardUp: () => at.typing }))
-vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
+vi.mock('@/components/i18n-provider', () => ({ useLocale: () => 'en', useT: () => (k: string) => k }))
 
 // It remembers whose pages it led to last, so each test starts it afresh, as
 // opening the app does.

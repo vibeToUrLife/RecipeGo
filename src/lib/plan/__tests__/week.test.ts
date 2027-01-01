@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   startOfWeek, addWeeks, weekDays, toISODate, fromISODate, isPlanDay,
-  groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, weekdayName,
+  groupEntriesByDayAndSlot, MEAL_SLOTS, dayName, dayOfMonth, mealAt, weekdayName,
 } from '@/lib/plan/week'
 
 describe('a day a meal can be on', () => {
@@ -10,6 +10,14 @@ describe('a day a meal can be on', () => {
     for (const no of ['', '0026-12-30', '0202-01-01', '1999-12-31', '2100-01-01', '20260-01-01', '2027-02-29', '2026-13-01', '2026-00-10', '26-12-30', '2026-12-30T00:00']) {
       expect(isPlanDay(no), no).toBe(false)
     }
+  })
+})
+
+describe('the meal that’s next', () => {
+  it('goes by the time of day', () => {
+    expect([0, 6, 9].map(mealAt)).toEqual(['breakfast', 'breakfast', 'breakfast'])
+    expect([10, 13].map(mealAt)).toEqual(['lunch', 'lunch'])
+    expect([14, 18, 23].map(mealAt)).toEqual(['dinner', 'dinner', 'dinner'])
   })
 })
 

@@ -4,6 +4,9 @@ import type { Locale } from '@/lib/i18n'
 export const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner'] as const
 export type MealSlot = (typeof MEAL_SLOTS)[number]
 
+// The meal that's next, or being cooked, at that hour of the day.
+export const mealAt = (hour: number): MealSlot => (hour < 10 ? 'breakfast' : hour < 14 ? 'lunch' : 'dinner')
+
 // Start (00:00 local) of the week containing `date`.
 // weekStartsOn: 0=Sunday … 6=Saturday. Default 1 = Monday.
 export function startOfWeek(date: Date, weekStartsOn = 1): Date {
@@ -19,6 +22,7 @@ export function addWeeks(weekStart: Date, n: number): Date {
   return d
 }
 
+// It and the six days after it.
 export function weekDays(weekStart: Date): Date[] {
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart)

@@ -16,8 +16,6 @@ import {
   usedByMeal,
 } from '@/lib/data/meal-plan'
 import { notifyRoom, pushConfigured } from '@/lib/push/send'
-import { getRecipe } from '@/lib/data/recipes'
-import { atHomeOf } from '@/lib/data/pantry'
 import { MEAL_SLOTS, fromISODate, isPlanDay, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
@@ -25,8 +23,7 @@ import { asFilter, type RecipeFilter } from '@/lib/recipe/filter'
 import { MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
-import type { HomeThing, UsedThing } from '@/lib/cook/match'
-import type { RecipeWithChildren } from '@/lib/db-types'
+import type { UsedThing } from '@/lib/cook/match'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const isSlot = (v: unknown): v is MealSlot => MEAL_SLOTS.includes(v as MealSlot)
@@ -196,17 +193,6 @@ export async function addWeekToShoppingListAction(
   revalidatePath('/', 'layout')
   if (result.meals > 0) notifyRoom({ roomId, change: { kind: 'listWeek' } })
   return result
-}
-
-// Full recipe (with ingredients + steps) for the "view recipe" modal reachable
-// from a planned meal, and what there is at home of its ingredients. RLS scopes
-// the read; a missing/forbidden id returns null.
-export async function getPlannedRecipeAction(
-  recipeId: string,
-): Promise<RecipeWithChildren & { atHome: Map<string, HomeThing[]> } | null> {
-  if (!recipeId) return null
-  const recipe = await getRecipe(recipeId)
-  return recipe && { ...recipe, atHome: await atHomeOf(recipe) }
 }
 
 export async function setWeekStartAction(weekStartsOn: number): Promise<Answer> {

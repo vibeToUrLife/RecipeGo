@@ -25,8 +25,8 @@ export function InviteForm({ roomId }: { roomId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex gap-2">
-      <div className="flex-1 space-y-1">
+    <form onSubmit={submit} className="flex flex-wrap gap-2">
+      <div className="min-w-[min(8rem,100%)] flex-1 space-y-1">
         <Label htmlFor="invite-email" className="sr-only">{t('invite.emailLabel')}</Label>
         <Input
           id="invite-email"

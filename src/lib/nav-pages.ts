@@ -12,16 +12,29 @@ export interface NavPage {
 // Your own shopping list, or a room's.
 export const listPath = (roomId?: string | null) => `${roomId ? `/rooms/${roomId}` : ''}/shopping-list`
 
+// The plan, likewise.
+export const planPath = (roomId?: string | null) => `${roomId ? `/rooms/${roomId}` : ''}/plan`
+
 export function navPages(roomId: string | null): NavPage[] {
   const base = roomId ? `/rooms/${roomId}` : ''
   return [
     // home=1, as "/" alone goes to the room used last.
     { href: base || '/?home=1', label: 'nav.recipes' },
-    { href: `${base}/plan`, label: 'nav.plan' },
+    { href: planPath(roomId), label: 'nav.plan' },
     { href: `${base}/cook`, label: 'nav.ingredients' },
     { href: listPath(roomId), label: 'nav.shoppingList' },
     ...(roomId ? [{ href: `${base}/members`, label: 'rooms.members' }] : []),
   ]
+}
+
+// The same page of another room's, or of your own (null), for changing from one
+// to the other: the plan leads to the plan. Where it has none like the one
+// they're on (a recipe, or a room's members), its recipes.
+const EACH_HAS = ['/plan', '/cook', '/shopping-list', '/spin']
+export function samePage(pathname: string, roomId: string | null): string {
+  const page = pathname.replace(/^\/rooms\/[^/]+/, '')
+  const there = EACH_HAS.includes(page) || (roomId !== null && page === '/members')
+  return there ? `${roomId ? `/rooms/${roomId}` : ''}${page}` : navPages(roomId)[0].href
 }
 
 export const isPage = ({ href }: NavPage, pathname: string) => pathname === href.split('?')[0]

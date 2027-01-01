@@ -120,6 +120,16 @@ describe('what’s used up, once a meal has been eaten', () => {
     expect(things()).toEqual(['鸡蛋6个'])
   })
 
+  // Ticked by having cooked it, which is said first.
+  it('waits for as long as it’s told to', async () => {
+    mealTicked(null, 'm1', true, 5000)
+    askUsedUp(null, 'm1', [eggs])
+    await pass(4500)
+    expect(groups()).toEqual([])
+    await pass(1500)
+    expect(things()).toEqual(['鸡蛋6个'])
+  })
+
   it('takes no taps for a moment as it comes up, or grows', async () => {
     eat(null, 'm1', [eggs])
     await act(() => vi.advanceTimersByTimeAsync(1600))

@@ -1,3 +1,4 @@
+import { MAX_QUANTITY } from '@/lib/recipe/limits'
 import type { Unit } from '@/lib/types'
 import { canConvert, convert, listAmount } from '@/lib/units'
 
@@ -38,4 +39,11 @@ export function stackedTotal(target: StackTarget, added: StackAddition): number 
     ? added.quantity
     : convert(added.quantity, added.unit, target.unit)
   return listAmount(target.totalQuantity + add)
+}
+
+// An amount with one more of it, or one less: − stops at 1, as ✕ is what takes an
+// item off the list, and what had no amount begins at 1.
+export function stepped(amount: number | null, by: 1 | -1): number | null {
+  if (by < 0 && (amount === null || amount <= 1)) return amount
+  return listAmount(Math.min(MAX_QUANTITY, Math.max(1, (amount ?? 0) + by)))
 }

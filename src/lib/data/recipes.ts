@@ -82,6 +82,14 @@ export async function getRecipe(id: string): Promise<RecipeWithChildren | null> 
   }
 }
 
+// The recipe of that name in a room, or among one's own. There's only ever one.
+export async function getRecipeNamed(title: string, roomId: string | null): Promise<RecipeWithChildren | null> {
+  const named = (await createClient()).from('recipes').select('id').eq('title', title)
+  const { data, error } = await (roomId ? named.eq('room_id', roomId) : named.is('room_id', null)).maybeSingle()
+  if (error) throw error
+  return data && getRecipe((data as { id: string }).id)
+}
+
 // Marks a recipe as one of your favourites, or takes the mark off. Either way
 // it's the same however often it's asked.
 export async function setFavourite(recipeId: string, on: boolean): Promise<void> {
@@ -176,8 +184,10 @@ export async function setRecipeImage(id: string, imagePath: string): Promise<boo
   return !error && (data?.length ?? 0) > 0
 }
 
-export async function deleteRecipe(id: string): Promise<void> {
+export const deleteRecipe = (id: string): Promise<void> => deleteRecipes([id])
+
+export async function deleteRecipes(ids: string[]): Promise<void> {
   const supabase = await createClient()
-  const { error } = await supabase.from('recipes').delete().eq('id', id)
+  const { error } = await supabase.from('recipes').delete().in('id', ids)
   if (error) throw error
 }

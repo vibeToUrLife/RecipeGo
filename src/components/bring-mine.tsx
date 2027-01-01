@@ -1,7 +1,7 @@
 'use client'
 import { useState, useSyncExternalStore } from 'react'
 import { copyMyPantryAction } from '@/app/cook/actions'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { useLocale, useT } from '@/components/i18n-provider'
 import type { Answer } from '@/lib/attempt'
 import { byName } from '@/lib/by-name'
@@ -52,10 +52,11 @@ export function BringMine({ roomId, mine, save }: {
       <p className="wrap-anywhere">
         {t('cook.bringMine', { n: mine.length, names: names.slice(0, 8).join(t('common.comma')) + (names.length > 8 ? '…' : '') })}
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           size="sm"
+          className={GROWS}
           onClick={() => {
             settle(true)
             save(mine.map((row) => [row.name, row]), () => copyMyPantryAction(roomId), () => settle(false))
@@ -63,7 +64,7 @@ export function BringMine({ roomId, mine, save }: {
         >
           {t('cook.bringMineYes')}
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => settle(true)}>{t('cook.bringMineNo')}</Button>
+        <Button type="button" size="sm" variant="outline" className={GROWS} onClick={() => settle(true)}>{t('cook.bringMineNo')}</Button>
       </div>
     </div>
   )

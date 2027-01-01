@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { SignOutButton } from '@/components/sign-out-button'
 import { page } from '@/lib/recover'
-import { blankValues, keepUnsaved, unsaved } from '@/lib/recipe/form-values'
+import { drafts, keepDraft } from '@/lib/recipe/drafts'
+import { blankValues } from '@/lib/recipe/form-values'
 
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
@@ -15,7 +16,8 @@ const asked = vi.fn<typeof fetch>()
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('fetch', asked)
-  keepUnsaved(null, blankValues(null))
+  localStorage.clear()
+  keepDraft('u1', null, blankValues(null), null)
   render(<SignOutButton />)
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -26,7 +28,7 @@ it('signs out, leaving nothing they were writing for whoever’s next', async ()
   press()
   await waitFor(() => expect(open).toHaveBeenCalledWith('/login'))
   expect(asked).toHaveBeenCalledWith('/auth/sign-out', { method: 'POST' })
-  expect(unsaved(null)).toBeNull()
+  expect(drafts('u1', null)).toEqual([])
   // The lists kept on the phone too, and its notifications: the login page does
   // that as well, but with the signal gone it never comes.
   expect(forgetLastAccount).toHaveBeenCalledOnce()
@@ -41,6 +43,6 @@ it.each([
   press()
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
   expect(open).not.toHaveBeenCalled()
-  expect(unsaved(null)).not.toBeNull()
+  expect(drafts('u1', null)).toHaveLength(1)
   expect(forgetLastAccount).not.toHaveBeenCalled()
 })

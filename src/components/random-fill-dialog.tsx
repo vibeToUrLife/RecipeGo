@@ -64,7 +64,7 @@ function remember(choice: Remembered) {
 // and no more: another one, not the dish just taken off (`avoid`, which the
 // planner keeps; lib/plan/random-fill.ts). What came can be undone from the
 // toast.
-export function RandomFillDialog({ weekStartISO, recipes, roomId, atHome, avoid = [] }: {
+export function RandomFillDialog({ weekStartISO, recipes, roomId, atHome, avoid = [], className }: {
   weekStartISO: string
   // The plan's own.
   recipes: LibraryRecipe[]
@@ -73,6 +73,7 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, atHome, avoid 
   atHome: boolean
   // Dishes lately taken off a meal of this week.
   avoid?: FillPick[]
+  className?: string
 }) {
   const t = useT()
   const locale = useLocale()
@@ -180,8 +181,8 @@ export function RandomFillDialog({ weekStartISO, recipes, roomId, atHome, avoid 
 
   return (
     <>
-      <Button variant="outline" onClick={openDialog}>
-        <Dices className="size-4" /> {t('plan.randomFill')}
+      <Button variant="outline" className={className} onClick={openDialog}>
+        <Dices /> {t('plan.randomFill')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent sheet>

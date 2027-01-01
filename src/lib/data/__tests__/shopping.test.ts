@@ -9,13 +9,13 @@ vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
 
 import { getRecipe } from '@/lib/data/recipes'
 import {
-  addMissingToList, addRecipeToList, addShoppingItem, additionsFor, completeShopping, getShoppingList, listedFor, setItemChecked, setItemName, setItemQuantity,
+  addMissingToList, addRecipeToList, addShoppingItem, additionsFor, completeShopping, getShoppingList, listedFor, setItemChecked, setItemName, setItemQuantity, stepItemQuantity,
 } from '@/lib/data/shopping'
 import type { RecipeWithChildren } from '@/lib/db-types'
 
 // What's on the list, as asked for before adding; and what the database was
 // then told to add.
-let onList: { name: string; unit: string | null; total_quantity: number | null; is_food: boolean; checked?: boolean; source_recipe_ids?: string[] }[]
+let onList: { id?: string; name: string; unit: string | null; total_quantity: number | null; is_food: boolean; checked?: boolean; source_recipe_ids?: string[] }[]
 let failing: string | null
 const queries = () => db.current.queries as Query[]
 const calls = (name: string) => queries().filter((q) => q.on === name).map((q) => argsOf(q, 'rpc')![0] as Record<string, unknown>)
@@ -77,7 +77,6 @@ describe('adding a recipe to the list', () => {
     }])
     // It used to delete every food item and put them all back.
     expect(queries().filter((q) => q.on === 'shopping_list_items')).toHaveLength(1)
-    expect(asked(queries()[0], 'eq', 'checked', false)).toBe(true)
     expect(asked(queries()[0], 'is', 'room_id', null)).toBe(true)
   })
 
@@ -238,6 +237,21 @@ describe('adding an item by hand', () => {
     expect(item().id).toBe('an-id')
   })
 
+  // The answer got lost the first time, so the page sends it once more.
+  it.each([false, true])('isn’t added again when it’s there by that id already (ticked: %s)', async (checked) => {
+    onList = [{ id: 'an-id', name: 'olive oil', unit: 'ml', total_quantity: 30, is_food: true, checked }]
+    await add({ id: 'an-id' })
+    expect(added()).toEqual([])
+    await add({ id: 'another' })
+    expect(added()).toHaveLength(1)
+  })
+
+  it('isn’t measured by one that’s ticked', async () => {
+    onList = [{ name: 'Olive Oil', unit: 'tbsp', total_quantity: 2, is_food: true, checked: true }]
+    await add()
+    expect(item()).toMatchObject({ quantity: 30, unit: 'ml' })
+  })
+
   it('goes with the household things, in no aisle, when it isn’t food', async () => {
     await add({ name: 'olive oil soap', isFood: false, quantity: null, unit: null })
     expect(item()).toMatchObject({ name: 'olive oil soap', category: 'Other', is_food: false })
@@ -321,5 +335,43 @@ describe('changing an item', () => {
     expect(await change()).toBe(true)
     answering([])
     expect(await change()).toBe(false)
+  })
+})
+
+describe('one more of an item, or one less', () => {
+  // A row whose amount someone else may change between its being read and changed.
+  const kept = (amount: number | null, meanwhile: (number | null)[] = []) => {
+    const row = { total_quantity: amount }
+    db.current = fakeDb((q) => {
+      const change = argsOf(q, 'update')?.[0] as { total_quantity: number } | undefined
+      if (!change) return { data: { ...row } }
+      if (meanwhile.length) row.total_quantity = meanwhile.shift()!
+      const was = argsOf(q, 'is') ? null : q.calls.find((c) => c.method === 'eq' && c.args[0] === 'total_quantity')!.args[1]
+      if (was !== row.total_quantity) return { data: [] }
+      row.total_quantity = change.total_quantity
+      return { data: [{ id: 'a' }] }
+    })
+    return row
+  }
+
+  it.each([
+    [2, 1, 3], [2, -1, 1], [1, -1, 1], [null, 1, 1], [null, -1, null], [2.5, 1, 3.5], [100000, 1, 100000],
+  ] as const)('%s and %s is %s', async (amount, by, then) => {
+    const row = kept(amount)
+    expect(await stepItemQuantity('a', by)).toBe(true)
+    expect(row.total_quantity).toBe(then)
+  })
+
+  it('counts on from what someone else made of it at the same moment', async () => {
+    const row = kept(2, [3, 4])
+    await stepItemQuantity('a', 1)
+    expect(row.total_quantity).toBe(5)
+  })
+
+  it('says when it’s gone, and when it can’t be had', async () => {
+    db.current = fakeDb(() => ({ data: null }))
+    expect(await stepItemQuantity('a', 1)).toBe(false)
+    db.current = fakeDb(() => ({ error: new Error('down') }))
+    await expect(stepItemQuantity('a', 1)).rejects.toThrow('down')
   })
 })

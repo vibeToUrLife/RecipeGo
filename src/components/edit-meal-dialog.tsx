@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { Choice } from '@/components/choice'
 import { ServingsStepper } from '@/components/servings-stepper'
 import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
@@ -97,25 +98,11 @@ function EditMeal({ meal, onDone }: { meal: MealPlanEntryView; onDone: () => voi
             min={FIRST_DAY}
             max={LAST_DAY}
             onChange={(e) => setDate(e.target.value)}
-            className="h-8 w-40"
+            className="w-44 mouse:w-40"
           />
         </label>
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="text-muted-foreground">{t('plan.meal')}</span>
-          <div className="flex gap-1">
-            {MEAL_SLOTS.map((s) => (
-              <Button
-                key={s}
-                type="button"
-                size="sm"
-                variant={slot === s ? 'default' : 'outline'}
-                className="h-8 px-2"
-                onClick={() => setSlot(s)}
-              >
-                {slotLabel[s]}
-              </Button>
-            ))}
-          </div>
+        <div role="group" aria-label={t('plan.meal')} className="grid grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-1.5">
+          {MEAL_SLOTS.map((s) => <Choice key={s} on={slot === s} onClick={() => setSlot(s)}>{slotLabel[s]}</Choice>)}
         </div>
       </div>
 

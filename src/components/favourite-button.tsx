@@ -35,7 +35,7 @@ export function FavouriteButton({ recipe, undo = false, className }: {
       aria-pressed={on}
       aria-label={t('fav.mark', { name: recipe.title })}
       onClick={() => mark(!on)}
-      className={cn('flex size-9 shrink-0 items-center justify-center rounded-full transition active:scale-90', className)}
+      className={cn('relative flex size-10 shrink-0 items-center justify-center rounded-full transition after:absolute after:-inset-0.75 active:scale-90 mouse:size-9', className)}
     >
       <HeartIcon fill={on ? 'currentColor' : 'none'} className={cn('size-5', on && 'text-primary')} />
     </button>

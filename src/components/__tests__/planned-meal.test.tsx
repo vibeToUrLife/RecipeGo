@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PlannedMeal } from '@/components/planned-meal'
 import { DWELL_MS, DWELL_OVER_TARGET_MS, GLIDING_MS, HOLD_MS, MOUSE_SLOP_PX, SLOP_PX } from '@/lib/use-carry'
@@ -37,12 +37,20 @@ describe('PlannedMeal', () => {
     expect([still.onView.mock.calls.length, still.onEdit.mock.calls.length]).toEqual([1, 1])
   })
 
-  // Moved to someone's own recipes since: it used to be a blank card.
-  it('says when the recipe is no longer there, with nothing to look at and only its ✎ to press', () => {
+  // Moved to someone's own recipes since: it used to be a blank card, and after
+  // that one a phone couldn't press, which has no ✎ to take it off by.
+  it('says when the recipe is no longer there, and can still be pressed', () => {
     render(<PlannedMeal entry={{ ...entry, recipe_title: null }} {...still} />)
-    expect(screen.getByTitle('plan.viewRecipe')).toHaveTextContent('plan.recipeMissing')
-    expect(screen.getByTitle('plan.viewRecipe')).toBeDisabled()
-    expect(screen.getByLabelText('plan.editMeal')).toBeEnabled()
+    const meal = screen.getByTitle('plan.viewRecipe')
+    expect(meal).toHaveTextContent('plan.recipeMissing')
+    fireEvent.click(meal)
+    expect(still.onView).toHaveBeenCalledTimes(1)
+  })
+
+  it('has its ✓ and ✎ where there’s room, and not on paper', () => {
+    render(<PlannedMeal entry={entry} {...still} />)
+    for (const name of ['plan.markEaten', 'plan.editMeal'])
+      expect(screen.getByLabelText(name)).toHaveClass('hidden', 'sm:not-print:flex')
   })
 })
 
@@ -56,13 +64,11 @@ describe('PlannedMeal eaten', () => {
     expect(still.onEdit).not.toHaveBeenCalled()
   })
 
-  it('keeps an eaten meal on the chip, faded, with a ✓ that unticks it', () => {
+  it('keeps an eaten meal on the chip, set back, with a ✓ in front of its name and one that unticks it', () => {
     render(<PlannedMeal entry={{ ...entry, eaten_at: '2026-07-20T19:30:00Z' }} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
-    expect(meal).toHaveClass('opacity-30')
-    expect(meal.parentElement).toHaveClass('bg-background/40')
-    // The chip itself isn't faded, so its ✓ and ✎ keep full strength.
-    expect(meal.parentElement!.className).not.toMatch(/\bopacity-/)
+    expect(within(meal).getByRole('img', { name: 'plan.eaten' })).toBeInTheDocument()
+    expect(meal.parentElement).toHaveClass('bg-primary/7', 'text-muted-foreground')
 
     fireEvent.click(screen.getByRole('button', { name: 'plan.markNotEaten' }))
     expect(still.onToggleEaten).toHaveBeenCalledTimes(1)
@@ -71,14 +77,9 @@ describe('PlannedMeal eaten', () => {
   it('leaves a meal still to eat as it was', () => {
     render(<PlannedMeal entry={entry} {...still} />)
     const meal = screen.getByTitle('plan.viewRecipe')
-    expect(meal.className).not.toMatch(/\bopacity-/)
-    expect(meal.parentElement).toHaveClass('bg-background')
+    expect(within(meal).queryByRole('img')).toBeNull()
+    expect(meal.parentElement).toHaveClass('bg-primary/15')
     expect(screen.queryByRole('button', { name: 'plan.markNotEaten' })).toBeNull()
-  })
-
-  it('leaves the ✓ off the printed plan', () => {
-    render(<PlannedMeal entry={entry} {...still} />)
-    expect(screen.getByRole('button', { name: 'plan.markEaten' })).toHaveClass('print:hidden')
   })
 })
 

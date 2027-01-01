@@ -7,7 +7,7 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (name: string) => (name === 'time_zone' && request.cookie ? { value: request.cookie } : undefined) }),
   headers: async () => ({ get: (name: string) => (name === 'x-vercel-ip-timezone' ? request.header : null) }),
 }))
-import { thisWeekISO, todayISO } from '@/lib/today'
+import { mealNow, thisWeekISO, todayISO } from '@/lib/today'
 
 beforeEach(() => {
   request.cookie = undefined
@@ -40,4 +40,14 @@ it('makes do with the server’s day when it can’t tell', async () => {
 it('starts the week on the day they chose', async () => {
   request.cookie = 'Asia/Kuala_Lumpur'
   expect(await thisWeekISO(0)).toBe('2026-12-27')
+})
+
+it('knows which meal is next there', async () => {
+  const at = async (zone: string) => { request.cookie = zone; return mealNow() }
+  expect(await at('Asia/Kuala_Lumpur')).toBe('breakfast') // 7:30
+  expect(await at('Pacific/Auckland')).toBe('lunch') // 12:30
+  expect(await at('America/New_York')).toBe('dinner') // 18:30, the day before
+  // Midnight is the start of a day, not the end of one.
+  vi.setSystemTime('2026-12-27T16:10:00Z')
+  expect([await at('Asia/Kuala_Lumpur'), await todayISO()]).toEqual(['breakfast', '2026-12-28'])
 })

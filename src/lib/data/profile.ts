@@ -1,5 +1,14 @@
 import { createClient } from '@/utils/supabase/server'
 
+// Whose page this is, for what the phone keeps for them: their own phone, so it
+// needn't be checked. Asked of the sign-in service, and with no answer from that,
+// what they'd begun to type wasn't found, and the rest was kept as nobody's.
+export async function getMyId(): Promise<string> {
+  const { data: { session } } = await (await createClient()).auth.getSession()
+  const [, told] = session?.access_token.split('.') ?? []
+  return told ? (JSON.parse(Buffer.from(told, 'base64url').toString()) as { sub: string }).sub : ''
+}
+
 // The user's preferred first day of the week: 0=Sunday … 6=Saturday.
 // Defaults to 1 (Monday). Tolerates the column not existing yet — production
 // deploys before the migration is applied, so a select on week_starts_on errors

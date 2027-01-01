@@ -8,6 +8,7 @@ import type { LibraryRecipe } from '@/lib/db-types'
 vi.mock('@/components/i18n-provider', () => ({
   useT: () => (k: string, vars?: Record<string, string>) => (vars?.name ? `${k}:${vars.name}` : k),
 }))
+vi.mock('@/components/add-samples-button', () => ({ AddSamplesButton: () => <button>samples</button> }))
 // The title, then the card's hint in brackets when it has one, and a * where
 // the list has only favourites.
 vi.mock('@/components/recipe-card', () => ({
@@ -24,7 +25,7 @@ const recipes = [
 const search = (q: string) => fireEvent.change(screen.getByPlaceholderText('home.searchPlaceholder'), { target: { value: q } })
 const shown = () => screen.queryAllByText(/Roast|Lemon|Rice/).map((p) => p.textContent)
 
-const toolbar = () => screen.getByPlaceholderText('home.searchPlaceholder').parentElement!.parentElement!
+const toolbar = () => screen.getByPlaceholderText('home.searchPlaceholder').closest<HTMLElement>('.sticky')!
 
 const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const box = () => screen.getByPlaceholderText<HTMLInputElement>('home.searchPlaceholder')
@@ -38,13 +39,14 @@ describe('RecipeLibrary search', () => {
     Object.defineProperty(document.querySelector('header'), 'offsetHeight', { value: 55 })
 
     render(<RecipeLibrary recipes={recipes} />)
-    expect(toolbar()).toHaveClass('sticky')
+    expect(toolbar()).not.toBeNull()
     expect(toolbar()).toHaveStyle({ top: '55px' })
   })
 
   it('keeps the search and its buttons to one line, so pinned it stays one row tall', () => {
     render(<RecipeLibrary recipes={recipes} />)
-    expect(toolbar()).not.toHaveClass('flex-wrap')
+    expect(toolbar().firstElementChild).toHaveClass('flex')
+    expect(toolbar().firstElementChild).not.toHaveClass('flex-wrap')
     expect(toolbar()).toContainElement(screen.getByText('lib.addRecipe').closest('a'))
   })
 
@@ -136,5 +138,21 @@ describe('RecipeLibrary gone back to', () => {
     room.unmount()
     render(<RecipeLibrary recipes={recipes} />)
     expect(links()).toEqual(['/spin', '/recipes/new'])
+  })
+})
+
+describe('RecipeLibrary with nothing in it', () => {
+  it('leads to adding the first, or has a few samples put there', () => {
+    render(<RecipeLibrary recipes={[]} />)
+    expect(screen.getByText('home.noRecipes')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'home.addRecipe' })).toHaveAttribute('href', '/recipes/new')
+    expect(screen.getByRole('button', { name: 'samples' })).toBeInTheDocument()
+  })
+
+  // A room's others would wonder where those came from.
+  it('offers no samples in a room', () => {
+    render(<RecipeLibrary recipes={[]} roomId="room-1" />)
+    expect(screen.getByRole('link', { name: 'home.addRecipe' })).toHaveAttribute('href', '/recipes/new?room=room-1')
+    expect(screen.queryByRole('button', { name: 'samples' })).toBeNull()
   })
 })

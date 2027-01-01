@@ -323,7 +323,7 @@ export function useCarry(
       copy.inert = true
       copy.removeAttribute('id')
       Object.assign(copy.style, {
-        position: 'fixed', left: '0', top: '0', margin: '0', width: `${box.width}px`,
+        position: 'fixed', left: '0', top: '0', margin: '0', width: `${box.width}px`, height: `${box.height}px`,
         zIndex: '1000', pointerEvents: 'none', opacity: '0.95',
         boxShadow: '0 10px 24px rgb(0 0 0 / 0.25)', willChange: 'transform',
       })

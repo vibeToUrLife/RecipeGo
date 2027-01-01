@@ -8,7 +8,12 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 
-const box = () => screen.getByRole('textbox', { name: 'form.importTitle' })
+// The line it's folded into, and what's in it once that's pressed.
+const line = () => screen.getByRole('button', { name: /^form\.importLine/ })
+const box = () => {
+  if (line().getAttribute('aria-expanded') === 'false') fireEvent.click(line())
+  return screen.getByRole('textbox', { name: 'form.importPlaceholder' })
+}
 const paste = (text: string) => fireEvent.change(box(), { target: { value: text } })
 
 function typeUrlAndImport() {
@@ -68,7 +73,22 @@ describe('ImportBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'form.import' }))
     await waitFor(() => expect(onImported).toHaveBeenCalledWith(recipe))
     expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({ text })
+    // Out of the way of what it filled in, and still there.
+    expect(line()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('textbox')).toBeNull()
     expect(box()).toHaveValue(text)
+  })
+
+  // As with a new ingredient: a phone's keyboard comes up within the tap, or not at all.
+  it('opens with the cursor in its box while the tap is still going on, and closes again', () => {
+    render(<ImportBar onImported={vi.fn()} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    let during: Element | null = null
+    document.addEventListener('click', () => { during = document.activeElement }, { once: true })
+    fireEvent.click(line())
+    expect(during).toBe(screen.getByRole('textbox'))
+    fireEvent.click(line())
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('goes on Enter for a link, and in a text only with Ctrl or ⌘', async () => {
@@ -202,5 +222,7 @@ describe('ImportBar', () => {
 
     await waitFor(() => expect(onImported).toHaveBeenCalledOnce())
     expect(toast.error).not.toHaveBeenCalled()
+    // Its text is what's to be pasted next.
+    expect(line()).toHaveAttribute('aria-expanded', 'true')
   })
 })

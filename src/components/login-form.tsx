@@ -5,7 +5,7 @@ import { unstable_rethrow } from 'next/navigation'
 import { forgotPassword, login, signup, type SignInAnswer } from '@/app/login/actions'
 import { signInWithGoogle } from '@/app/login/oauth'
 import { useT } from '@/components/i18n-provider'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { page } from '@/lib/recover'
@@ -13,6 +13,7 @@ import { NEW_PASSWORD } from '@/lib/return-to'
 
 const WAYS = { login, signup, google: signInWithGoogle, forgot: forgotPassword }
 type State = SignInAnswer & { email?: string }
+const WIDE = `${GROWS} w-full`
 
 // Signs in, or up, and goes on to `next`, the page asked for before. What's
 // wrong is said here, by the form, with the email still in it.
@@ -54,13 +55,13 @@ export function LoginForm({ next, notice }: { next: string | null; notice?: stri
         <Label htmlFor="password">{t('login.password')}</Label>
         <Input id="password" name="password" type="password" autoComplete="current-password" required minLength={6} />
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Way value="login" className="flex-1">{t('login.logIn')}</Way>
         <Way value="signup" variant="secondary" className="flex-1">{t('login.signUp')}</Way>
       </div>
-      <Way value="google" variant="outline" className="w-full" formNoValidate>{t('login.continueGoogle')}</Way>
+      <Way value="google" variant="outline" className={WIDE} formNoValidate>{t('login.continueGoogle')}</Way>
       {/* After the others, as Enter presses the first. */}
-      <Way value="forgot" variant="link" className="w-full" formNoValidate>{t('login.forgot')}</Way>
+      <Way value="forgot" variant="link" className={WIDE} formNoValidate>{t('login.forgot')}</Way>
     </form>
   )
 }

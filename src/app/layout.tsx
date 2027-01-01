@@ -7,6 +7,7 @@ import { ServiceWorker } from "@/components/service-worker";
 import { Splash } from "@/components/splash";
 import { WatchAnswers } from "@/components/watch-answers";
 import { NeverBlank } from "@/components/never-blank";
+import { DoubleTaps } from "@/components/double-taps";
 import { RememberTimeZone } from "@/components/remember-time-zone";
 import { MISSING_FILES_SCRIPT } from "@/lib/missing-files";
 import { WELCOMED_SCRIPT } from "@/lib/welcome";
@@ -70,6 +71,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <ServiceWorker />
             <WatchAnswers />
             <NeverBlank />
+            <DoubleTaps />
             <RememberTimeZone />
           </ThemeProvider>
         </I18nProvider>

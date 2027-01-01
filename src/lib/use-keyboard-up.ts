@@ -28,13 +28,16 @@ function keyboardUp(): boolean {
 
 function onChange(changed: () => void) {
   const seen = window.visualViewport
+  // A tap on a button takes the focus from the box before it presses the button:
+  // what comes back to the foot of the screen can't come under the finger first.
+  const afterTap = () => { setTimeout(changed) }
   seen?.addEventListener('resize', changed)
   document.addEventListener('focusin', changed)
-  document.addEventListener('focusout', changed)
+  document.addEventListener('focusout', afterTap)
   return () => {
     seen?.removeEventListener('resize', changed)
     document.removeEventListener('focusin', changed)
-    document.removeEventListener('focusout', changed)
+    document.removeEventListener('focusout', afterTap)
   }
 }
 

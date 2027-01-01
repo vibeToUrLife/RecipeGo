@@ -20,10 +20,20 @@ describe('shoppingListText', () => {
     expect(text).toBe([
       'title',
       'Produce\n- carrot 3',
-      'Meat & Seafood\n- chicken 0.5 kg',
+      'Meat & Seafood\n- chicken ½ kg',
       'Dairy & Eggs\n- milk 1 l',
       'dailyHeading\n- tissues',
     ].join('\n\n'))
+  })
+
+  it('has each the way a recipe does: 牛奶 2 盒, flour 1½ cups', () => {
+    const words: Record<string, string> = { 'unit.cup': 'cup', 'units.cup': 'cups' }
+    const text = shoppingListText([
+      row({ id: '1', name: '牛奶（盒）', total_quantity: 2 }),
+      row({ id: '2', name: 'flour', total_quantity: 1.5, unit: 'cup' }),
+      row({ id: '3', name: 'salt', unit: 'to taste' }),
+    ], (k) => words[k] ?? t(k))
+    expect(text).toBe('title\n\nProduce\n- 牛奶 2 盒\n- flour 1½ cups\n- salt to taste')
   })
 
   it('leaves out what’s ticked, since it’s bought', () => {

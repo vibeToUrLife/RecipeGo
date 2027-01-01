@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation'
 import { AppNav } from '@/components/app-nav'
 import { RecipeLibrary } from '@/components/recipe-library'
+import { TodayCard } from '@/components/today-card'
+import { getToday } from '@/lib/data/meal-plan'
 import { getRoom } from '@/lib/data/rooms'
 import { listLibraryRecipes } from '@/lib/data/recipes'
-import { getT } from '@/lib/i18n-server'
 
 export default async function RoomPage({
   params,
@@ -11,18 +12,15 @@ export default async function RoomPage({
   params: Promise<{ roomId: string }>
 }) {
   const { roomId } = await params
-  const [room, recipes, t] = await Promise.all([getRoom(roomId), listLibraryRecipes(roomId), getT()])
+  const [room, recipes, today] = await Promise.all([getRoom(roomId), listLibraryRecipes(roomId), getToday(roomId)])
   if (!room) notFound()
 
   return (
     <>
       <AppNav />
-      <main className="mx-auto max-w-5xl px-4 py-6">
-        <section className="mb-6 rounded-2xl bg-banner p-6 text-primary-foreground">
-          <p className="text-xs uppercase tracking-widest">{t('rooms.sharedKitchen')}</p>
-          <h1 className="mt-1 font-serif text-3xl">{room.name}</h1>
-        </section>
-
+      <main className="mx-auto max-w-5xl px-4 py-4 lg:py-6">
+        <h1 className="mb-2 font-serif text-lg text-primary lg:mb-4 lg:text-2xl">{room.name}</h1>
+        <TodayCard {...today} recipes={recipes} roomId={roomId} />
         <RecipeLibrary recipes={recipes} roomId={roomId} />
       </main>
     </>

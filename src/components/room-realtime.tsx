@@ -1,5 +1,5 @@
 'use client'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { refreshPageAction } from '@/app/actions'
 import { noAnswer } from '@/lib/no-answer'
 import { createClient } from '@/utils/supabase/client'
@@ -9,6 +9,14 @@ import { createClient } from '@/utils/supabase/client'
 // have been dropped meanwhile without anyone noticing yet, which can take the
 // best part of a minute to come to light), or it took this long to connect.
 const AWAY_MS = 5_000
+
+// What changes between the server reading a page and the page listening isn't
+// heard of: one of two people opening the list as the other ticked something saw
+// it as it was, till whatever was ticked next. So, as it starts to listen, it asks
+// to be told again of anything since the page was read, and a little before: a
+// change is stamped with when it began, which may be before the page was read
+// while it was done after. (Supabase keeps what it has told for three days.)
+const BEFORE_MS = 2_000
 
 // A page the signal failed to bring is asked for again after this long: too
 // weak a signal can fail it without the phone ever going offline. A channel the
@@ -24,12 +32,13 @@ const RETRY_MS = 10_000
  * only; not what has changed, just that something has. Both are in
  * supabase/migrations/20261227150000_tell_open_pages.sql.
  */
-export function RoomRealtime({ roomId }: { roomId: string }) {
+export function RoomRealtime({ roomId, renderedAt }: { roomId: string } & Rendered) {
+  const [since] = useState(renderedAt)
   useEffect(() => {
     if (!roomId) return
     // As the database writes it: an address may have it in capitals.
-    return refreshOnChange(() => `room:${roomId.toLowerCase()}`)
-  }, [roomId])
+    return refreshOnChange(since, () => `room:${roomId.toLowerCase()}`)
+  }, [roomId, since])
 
   return null
 }
@@ -39,16 +48,21 @@ export function RoomRealtime({ roomId }: { roomId: string }) {
  * ticked as eaten on your phone, say, shows on the plan open on your computer,
  * or in another tab, without reloading.
  */
-export function OwnRealtime() {
-  useEffect(() => refreshOnChange((userId) => `plan:${userId}`), [])
+export function OwnRealtime({ renderedAt }: Rendered) {
+  const [since] = useState(renderedAt)
+  useEffect(() => refreshOnChange(since, (userId) => `plan:${userId}`), [since])
 
   return null
 }
 
+// When the server read the page, by its own clock. Every time the page is brought
+// up to date it's a later one, and it's the first that counts.
+interface Rendered { renderedAt: number }
+
 // Listens to the channel channelFor names (it's handed the signed-in user's id)
-// and re-pulls the page, debounced, on each change, and on coming back to the
-// page after a while away, or back online. Returns the cleanup.
-function refreshOnChange(channelFor: (userId: string) => string): () => void {
+// and re-pulls the page, debounced, on each change since the page was read, and on
+// coming back to it after a while away, or back online. Returns the cleanup.
+function refreshOnChange(since: number, channelFor: (userId: string) => string): () => void {
   const supabase = createClient()
   const openedAt = Date.now()
   let cancelled = false
@@ -83,7 +97,16 @@ function refreshOnChange(channelFor: (userId: string) => string): () => void {
     hiddenAt = null
   }
   const onOnline = () => {
+    if (joinTimer) start()
+    else if (channel) reconnect()
     if (channel) scheduleRefresh()
+  }
+  // The library does so by itself, but after a while with no signal only every ten
+  // seconds, and nothing's heard of till then.
+  const reconnect = async () => {
+    if (supabase.realtime.isConnected()) return
+    await supabase.realtime.disconnect()
+    if (!cancelled) supabase.realtime.connect()
   }
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('online', onOnline)
@@ -99,14 +122,16 @@ function refreshOnChange(channelFor: (userId: string) => string): () => void {
     // not the one the page starts with.
     supabase.realtime.setAuth(session.access_token)
 
-    channel = supabase.channel(channelFor(session.user.id), { config: { private: true } })
+    channel = supabase.channel(channelFor(session.user.id), {
+      config: { private: true, broadcast: { replay: { since: since - BEFORE_MS, limit: 1 } } },
+    })
     channel.on('broadcast', { event: 'changed' }, () => scheduleRefresh())
     channel.subscribe((status) => {
       // The server closes it for good when the token runs out, as it does in a
       // tab left in the background: there the SDK doesn't renew it.
       if (status === 'CLOSED') return joinLater()
       if (status !== 'SUBSCRIBED') return // the SDK keeps trying by itself
-      // The first time, the page has only just been drawn.
+      // The first time, the page has only just been drawn, and hears what it missed.
       if (connectedOnce || Date.now() - openedAt >= AWAY_MS) scheduleRefresh()
       connectedOnce = true
     })
@@ -114,7 +139,11 @@ function refreshOnChange(channelFor: (userId: string) => string): () => void {
   const joinLater = () => {
     if (!cancelled) joinTimer = setTimeout(start, RETRY_MS)
   }
-  const start = () => join().catch((err) => console.warn('Live updates failed to start', err))
+  const start = () => {
+    if (joinTimer) clearTimeout(joinTimer)
+    joinTimer = null
+    join().catch((err) => console.warn('Live updates failed to start', err))
+  }
   start()
 
   return () => {

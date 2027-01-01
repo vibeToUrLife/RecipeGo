@@ -1,9 +1,10 @@
 'use client'
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import { publicImageUrl } from '@/lib/image-url'
 import { uuid } from '@/lib/uuid'
-import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { useT } from '@/components/i18n-provider'
 
@@ -108,27 +109,33 @@ function reasonKey(error: { status?: number; statusCode?: string; message?: stri
   return 'img.uploadFailed'
 }
 
-// onUploaded: save the new photo somewhere straight away (RecipeForm does, on a
-// recipe that exists) and say whether that worked. Without it the photo only
-// goes into the form, to be saved with it. onBusy: a photo is on its way up, or
-// no longer is, so the form can wait for it.
-export function ImageUpload({
-  name = 'image_path',
-  defaultPath,
-  compact = false,
-  onUploaded,
-  onBusy,
-}: {
-  name?: string
+// A photo in a form. onUploaded: save the new one somewhere straight away
+// (RecipeForm does, on a recipe that exists) and say whether that worked. Without
+// it the photo only goes into the form, to be saved with it. onBusy: a photo is
+// on its way up, or no longer is, so the form can wait for it.
+interface PhotoProps {
+  name: string
   defaultPath?: string | null
-  compact?: boolean
   onUploaded?: (path: string) => Promise<boolean>
   onBusy?: (busy: boolean) => void
-}) {
+}
+
+// What there is of it to show and to press. `inputs` has to be in the form: what
+// it's sent with, and the phone's own way to take or pick one.
+export function usePhoto({ name, defaultPath, onUploaded, onBusy }: PhotoProps) {
   const t = useT()
   const [path, setPath] = useState<string>(defaultPath ?? '')
+  // The one that's no longer in storage.
+  const [lost, setLost] = useState('')
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Whether it's still in the form: left, or with the step gone, a photo that's
+  // on its way up ends nowhere, and isn't said to be there.
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
     const input = e.target
@@ -156,9 +163,10 @@ export function ImageUpload({
       if (error) { console.error(error); toast.error(t(reasonKey(error))); return }
       setPath(key)
       // A save that fails still leaves the photo in the form, so Save keeps it.
-      if (!onUploaded) toast.success(t('img.uploaded'))
-      else if (await onUploaded(key).catch(() => false)) toast.success(t('img.saved'))
-      else toast.error(t('img.notSaved'))
+      if (onUploaded && await onUploaded(key).catch(() => false)) toast.success(t('img.saved'))
+      else if (!here.current) return
+      else if (onUploaded) toast.error(t('img.notSaved'))
+      else toast.success(t('img.uploaded'))
     } catch (err) {
       // storage-js re-throws anything that isn't a StorageError (offline, CORS,
       // a proxy that eats the request) and getUser() can reject too. Uncaught,
@@ -171,35 +179,66 @@ export function ImageUpload({
     }
   }
 
-  const preview = publicImageUrl(path || null)
-  return (
-    <div className="space-y-2">
-      {/* Always rendered so FormData arrays stay index-aligned (e.g. per-step images). */}
-      <input type="hidden" name={name} value={path} />
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={preview}
-          alt=""
-          className={compact ? 'h-16 w-16 rounded-md object-cover' : 'h-48 w-full rounded-lg bg-muted object-contain'}
+  const preview = path && path !== lost ? publicImageUrl(path) : null
+  // A draft's photo may have gone from storage since: one that's in no recipe is
+  // cleared out after a week (lib/data/photos.ts). It's only taken to be gone if
+  // storage says so, and not for want of a signal. It's sent with the form all
+  // the same, for the server to leave out: without it, the recipe would lose the
+  // one that somebody has given it meanwhile.
+  async function notShown() {
+    const found = await fetch(preview!, { method: 'HEAD' }).catch(() => null)
+    if (found?.status !== 400 && found?.status !== 404) return
+    setLost(path)
+    if (here.current) toast.info(t('img.gone'))
+  }
+
+  return {
+    busy,
+    pick: () => inputRef.current?.click(),
+    // eslint-disable-next-line @next/next/no-img-element
+    image: preview && <img src={preview} alt="" onError={notShown} className="size-full object-cover" />,
+    inputs: (
+      <>
+        {/* Always there, so FormData arrays stay index-aligned (each step has one). */}
+        <input type="hidden" name={name} value={path} />
+        {lost && <input type="hidden" name="check_photos" value="1" />}
+        <input
+          ref={inputRef}
+          type="file"
+          accept={[...Object.keys(MIME_EXT), 'image/jpg'].join(',')}
+          className="hidden"
+          onChange={onPick}
         />
-      )}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={[...Object.keys(MIME_EXT), 'image/jpg'].join(',')}
-        className="hidden"
-        onChange={onPick}
-      />
-      <Button
+      </>
+    ),
+  }
+}
+
+// A recipe's own photo, beside its name.
+export function ImageUpload({ name = 'image_path', ...photo }: Partial<PhotoProps>) {
+  const t = useT()
+  const { busy, pick, image, inputs } = usePhoto({ name, ...photo })
+  return (
+    <div>
+      {inputs}
+      <button
         type="button"
-        variant="outline"
-        size={compact ? 'xs' : 'sm'}
+        onClick={pick}
         disabled={busy}
-        onClick={() => inputRef.current?.click()}
+        aria-label={t(busy ? 'img.uploading' : image ? 'img.changeImage' : 'form.photo')}
+        className={cn(
+          'relative flex size-20 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
+          image ? 'bg-muted' : 'border-dashed border-primary/40 hover:bg-muted',
+        )}
       >
-        {busy ? t('img.uploading') : preview ? (compact ? t('img.change') : t('img.changeImage')) : (compact ? t('form.photo') : t('form.uploadImage'))}
-      </Button>
+        {image ?? (
+          <>
+            <Camera className="size-5 text-primary" />
+            {t(busy ? 'img.uploading' : 'form.photo')}
+          </>
+        )}
+        {image && <span className="absolute inset-x-0 bottom-0 bg-black/65 py-0.5 text-center text-white">{t(busy ? 'img.uploading' : 'img.change')}</span>}
+      </button>
     </div>
   )
 }

@@ -50,9 +50,37 @@ export function forgetCookingPlace(recipeId: string) {
   set(others)
 }
 
+// The recipe whose cooking was last started from another page of the app, in this
+// tab: that page is the one before, and leaving the cooking goes back to it. Kept
+// here too, as the phone may have dropped the page and loaded it afresh since.
+const STARTED = 'recipego:cooking-started'
+let started: string | null | undefined
+
+export function startedCooking(recipeId: string | null) {
+  started = recipeId
+  try {
+    if (recipeId) sessionStorage.setItem(STARTED, recipeId)
+    else sessionStorage.removeItem(STARTED)
+  } catch {
+    // Storage blocked: as above.
+  }
+}
+
+export function wasStartedHere(recipeId: string): boolean {
+  if (started === undefined) {
+    try {
+      started = sessionStorage.getItem(STARTED)
+    } catch {
+      started = null
+    }
+  }
+  return started === recipeId
+}
+
 // Tests start from a page just opened.
 export function reloadCookingPlace() {
   places = undefined
+  started = undefined
 }
 
 // The place kept for this recipe; null to start from the beginning, as it also

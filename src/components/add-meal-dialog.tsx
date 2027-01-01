@@ -1,8 +1,6 @@
 'use client'
 import { useState } from 'react'
-import Image from 'next/image'
-import { Plus } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -11,57 +9,40 @@ import { addPlanEntryAction } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
 import { useRequest } from '@/lib/use-request'
 import { NOTE_MAX } from '@/lib/plan/note'
-import { publicImageUrl } from '@/lib/image-url'
 import { matches, NO_FILTER, searched } from '@/lib/recipe/filter'
 import type { LibraryRecipe } from '@/lib/db-types'
-import type { MealSlot } from '@/lib/plan/week'
-import { useT } from '@/components/i18n-provider'
-import { PlateArt } from '@/components/icons'
+import { dayName, fromISODate, type MealSlot } from '@/lib/plan/week'
+import { useLocale, useT } from '@/components/i18n-provider'
 import { RecipeFilterChips } from '@/components/recipe-filter-chips'
+import { RecipeThumb } from '@/components/recipe-photo'
 
-// A recipe's photo at thumbnail size, or the plate its card shows without one.
-function RecipeThumb({ recipe }: { recipe: LibraryRecipe }) {
-  const img = publicImageUrl(recipe.image_path)
-  return (
-    <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-gradient-to-br from-accent/40 to-primary/30">
-      {img ? <Image src={img} alt="" fill sizes="40px" className="object-cover" /> : <PlateArt className="size-7" />}
-    </span>
-  )
-}
+interface ToAddFrom { recipes: LibraryRecipe[]; roomId: string | null }
+// The meal of the week it goes to.
+export interface MealSpot { planDate: string; slot: MealSlot }
 
-interface MealToAdd {
-  planDate: string
-  slot: MealSlot
-  recipes: LibraryRecipe[]
-  roomId: string | null
-}
-
-export function AddMealDialog(meal: MealToAdd) {
+// A recipe onto the plan. to: the meal it's for, null while this is closed.
+export function AddMealDialog({ to, onClose, ...from }: { to: MealSpot | null; onClose: () => void } & ToAddFrom) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const locale = useLocale()
+  // The one last opened for, still on show while it slides away.
+  const [shown, setShown] = useState({ to, times: 0 })
+  if (to && to !== shown.to) setShown({ to, times: shown.times + 1 })
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 w-full justify-start text-muted-foreground"
-        onClick={() => setOpen(true)}
-      >
-        <Plus className="size-3.5" /> {t('plan.addMeal')}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent sheet>
-          <DialogHeader><DialogTitle>{t('plan.pickRecipe')}</DialogTitle></DialogHeader>
-          <AddMeal {...meal} onAdded={() => setOpen(false)} />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={to !== null} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent sheet>
+        <DialogHeader>
+          <DialogTitle>{t('plan.pickRecipe')}</DialogTitle>
+          {shown.to && <DialogDescription>{dayName(fromISODate(shown.to.planDate), locale)} · {t(`plan.${shown.to.slot}`)}</DialogDescription>}
+        </DialogHeader>
+        {shown.to && <AddMeal key={shown.times} {...shown.to} {...from} onAdded={onClose} />}
+      </DialogContent>
+    </Dialog>
   )
 }
 
 // What's in the dialog. It's there from the time that opens until it has slid
 // away, so it starts afresh each time, and nothing jumps back while it closes.
-function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealToAdd & { onAdded: () => void }) {
+function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealSpot & ToAddFrom & { onAdded: () => void }) {
   const t = useT()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState(NO_FILTER)
@@ -127,12 +108,12 @@ function AddMeal({ planDate, slot, recipes, roomId, onAdded }: MealToAdd & { onA
               key={recipe.id}
               type="button"
               onClick={() => { setSelected(recipe); setServings(recipe.servings) }}
-              className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+              className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-base hover:bg-muted mouse:text-sm"
             >
-              <RecipeThumb recipe={recipe} />
+              <RecipeThumb recipe={recipe} sizes="48px" art="size-7" className="size-12 shrink-0 rounded-md mouse:size-10" />
               <span className="min-w-0">
-                <span className="block truncate">{recipe.title}</span>
-                {via && <span className="block truncate text-xs text-primary">{t('home.usesIngredient', { name: via })}</span>}
+                <span className="line-clamp-2 leading-snug">{recipe.title}</span>
+                {via && <span className="block truncate text-[0.8125rem] text-primary">{t('home.usesIngredient', { name: via })}</span>}
               </span>
             </button>
           ))

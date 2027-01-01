@@ -57,7 +57,7 @@ describe('ImageUpload', () => {
     pick(file('dinner.jpg', 'image/jpeg'))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('img.uploadFailed'))
-    expect(button()).toHaveTextContent('form.uploadImage')
+    expect(button()).toHaveTextContent('form.photo')
     expect(button()).not.toBeDisabled()
   })
 

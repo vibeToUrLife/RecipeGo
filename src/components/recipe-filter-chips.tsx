@@ -45,7 +45,7 @@ export function RecipeFilterChips({ recipes, filter, onChange, labelledBy, heart
         role="group"
         aria-label={labelledBy ? undefined : t('filter.label')}
         aria-labelledby={labelledBy}
-        className="relative -mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
+        className="relative -mx-4 -my-0.5 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
       >
         {favourites && (
           <Chip on={favourite} disabled={disabled} onClick={() => onChange({ ...filter, favourite: !favourite })}>

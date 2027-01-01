@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { findStackTarget, stackedTotal, type StackTarget } from '@/lib/stack'
+import { findStackTarget, stackedTotal, stepped, type StackTarget } from '@/lib/stack'
 
 const rows: StackTarget[] = [
   { name: '鸡腿', unit: 'piece', totalQuantity: 3 },
@@ -75,5 +75,14 @@ describe('stackedTotal', () => {
 
   it('rounds summed quantities to 2 decimals', () => {
     expect(stackedTotal({ name: 'x', unit: 'g', totalQuantity: 0.1 }, { name: 'x', unit: 'g', quantity: 0.2 })).toBe(0.3)
+  })
+})
+
+describe('stepped', () => {
+  it.each([
+    [2, 3, 1], [1.5, 2.5, 1], [0.5, 1.5, 0.5], [0, 1, 0], [null, 1, null], [100000, 100000, 99999], [0.1, 1.1, 0.1],
+  ])('%s is %s with one more, and %s with one less', (amount, more, less) => {
+    expect(stepped(amount, 1)).toBe(more)
+    expect(stepped(amount, -1)).toBe(less)
   })
 })

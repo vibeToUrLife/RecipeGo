@@ -32,10 +32,22 @@ vi.mock('@/app/plan/actions', () => ({
   removePlanEntriesAction: vi.fn(),
   setPlanEntryEatenAction: vi.fn(),
 }))
-vi.mock('@/components/add-meal-dialog', () => ({ AddMealDialog: () => null }))
+// Which meal it's open for.
+vi.mock('@/components/add-meal-dialog', () => ({
+  AddMealDialog: ({ to, onClose }: { to: { planDate: string; slot: string } | null; onClose: () => void }) =>
+    to && <div data-testid="adding">{to.planDate} {to.slot}<button type="button" onClick={onClose}>close adding</button></div>,
+}))
 vi.mock('@/components/recipe-view-dialog', () => ({
-  RecipeViewDialog: ({ recipeId, onClose }: { recipeId: string; onClose: () => void }) => (
-    <div data-testid="recipe-view">{recipeId}<button type="button" onClick={onClose}>close view</button></div>
+  RecipeViewDialog: ({ meal, onToggleEaten, onEdit, onAddAnother, onClose }: {
+    meal: MealPlanEntryView; onToggleEaten: () => void; onEdit: () => void; onAddAnother: () => void; onClose: () => void
+  }) => (
+    <div data-testid="recipe-view" data-eaten={!!meal.eaten_at}>
+      {meal.recipe_id}
+      <button type="button" onClick={onToggleEaten}>view: eaten</button>
+      <button type="button" onClick={onEdit}>view: change</button>
+      <button type="button" onClick={onAddAnother}>view: one more</button>
+      <button type="button" onClick={onClose}>close view</button>
+    </div>
   ),
 }))
 // Just the title, with a ✓ after it once eaten, to show which meal sits in which
@@ -62,10 +74,10 @@ vi.mock('@/components/planned-meal', () => ({
   },
 }))
 let weekStartChanged!: (weekStartsOn: number) => void
-vi.mock('@/components/week-start-selector', () => ({
-  WeekStartSelector: ({ onChanged }: { onChanged: typeof weekStartChanged }) => {
+vi.mock('@/components/week-start-dialog', () => ({
+  WeekStartDialog: ({ open, onChanged }: { open: boolean; onChanged: typeof weekStartChanged }) => {
     weekStartChanged = onChanged
-    return null
+    return open && <div data-testid="week-start" />
   },
 }))
 // The random fill has its own tests; here, just what the planner hands it, and
@@ -80,6 +92,13 @@ vi.mock('@/components/random-fill-dialog', () => ({
 }))
 
 const baseProps = { entries: [], recipes: [], roomId: null, weekStartsOn: 1, atHome: false }
+
+// What's in the plan's ⋯, opened for it.
+const inMenu = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'common.more' }))
+  return screen.findByRole('menuitem', { name })
+}
+const fromMenu = async (name: string) => fireEvent.click(await inMenu(name))
 
 describe('WeekPlanner week-nav label', () => {
   it('shows the viewed week range and hides the jump button on the current week', () => {
@@ -112,9 +131,12 @@ describe('WeekPlanner print/PDF', () => {
     vi.stubGlobal('print', print)
 
     render(<WeekPlanner {...baseProps} weekStartISO="2026-06-29" todayWeekISO="2026-06-29" />)
-    await userEvent.click(screen.getByRole('button', { name: 'print.plan' }))
+    await userEvent.click(screen.getByRole('button', { name: 'common.more' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'print.plan' }))
 
-    expect(print).toHaveBeenCalledTimes(1)
+    // Once the menu is gone, not to be on the sheet.
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('leaves the week range on the sheet while the controls around it opt out', () => {
@@ -123,8 +145,12 @@ describe('WeekPlanner print/PDF', () => {
     // must not inherit print:hidden from an ancestor.
     const range = screen.getByText(/29 Jun.*5 Jul/)
     expect(range.closest('.print\\:hidden')).toBeNull()
-    // The arrows either side of it are screen-only.
+    // The arrows either side of it, and the buttons, are screen-only.
     expect(document.querySelector('a[href="/plan?week=2026-06-22"]')).toHaveClass('print:hidden')
+    expect(screen.getByRole('button', { name: 'common.more' })).toHaveClass('print:hidden')
+    for (const name of ['random fill', 'plan.addWeekToList'])
+      expect(screen.getByRole('button', { name }).closest('.print\\:hidden')).not.toBeNull()
+    expect(within(slot('Mon 29 Jun', 'plan.dinner')).getByRole('button')).toHaveClass('print:hidden')
   })
 })
 
@@ -149,9 +175,13 @@ const chicken = meal({})
 const soup = meal({ id: 'e2', recipe_title: 'Soup', plan_date: '2026-07-01', meal_slot: 'lunch', created_at: '2026-06-25T10:00:00Z' })
 const week = { ...baseProps, weekStartISO: '2026-06-29', todayWeekISO: '2026-06-29' }
 
-// One meal slot of one day, found by the labels on screen.
-const slot = (day: string, name: string) =>
-  within(screen.getByText(day).parentElement!).getByText(name).parentElement!
+// One meal slot of one day, found by the names of its row and column, also
+// behind a pop-up.
+const slot = (day: string, name: string) => {
+  const column = screen.getAllByRole('columnheader', { hidden: true }).findIndex((head) => head.textContent === name)
+  const row = screen.getByRole('rowheader', { name: new RegExp(`^${day}( |$)`), hidden: true }).closest('[role="row"]')!
+  return row.children[column] as HTMLElement
+}
 const mealsIn = (el: HTMLElement) =>
   within(el).queryAllByText(/Roast Chicken|Soup/).map((n) => n.textContent)
 
@@ -333,16 +363,17 @@ describe('WeekPlanner today', () => {
   })
 
   const todayCard = () => document.querySelector<HTMLElement>('[aria-current="date"]')
-  // jsdom does no layout: today's card starts `top` px down the screen, the rest at 0.
+  // jsdom does no layout: today is `top` px down the screen, 80 high, the rest at 0.
   const placeToday = (top: number) =>
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { top: this.getAttribute('aria-current') === 'date' ? top : 0 } as DOMRect
+      const at = this.getAttribute('aria-current') === 'date' ? top : 0
+      return { top: at, bottom: at && at + 80 } as DOMRect
     })
   const spyScroll = () => vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
 
   it("marks today's card, and only it", () => {
     render(<WeekPlanner {...week} />)
-    expect(todayCard()).toHaveTextContent('Thu 2 Jul')
+    expect(within(todayCard()!).getByRole('rowheader')).toHaveAccessibleName('Thu 2 Jul plan.today')
     expect(within(todayCard()!).getByText('plan.today')).toBeInTheDocument()
     expect(screen.getAllByText('plan.today')).toHaveLength(1)
   })
@@ -363,11 +394,22 @@ describe('WeekPlanner today', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - 61 - 12 })
   })
 
-  it("leaves the page alone when today's card is already in the top half of the screen", () => {
-    placeToday(window.innerHeight / 2 - 1)
+  it("leaves the page alone when all of today shows already", () => {
+    placeToday(window.innerHeight - 80)
     const scrollTo = spyScroll()
     render(<WeekPlanner {...week} />)
     expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it("brings it up from under what's pinned to the foot of a phone's screen", () => {
+    document.body.insertAdjacentHTML('beforeend', '<nav data-bottom-nav></nav>')
+    const nav = document.querySelector('nav[data-bottom-nav]')!
+    Object.defineProperty(nav, 'offsetHeight', { value: 57 })
+    placeToday(window.innerHeight - 90)
+    const scrollTo = spyScroll()
+    render(<WeekPlanner {...week} />)
+    nav.remove()
+    expect(scrollTo).toHaveBeenCalledTimes(1)
   })
 
   it('leaves the page alone once it has been scrolled', () => {
@@ -402,6 +444,42 @@ describe('WeekPlanner a meal’s pop-ups', () => {
     press('edit Roast Chicken')
     expect(screen.getByRole('dialog')).toHaveTextContent('Roast Chicken')
     expect(screen.queryByTestId('recipe-view')).toBeNull()
+  })
+
+  it('goes from the recipe to what there is to change about the meal, or to one more dish for it', () => {
+    render(<WeekPlanner {...week} entries={[soup]} />)
+    press('view Soup')
+    press('view: change')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Soup')
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+    press('common.close')
+
+    press('view Soup')
+    press('view: one more')
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+    expect(screen.getByTestId('adding')).toHaveTextContent('2026-07-01 lunch')
+    press('close adding')
+    expect(screen.queryByTestId('adding')).toBeNull()
+  })
+
+  it('ticks the meal from its pop-up, which then goes: it’s done', async () => {
+    vi.mocked(setPlanEntryEatenAction).mockReset().mockResolvedValue({})
+    render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('view Roast Chicken')
+    expect(screen.getByTestId('recipe-view')).toHaveAttribute('data-eaten', 'false')
+    press('view: eaten')
+    await waitFor(() => expect(setPlanEntryEatenAction).toHaveBeenCalledExactlyOnceWith('e1', true))
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+  })
+
+  it('adds to the meal whose ＋ was pressed', () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken]} />)
+    expect(screen.getAllByRole('button', { name: /^plan\.addTo/ })).toHaveLength(21)
+    fireEvent.click(within(slot('Wed 1 Jul', 'plan.breakfast')).getByRole('button', { name: 'plan.addTo' }))
+    expect(screen.getByTestId('adding')).toHaveTextContent('2026-07-01 breakfast')
+    // It goes with the week it's for.
+    rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[]} />)
+    expect(screen.queryByTestId('adding')).toBeNull()
   })
 
   // Someone else in the room moves the meal while its note is being typed: it's
@@ -440,6 +518,12 @@ describe('WeekPlanner a meal’s pop-ups', () => {
 
 describe('WeekPlanner the first day of the week', () => {
   beforeEach(() => replace.mockClear())
+  it('is chosen in a pop-up, from the menu, which says what it is now', async () => {
+    render(<WeekPlanner {...week} />)
+    expect(screen.queryByTestId('week-start')).toBeNull()
+    await fromMenu('plan.weekStarts')
+    expect(await screen.findByTestId('week-start')).toBeInTheDocument()
+  })
   // Weeks from Monday, and Tuesday 29 December: `day` is today.
   const plan = (day: string, weekStartISO: string, roomId: string | null = null) => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -494,19 +578,13 @@ describe('WeekPlanner random fill', () => {
     expect(open()).toBe('false')
   })
 
-  it('offers it beside copying last week, for the week in view and the plan’s own recipes', () => {
+  it('is for the week in view, with the plan’s own recipes', () => {
     const recipes = [aRecipe({ id: 'r1' }), aRecipe({ id: 'r2' }), aRecipe({ id: 'r3' })]
-    render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" atHome />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes, roomId: 'room-1', atHome: true, avoid: [] })
-    const button = screen.getByRole('button', { name: 'random fill' })
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
-    // With the other controls, off the printed plan.
-    expect(button.parentElement).toHaveClass('print:hidden')
-  })
-
-  it('is for your own plan too', () => {
+    const { unmount } = render(<WeekPlanner {...week} recipes={recipes} roomId="room-1" atHome />)
+    expect(randomFill).toMatchObject({ weekStartISO: '2026-06-29', recipes, roomId: 'room-1', atHome: true, avoid: [] })
+    unmount()
     render(<WeekPlanner {...week} />)
-    expect(randomFill).toEqual({ weekStartISO: '2026-06-29', recipes: [], roomId: null, atHome: false, avoid: [] })
+    expect(randomFill).toMatchObject({ weekStartISO: '2026-06-29', recipes: [], roomId: null, atHome: false, avoid: [] })
   })
 
   it('is told which dish has gone from which meal since the plan was opened, so another is picked there', () => {
@@ -539,7 +617,10 @@ describe('WeekPlanner random fill', () => {
 })
 
 describe('WeekPlanner delete all', () => {
-  const ask = () => fireEvent.click(screen.getByRole('button', { name: 'plan.clearAll' }))
+  const ask = async () => {
+    await fromMenu('plan.clearAll')
+    await screen.findByRole('dialog')
+  }
   const asking = () => screen.queryByRole('dialog')
   const yes = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'plan.clearConfirm' })
   const mondayDinner = () => mealsIn(slot('Mon 29 Jun', 'plan.dinner'))
@@ -557,16 +638,14 @@ describe('WeekPlanner delete all', () => {
     const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} roomId="room-1" />)
     // Nothing to answer until it's pressed.
     expect(asking()).toBeNull()
-    ask()
-    // A pop-up that says what's about to go, not another button in the row:
-    // nothing yet, it wants a yes, and the safe choice has the focus.
+    await ask()
+    // A pop-up that says what's about to go: nothing yet, it wants a yes, and
+    // the safe choice has the focus.
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'plan.clearTitle' })).toBeInTheDocument()
     expect(dialog).toHaveTextContent('plan.clearBody')
-    // (The page behind is hidden from screen readers while it asks.)
-    expect(screen.getByRole('button', { name: 'plan.copyLastWeek', hidden: true }).parentElement).not.toContainElement(yes())
     expect(clearWeekAction).not.toHaveBeenCalled()
-    expect(within(dialog).getByRole('button', { name: 'common.cancel' })).toHaveFocus()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'common.cancel' })).toHaveFocus())
     expect(mondayDinner()).toEqual(['Roast Chicken'])
 
     fireEvent.click(yes())
@@ -579,18 +658,18 @@ describe('WeekPlanner delete all', () => {
     await act(async () => { release() })
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('plan.clearedAll'))
     rerender(<WeekPlanner {...week} entries={[]} roomId="room-1" />)
-    // Back to the one button, with nothing left for it to delete.
-    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeDisabled()
+    // With nothing left for it to delete.
+    expect(await inMenu('plan.clearAll')).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('says a room’s plan goes for everyone in it, and only for a room', () => {
+  it('says a room’s plan goes for everyone in it, and only for a room', async () => {
     const { unmount } = render(<WeekPlanner {...week} entries={[chicken, soup]} roomId="room-1" />)
-    ask()
+    await ask()
     expect(screen.getByRole('dialog')).toHaveTextContent('plan.clearRoom')
     unmount()
 
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    ask()
+    await ask()
     expect(screen.getByRole('dialog')).toHaveTextContent('plan.clearBody')
     expect(screen.getByRole('dialog')).not.toHaveTextContent('plan.clearRoom')
   })
@@ -600,30 +679,23 @@ describe('WeekPlanner delete all', () => {
     ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
   ])('backs out on %s, deleting nothing', async (_how, back) => {
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    ask()
+    await ask()
     back()
     await waitFor(() => expect(asking()).toBeNull())
     expect(clearWeekAction).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeEnabled()
     expect(mondayDinner()).toEqual(['Roast Chicken'])
+    expect(await inMenu('plan.clearAll')).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('has nothing to delete on a week with no meals', () => {
+  it('has nothing to delete on a week with no meals', async () => {
     render(<WeekPlanner {...week} />)
-    expect(screen.getByRole('button', { name: 'plan.clearAll' })).toBeDisabled()
-  })
-
-  it('sits with the other controls, off the printed plan', () => {
-    render(<WeekPlanner {...week} entries={[chicken]} />)
-    const button = screen.getByRole('button', { name: 'plan.clearAll' })
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'plan.copyLastWeek' }).parentElement)
-    expect(button.parentElement).toHaveClass('print:hidden')
+    expect(await inMenu('plan.clearAll')).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('puts the meals back and says so when it failed, or there’s no reaching the server', async () => {
     vi.mocked(clearWeekAction).mockRejectedValue(new TypeError('Failed to fetch'))
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    ask()
+    await ask()
     fireEvent.click(yes())
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.clearFailed'))
     await waitFor(() => expect(mondayDinner()).toEqual(['Roast Chicken']))
@@ -633,15 +705,14 @@ describe('WeekPlanner delete all', () => {
 
   it('stops asking when the week changes, or when someone else has deleted them meanwhile', async () => {
     const { rerender } = render(<WeekPlanner {...week} entries={[chicken, soup]} />)
-    ask()
+    await ask()
     rerender(<WeekPlanner {...week} entries={[]} />)
     await waitFor(() => expect(asking()).toBeNull())
     // And doesn't start asking again by itself when a meal comes back.
     rerender(<WeekPlanner {...week} entries={[chicken]} />)
     expect(asking()).toBeNull()
 
-    ask()
-    expect(asking()).not.toBeNull()
+    await ask()
     rerender(<WeekPlanner {...week} weekStartISO="2026-07-06" entries={[meal({ id: 'n1', plan_date: '2026-07-06' })]} />)
     await waitFor(() => expect(asking()).toBeNull())
     expect(clearWeekAction).not.toHaveBeenCalled()
@@ -649,7 +720,7 @@ describe('WeekPlanner delete all', () => {
 })
 
 describe('WeekPlanner copy last week', () => {
-  const copy = () => fireEvent.click(screen.getByRole('button', { name: 'plan.copyLastWeek' }))
+  const copy = () => fromMenu('plan.copyLastWeek')
   beforeEach(() => {
     vi.mocked(copyLastWeekAction).mockReset()
     vi.mocked(removePlanEntriesAction).mockReset()
@@ -661,7 +732,7 @@ describe('WeekPlanner copy last week', () => {
     vi.mocked(copyLastWeekAction).mockResolvedValue({ found: 3, ids: ['n1', 'n2'] })
     vi.mocked(removePlanEntriesAction).mockResolvedValue({})
     render(<WeekPlanner {...week} roomId="room-1" />)
-    copy()
+    await copy()
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(copyLastWeekAction).toHaveBeenCalledWith('2026-06-29', 'room-1')
@@ -677,7 +748,7 @@ describe('WeekPlanner copy last week', () => {
   ])('says why nothing came: %o', async (result, message) => {
     vi.mocked(copyLastWeekAction).mockResolvedValue(result)
     render(<WeekPlanner {...week} />)
-    copy()
+    await copy()
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith(message))
     expect(toast.success).not.toHaveBeenCalled()
   })
@@ -736,7 +807,8 @@ describe('WeekPlanner adding the week to the shopping list', () => {
     vi.mocked(addWeekToShoppingListAction).mockRejectedValue(new TypeError('Failed to fetch'))
     render(<WeekPlanner {...week} entries={[chicken, soup]} />)
     add()
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.addWeekFailed'))
+    // Without an answer, it may be there already, and would be twice.
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shop.addUnsure'))
     expect(push).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'plan.addWeekToList' })).toBeEnabled()
   })

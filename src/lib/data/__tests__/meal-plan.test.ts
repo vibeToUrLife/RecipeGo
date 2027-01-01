@@ -14,9 +14,9 @@ const holder = vi.hoisted(() => ({
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => holder.db.client }))
 vi.mock('@/lib/data/shopping', async (original) => ({ ...(await original<object>()), addToList: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ listLibraryRecipes: vi.fn(), getRecipe: vi.fn() }))
-vi.mock('@/lib/today', () => ({ todayISO: async () => '2026-06-30' }))
+vi.mock('@/lib/today', () => ({ todayISO: async () => '2026-06-30', mealNow: async () => 'lunch' }))
 import {
-  getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, removePlanEntries, setPlanEntryEaten, updatePlanEntry, usedByMeal,
+  getToday, getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, mealsToCook, removePlanEntries, setPlanEntryEaten, updatePlanEntry, usedByMeal,
 } from '@/lib/data/meal-plan'
 import { addToList } from '@/lib/data/shopping'
 import { listLibraryRecipes } from '@/lib/data/recipes'
@@ -54,6 +54,68 @@ beforeEach(() => {
     return { data: holder.weeks[argsOf(q, 'gte')?.[1] as string] ?? holder.rows }
   })
   vi.mocked(addToList).mockReset()
+})
+
+describe('getToday', () => {
+  const planned = (id: string, meal_slot: string, over: Record<string, unknown> = {}, recipe: Record<string, unknown> = {}) => ({
+    id, meal_slot, servings: 3, note: null, eaten_at: null,
+    recipes: { id: 'r1', title: 'Lemon chicken', image_path: 'u1/a.jpg', category: null, ingredients: [{ name: 'chicken' }], steps: [{ id: 's1' }], ...recipe }, ...over,
+  })
+
+  it('is the day’s dishes in the order they’re eaten in, with what a card of each shows', async () => {
+    holder.rows = [planned('m3', 'dinner'), planned('m1', 'breakfast', { eaten_at: '2026-06-30T00:30:00Z', note: 'no salt' }, { title: 'Soup', category: 'soup', steps: [] }), planned('m4', 'dinner'), planned('m2', 'lunch')]
+    const { date, now, meals } = await getToday()
+    expect([date, now]).toEqual(['2026-06-30', 'lunch'])
+    expect(meals.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4'])
+    expect(meals[0]).toEqual({
+      id: 'm1', slot: 'breakfast', servings: 3, note: 'no salt', eaten: true, hasSteps: false,
+      recipe: { id: 'r1', title: 'Soup', image_path: 'u1/a.jpg', kind: 'soup' },
+    })
+    // One nobody has said the kind of is told by its name and ingredients, as in the lists.
+    expect(meals[1]).toMatchObject({ eaten: false, hasSteps: true, recipe: { kind: 'meat' } })
+  })
+
+  it('is your own plan’s, or the room’s', async () => {
+    await getToday()
+    await getToday('room-1')
+    const [own, rooms] = queries()
+    expect(asked(own, 'eq', 'plan_date', '2026-06-30')).toBe(true)
+    expect(asked(own, 'is', 'room_id', null)).toBe(true)
+    expect(asked(rooms, 'eq', 'room_id', 'room-1')).toBe(true)
+  })
+
+  it('leaves out a dish whose recipe this person can’t see any more', async () => {
+    holder.rows = [planned('m1', 'lunch', { recipes: null }), planned('m2', 'dinner')]
+    expect((await getToday()).meals.map((m) => m.id)).toEqual(['m2'])
+  })
+})
+
+describe('mealsToCook', () => {
+  const MEAL = '8f0e7a52-5d1c-4f8e-9f3a-0a1b2c3d4e5f'
+
+  it('is all there is of the recipe today that hasn’t been eaten, in the day’s order', async () => {
+    holder.rows = [{ id: 'm2', room_id: null, meal_slot: 'dinner' }, { id: 'm1', room_id: 'room-1', meal_slot: 'breakfast' }]
+    expect((await mealsToCook('r1')).map((m) => m.id)).toEqual(['m1', 'm2'])
+    const [q] = queries()
+    expect(asked(q, 'eq', 'recipe_id', 'r1')).toBe(true)
+    expect(asked(q, 'eq', 'plan_date', '2026-06-30')).toBe(true)
+    expect(asked(q, 'is', 'eaten_at', null)).toBe(true)
+  })
+
+  it('is the one it was started from, whatever day that’s for, unless it was eaten', async () => {
+    holder.rows = [{ id: MEAL, room_id: null, meal_slot: 'dinner' }]
+    expect(await mealsToCook('r1', MEAL)).toHaveLength(1)
+    const [q] = queries()
+    expect(asked(q, 'eq', 'id', MEAL)).toBe(true)
+    expect(asked(q, 'eq', 'recipe_id', 'r1')).toBe(true)
+    expect(asked(q, 'is', 'eaten_at', null)).toBe(true)
+    expect(asked(q, 'eq', 'plan_date')).toBe(false)
+  })
+
+  it('takes nonsense in the address for none', async () => {
+    for (const nonsense of ['', 'm1', `${MEAL},${MEAL}`, "'; drop"]) await mealsToCook('r1', nonsense)
+    expect(queries().every((q) => asked(q, 'eq', 'plan_date', '2026-06-30') && !asked(q, 'eq', 'id'))).toBe(true)
+  })
 })
 
 describe('copyPreviousWeek', () => {

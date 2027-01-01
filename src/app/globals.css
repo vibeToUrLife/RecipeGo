@@ -4,12 +4,23 @@
 @custom-variant dark (&:is(.dark *));
 /* A phone on its side. */
 @custom-variant low (@media (height < 30rem));
+/* A phone held upright, where what's used most stays at the foot of the screen. */
+@custom-variant pinned (@media (width < 64rem) and (height >= 30rem));
+/* A computer. What's pressed is made for a finger, 44px or near it, and is
+   smaller only where there's a mouse to press it with. */
+@custom-variant mouse (@media (width >= 64rem) and (pointer: fine));
 
 /* A strip right across the screen, the header say: it reaches the edges, beside
    the camera too, though the page (body, below) and what's in it stay clear. */
 @utility edge-to-edge {
   margin-inline: calc(-1 * env(safe-area-inset-left, 0px)) calc(-1 * env(safe-area-inset-right, 0px));
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+
+@theme {
+  /* What every gap, padding and height is counted in. With big letters on a narrow
+     phone it stays near its usual 4px, so the letters have what room there is. */
+  --spacing: min(0.25rem, max(4px, 1.3vw));
 }
 
 @theme inline {
@@ -76,7 +87,14 @@
   --foot: env(safe-area-inset-bottom, 0px);
   --foot-most: env(safe-area-max-inset-bottom, env(safe-area-inset-bottom, 0px));
   /* How tall the bar with the main pages is, over that (components/bottom-nav.tsx). */
-  --bottom-nav: 3.5rem;
+  --bottom-nav: --spacing(14);
+  /* And the one with what's done with a recipe, above it (components/recipe-detail.tsx). */
+  --action-bar: 4.05rem;
+  /* How tall the one with Save in it is, that included: measured, once it's up
+     (components/recipe-form.tsx). */
+  --save-bar: calc(4.3rem + var(--foot-most));
+  /* How high a day of the plan is at least (components/week-planner.tsx). */
+  --plan-row: 4.125rem;
   /* How much of the foot of the screen is taken, by both where there's a bar. */
   --pinned-foot: var(--foot-most);
 }
@@ -110,6 +128,17 @@
   background-image: linear-gradient(to bottom right, var(--banner-from), var(--banner-to));
 }
 
+/* A recipe with no photo: the colour of its kind of dish (--hue and --chroma,
+   components/recipe-photo.tsx), and of the picture on it. */
+@utility dish-art {
+  color: oklch(0.42 calc(var(--chroma) + 0.02) var(--hue));
+  background-image: linear-gradient(135deg, oklch(0.92 calc(var(--chroma) * 0.8) var(--hue)), oklch(0.85 calc(var(--chroma) * 1.1) var(--hue)));
+  @variant dark {
+    color: oklch(0.91 0.03 80);
+    background-image: linear-gradient(135deg, oklch(0.38 var(--chroma) var(--hue)), oklch(0.25 calc(var(--chroma) * 0.75) var(--hue)));
+  }
+}
+
 @layer base {
   * { @apply border-border outline-ring/50; }
   /* A long word or link breaks rather than running off the side of a phone. */
@@ -132,8 +161,28 @@
 @media screen and (width < 64rem) {
   :root:has([data-bottom-nav]) { --pinned-foot: calc(var(--bottom-nav) + var(--foot-most)); }
 }
+@media screen and (width < 64rem) and (height >= 30rem) {
+  :root:has([data-action-bar]) { --pinned-foot: calc(var(--action-bar) + var(--bottom-nav) + var(--foot-most)); }
+}
 @media (height < 30rem) {
-  :root { --bottom-nav: 2.5rem; }
+  :root { --bottom-nav: --spacing(11); }
+}
+/* The steps of a recipe being cooked (components/cook-mode.tsx), on any screen. */
+:root:has([data-cook-bar]) { --pinned-foot: calc(3.8125rem + max(0.75rem, var(--foot-most))); }
+/* On a phone held upright the plan's seven days share what's left of the screen
+   by all there is above them (19.5rem), as far as they can still be read and hit. */
+@supports (height: 100svh) {
+  @media screen and (width < 40rem) and (height >= 30rem) {
+    :root { --plan-row: clamp(3.25rem, calc((100svh - var(--pinned-foot) - 19.5rem) / 7), 4.75rem); }
+  }
+}
+/* A recipe's form has Save there, but not where there's so little height. It's
+   part of the page, at its end, which so needs no more room for it, and is at
+   least as tall as the screen for Save to be at the foot of that. */
+@media screen and (height >= 30rem) {
+  :root:has([data-save-bar="pinned"]) { --pinned-foot: var(--save-bar); }
+  body:has([data-save-bar]) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
+  body:has([data-save-bar]) > main { display: flex; flex-direction: column; flex: 1; width: 100%; }
 }
 
 /* What a toast says, a little darker than sonner has it in its light theme:
@@ -142,6 +191,24 @@
   --success-text: hsl(140 100% 25%);
   --error-text: hsl(360 100% 42%);
   --info-text: hsl(210 92% 42%);
+}
+
+/* On anything but a computer a toast's letters are as big as the rest, and what
+   undoes something is big enough for a finger in a hurry. */
+@media not all and (min-width: 64rem) and (pointer: fine) {
+  .toaster [data-sonner-toast][data-styled="true"] { font-size: 0.9375rem; }
+  .toaster [data-sonner-toast][data-styled="true"] [data-button] {
+    position: relative;
+    height: 2.25rem;
+    padding-inline: 0.875rem;
+    border-radius: 0.5rem;
+    font-size: 0.9375rem;
+  }
+  .toaster [data-sonner-toast][data-styled="true"] [data-button]::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem;
+  }
 }
 
 /* What a toast asks waits while there's a pop-up open (components/used-up.tsx). */

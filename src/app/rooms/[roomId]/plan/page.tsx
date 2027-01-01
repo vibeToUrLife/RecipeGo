@@ -37,8 +37,8 @@ export default async function RoomPlanPage({
     <>
       <RememberPlanWeek weekStartISO={weekStartISO} />
       <AppNav roomId={roomId} />
-      <main className="mx-auto max-w-3xl px-4 py-6">
-        <h1 className="mb-4 font-serif text-2xl text-primary">{t('plan.roomTitle', { room: room.name })}</h1>
+      <main className="mx-auto max-w-3xl px-4 py-4 lg:py-6">
+        <h1 className="mb-1 font-serif text-lg text-primary lg:mb-4 lg:text-2xl">{t('plan.roomTitle', { room: room.name })}</h1>
         <WeekPlanner weekStartISO={weekStartISO} todayWeekISO={todayWeekISO} entries={entries} recipes={recipes} roomId={roomId} weekStartsOn={weekStartsOn} atHome={atHome} />
       </main>
     </>

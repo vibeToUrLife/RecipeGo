@@ -23,7 +23,7 @@ function List() {
 function App({ says = true }: { says?: boolean }) {
   const [page, setPage] = useState('list')
   const go = (to: string) => {
-    if (says) onRouterTransitionStart()
+    if (says) onRouterTransitionStart(`/${to}`)
     startTransition(() => setPage(to))
   }
   return (

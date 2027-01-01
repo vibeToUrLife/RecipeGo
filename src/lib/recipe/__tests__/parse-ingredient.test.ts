@@ -106,12 +106,61 @@ describe('parseIngredientLine', () => {
       ['100% cocoa', null, null, '100% cocoa'],
       ['1/0 cup x', null, null, '1/0 cup x'],
       ['1杯半牛奶', null, null, '1杯半牛奶'],
+      ['1斤半排骨', null, null, '1斤半排骨'],
+      ['一碗半水', null, null, '一碗半水'],
       ['2 x 400g tins tomatoes', 2, null, 'x 400g tins tomatoes'],
       ['1 14-oz can tomatoes', 1, null, '14-oz can tomatoes'],
     ])
   })
 
   // An ingredient without a name isn't saved.
+  describe('leaves a half that’s the name’s with it', () => {
+    reads([
+      ['1 袋半成品薯条', 1, null, '半成品薯条（袋）'],
+      ['一杯半脱脂牛奶', 1, 'cup', '半脱脂牛奶'],
+      ['2个半熟蛋', 2, 'piece', '半熟蛋'],
+    ])
+  })
+
+  describe('leaves a number that’s part of what it is in the name, and takes the one after it', () => {
+    reads([
+      ['7喜 2瓶', 2, null, '7喜（瓶）'],
+      ['13香 1勺', 1, 'tbsp', '13香'],
+      ['5香粉 半茶匙', 0.5, 'tsp', '5香粉'],
+      ['5花肉 300克', 300, 'g', '5花肉'],
+      ['15年陈皮 1片', 1, 'slice', '15年陈皮'],
+      ['9寸蛋糕胚 1个', 1, 'piece', '9寸蛋糕胚'],
+      ['38度温水 200ml', 200, 'ml', '38度温水'],
+      ['3色藜麦 50g', 50, 'g', '3色藜麦'],
+      ['3肥7瘦肉末 200g', 200, 'g', '3肥7瘦肉末'],
+      ['3合1咖啡 2包', 2, null, '3合1咖啡（包）'],
+      ['5 spice powder 1 tsp', 1, 'tsp', '5 spice powder'],
+      ['80/20 ground beef 1 lb', 1, 'lb', '80/20 ground beef'],
+      ['7 up', null, null, '7 up'],
+      ['100plus 1罐', 1, null, '100plus（罐）'],
+      ['24罐装可乐 2箱', 2, null, '24罐装可乐（箱）'],
+      ['500克装面粉', null, null, '500克装面粉'],
+      ['10块钱肉', null, null, '10块钱肉'],
+      ['10元猪肉', null, null, '10元猪肉'],
+      ['12月31日 蛋糕', null, null, '12月31日 蛋糕'],
+      ['12/31 蛋糕', null, null, '12/31 蛋糕'],
+      ['1/15 蛋糕', null, null, '1/15 蛋糕'],
+      ['3 in 1 coffee', null, null, '3 in 1 coffee'],
+      ['10 inch tortillas', null, null, '10 inch tortillas'],
+      ['5cm姜 1块', 1, null, '5cm姜（块）'],
+      ['三只松鼠坚果 2包', 2, null, '三只松鼠坚果（包）'],
+      ['六个核桃 2箱', 2, null, '六个核桃（箱）'],
+      ['7喜', null, null, '7喜'],
+      // But not any other.
+      ['2香菇', 2, null, '香菇'],
+      ['3 onions 200g', 3, null, 'onions 200g'],
+      ['六个核桃', 6, 'piece', '核桃'],
+      ['5元贝', 5, null, '元贝'],
+      ['5/8 cup milk', 0.625, 'cup', 'milk'],
+      ['80 g beef', 80, 'g', 'beef'],
+    ])
+  })
+
   describe('never leaves the name empty', () => {
     reads([
       ['4 cloves', 4, null, 'cloves'],
@@ -239,9 +288,47 @@ describe('parseIngredientLine', () => {
       ['姜1小块', 1, null, '姜（小块）'],
       ['米饭 2碗（隔夜）', 2, null, '米饭（碗）（隔夜）'],
       ['五花肉一斤', 1, null, '五花肉（斤）'],
+      // A number of more than one word.
+      ['水 三分之二杯', 0.667, 'cup', '水'],
+      ['四分之一个洋葱', 0.25, 'piece', '洋葱'],
+      ['牛奶 一又二分之一杯', 1.5, 'cup', '牛奶'],
+      ['1又1/2杯牛奶', 1.5, 'cup', '牛奶'],
+      ['鸡胸 一百五十克', 150, 'g', '鸡胸'],
+      ['两百零五克糖', 205, 'g', '糖'],
+      ['十二个鸡蛋', 12, 'piece', '鸡蛋'],
+      ['辣椒二十条，切圈', 20, 'piece', '辣椒，切圈'],
+      ['百香果十个', 10, 'piece', '百香果'],
+      ['十二两肉', 12, null, '肉（两）'],
+      ['2盒250ml牛奶', 2, null, '250ml牛奶（盒）'],
+      // The size of it, with all its parts.
+      ['猪肘: 一个（约二斤五两）', 1, 'piece', '猪肘（约二斤五两）'],
+      // Names, and times.
+      ['二十四味 一包', 1, null, '二十四味（包）'],
+      ['腌制二十个小时', null, null, '腌制二十个小时'],
+      ['两三个番茄', null, null, '两三个番茄'],
+      // The last of two isn't all there is.
+      ['面粉 一杯两汤匙', null, null, '面粉 一杯两汤匙'],
+      ['牛肉一斤二两', null, null, '牛肉一斤二两'],
       ['两包面', 2, null, '面（包）'],
       // Names that start with one of those.
       ['2 包子', 2, null, '包子'],
+    ])
+  })
+
+  describe('knows what starts a name from what it’s counted in', () => {
+    reads([
+      ['2箱牛奶', 2, null, '牛奶（箱）'],
+      ['1提纸巾', 1, null, '纸巾（提）'],
+      ['两双筷子', 2, null, '筷子（双）'],
+      ['迷迭香 2枝', 2, null, '迷迭香（枝）'],
+      ['1打鸡蛋', 1, null, '鸡蛋（打）'],
+      ['2排骨', 2, null, '排骨'],
+      ['2卷心菜', 2, null, '卷心菜'],
+      ['10板栗', 10, null, '板栗'],
+      ['3扇贝', 3, null, '扇贝'],
+      ['2双皮奶', 2, null, '双皮奶'],
+      ['2节瓜', 2, null, '节瓜'],
+      ['2打蛋器', 2, null, '打蛋器'],
     ])
   })
 

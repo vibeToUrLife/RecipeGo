@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { BookOpen, CalendarDays, Users } from 'lucide-react'
 import { BasketIcon, CartIcon } from '@/components/icons'
-import { useT } from '@/components/i18n-provider'
+import { useLocale, useT } from '@/components/i18n-provider'
 import { isPage, isWriting, navPages } from '@/lib/nav-pages'
 import { useCurrentRoomId } from '@/lib/use-current-room-id'
 import { useKeyboardUp } from '@/lib/use-keyboard-up'
@@ -46,6 +46,7 @@ export function BottomNav({ roomId: roomIdProp, loading = false }: {
   const hookRoomId = useCurrentRoomId()
   const typing = useKeyboardUp()
   const t = useT()
+  const locale = useLocale()
   // A recipe's address doesn't say whose it is. Till its page does, the bar
   // stays as it was or, when that's the first page opened, has nothing on it.
   const unsaid = loading && pathname.startsWith('/recipes/')
@@ -81,7 +82,8 @@ export function BottomNav({ roomId: roomIdProp, loading = false }: {
                 <span className={cn('flex h-6 w-12 items-center justify-center rounded-full', here && 'bg-primary/12')}>
                   <Icon className="size-5" />
                 </span>
-                <span className="max-w-full truncate px-0.5 text-[0.6875rem]/4">{t(short ?? page.label)}</span>
+                {/* No bigger than there's room for five of. */}
+                <span className={cn('max-w-full truncate text-[min(0.6875rem,3.4vw)]/4', locale === 'zh' && 'text-[min(0.6875rem,4.6vw)]/4')}>{t(short ?? page.label)}</span>
               </Link>
             </li>
           )

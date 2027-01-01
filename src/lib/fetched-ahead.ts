@@ -19,23 +19,25 @@ let asked = 0
 let opening: { url: URL; at: number } | null = null
 
 const headerOf = (init: RequestInit | undefined, name: string) => new Headers(init?.headers).get(name)
-const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : String(input), location.href)
+export const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : String(input), location.href)
 
 // Pages share what's fetched ahead with those next to them: the rooms' pages
 // what's around them all, say.
 const placeOf = (url: URL) => url.pathname.split('/')[1]
 
-const wordsOf = ({ search }: { search: string }) => {
+type Address = { pathname: string; search: string }
+const wordsOf = ({ search }: Address) => {
   const words = new URLSearchParams(search)
   words.delete('_rsc') // Next.js's own
   return words.toString()
 }
+export const sameAddress = (a: Address, b: Address) => a.pathname === b.pathname && wordsOf(a) === wordsOf(b)
+
 function isOpening(place: string): boolean {
   if (!opening) return false
   const { url, at } = opening
   // It's on the screen once its address is.
-  const there = url.pathname === location.pathname && wordsOf(url) === wordsOf(location)
-  if (there || performance.now() - at >= LATE_MS) opening = null
+  if (sameAddress(url, location) || performance.now() - at >= LATE_MS) opening = null
   return opening !== null && placeOf(url) === place
 }
 
@@ -43,6 +45,7 @@ function leaveAlone(place: string) {
   for (const ahead of underWay) if (ahead.place === place) underWay.delete(ahead)
 }
 
+// (What a link with `prefetch` set has fetched looks like a page. None has it.)
 export const isAhead = (init?: RequestInit) => headerOf(init, 'next-router-prefetch') !== null
 export const isPage = (init?: RequestInit) => headerOf(init, 'rsc') !== null && !isAhead(init)
 

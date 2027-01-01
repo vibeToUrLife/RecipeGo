@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { addToHomeAction, usedUpAction } from '@/app/cook/actions'
+import { PILL } from '@/components/chip'
 import { useT } from '@/components/i18n-provider'
 import { attempt } from '@/lib/attempt'
 import type { UsedThing } from '@/lib/cook/match'
@@ -22,11 +23,13 @@ const ASKED_FOR_MS = 15_000, PAUSE_MS = 1_500, SETTLES_MS = 700
 interface Asked { toastId: string; meals: Map<string, UsedThing[]>; soon?: ReturnType<typeof setTimeout> }
 // What's being asked, or is about to be, for each room (null: your own ingredients).
 const asked = new Map<string | null, Asked>()
-let count = 0, lastTick = 0
+// From when on it may come up.
+let count = 0, notBefore = 0
 
-// A meal's ✓ was tapped, on or off. One that wasn't eaten after all isn't asked about.
-export function mealTicked(roomId: string | null, mealId: string, eaten: boolean) {
-  lastTick = Date.now()
+// A meal's ✓ was tapped, on or off. One that wasn't eaten after all isn't asked
+// about. `pause`: how long it waits, where there's something else to read first.
+export function mealTicked(roomId: string | null, mealId: string, eaten: boolean, pause = PAUSE_MS) {
+  notBefore = Date.now() + pause
   const now = asked.get(roomId)
   if (!now) return
   const wasAsked = !eaten && now.meals.delete(mealId)
@@ -49,7 +52,7 @@ function showSoon(roomId: string | null, now: Asked) {
   now.soon = setTimeout(() => {
     now.soon = undefined
     show(roomId, now)
-  }, Math.max(0, lastTick + PAUSE_MS - Date.now()))
+  }, Math.max(0, notBefore - Date.now()))
 }
 
 function show(roomId: string | null, now: Asked) {
@@ -115,11 +118,11 @@ function UsedUp({ roomId, things, since, onDone }: { roomId: string | null; thin
     >
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-medium">{t('cook.usedUpAsk')}</p>
-        <button type="button" onClick={() => isSettled() && onDone()} aria-label={t('common.close')} className="relative shrink-0 text-muted-foreground after:absolute after:-inset-3 hover:text-foreground">
+        <button type="button" onClick={() => isSettled() && onDone()} aria-label={t('common.close')} className="relative shrink-0 text-muted-foreground after:absolute after:-inset-3.5 hover:text-foreground">
           <X className="pointer-events-none size-4" />
         </button>
       </div>
-      <div role="group" aria-label={t('cook.usedUpAsk')} className="flex max-h-[40dvh] touch-pan-y flex-wrap gap-2 overflow-y-auto">
+      <div role="group" aria-label={t('cook.usedUpAsk')} className="-my-0.75 flex max-h-[40dvh] touch-pan-y flex-wrap gap-2 overflow-y-auto py-0.75">
         {things.map((thing) => {
           const used = gone.includes(keyOf(thing))
           return (
@@ -129,11 +132,11 @@ function UsedUp({ roomId, things, since, onDone }: { roomId: string | null; thin
               aria-pressed={used}
               onClick={() => tap(thing)}
               className={cn(
-                'min-h-9 max-w-full rounded-2xl border px-3 py-1 text-left text-sm wrap-anywhere transition-colors *:pointer-events-none',
+                PILL, '*:pointer-events-none',
                 used ? 'border-primary bg-primary text-primary-foreground line-through' : 'border-input bg-background hover:bg-muted',
               )}
             >
-              {thing.name}{thing.amount && <span className={cn('ml-1.5 text-xs', !used && 'text-muted-foreground')}>{thing.amount}</span>}
+              {thing.name}{thing.amount && <span className={cn('ml-1.5 text-sm mouse:text-xs', !used && 'text-muted-foreground')}>{thing.amount}</span>}
             </button>
           )
         })}

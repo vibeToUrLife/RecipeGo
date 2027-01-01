@@ -4,12 +4,15 @@ import { addToList, additionsFor, type MealToShopFor } from '@/lib/data/shopping
 import { listLibraryRecipes } from '@/lib/data/recipes'
 import { listPantry } from '@/lib/data/pantry'
 import { usedOf, usesOf } from '@/lib/cook/at-home'
-import { todayISO } from '@/lib/today'
+import { mealNow, todayISO } from '@/lib/today'
 import type { UsedThing } from '@/lib/cook/match'
-import { weekDays, fromISODate, toISODate, addWeeks, type MealSlot } from '@/lib/plan/week'
+import { isUuid } from '@/lib/is-uuid'
+import { weekDays, fromISODate, toISODate, addWeeks, MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
 import { planRandomFill, toPickFrom, weeksSince, WEEKS_BACK, type FillOptions } from '@/lib/plan/random-fill'
+import type { Category } from '@/lib/recipe/category'
 import type { RecipeFilter } from '@/lib/recipe/filter'
-import type { MealPlanEntryView } from '@/lib/db-types'
+import { guessCategory } from '@/lib/recipe/guess-category'
+import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
 
 export async function getWeekPlan(
   weekStartISO: string,
@@ -22,7 +25,8 @@ export async function getWeekPlan(
     .select('*, recipes(title)')
     .gte('plan_date', days[0])
     .lte('plan_date', days[days.length - 1])
-    .order('plan_date', { ascending: true })
+    // Two dishes of one meal keep their places, whatever's done with them.
+    .order('plan_date').order('created_at').order('id')
   q = roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
   const { data, error } = await q
   if (error) throw error
@@ -31,6 +35,50 @@ export async function getWeekPlan(
     ...rest,
     recipe_title: recipes?.title ?? null,
   }))
+}
+
+// A dish to eat today.
+export interface TodaysMeal {
+  id: string
+  slot: MealSlot
+  servings: number
+  note: string | null
+  eaten: boolean
+  recipe: Pick<LibraryRecipe, 'id' | 'title' | 'image_path' | 'kind'>
+  // Whether it says how it's made.
+  hasSteps: boolean
+}
+export interface Today {
+  // YYYY-MM-DD
+  date: string
+  // The meal that's next, by the time it is where they are.
+  now: MealSlot
+  // In the order they're eaten in.
+  meals: TodaysMeal[]
+}
+
+// What's on the plan today. Not a dish whose recipe this person can't see any
+// more, as it can't be cooked either.
+export async function getToday(roomId: string | null = null): Promise<Today> {
+  const supabase = await createClient()
+  const [date, now] = await Promise.all([todayISO(), mealNow()])
+  const q = supabase
+    .from('meal_plan_entries')
+    .select('id, meal_slot, servings, note, eaten_at, recipes(id, title, image_path, category, ingredients(name), steps(id))')
+    .eq('plan_date', date)
+    .order('created_at').order('id')
+  const { data, error } = await (roomId ? q.eq('room_id', roomId) : q.is('room_id', null))
+  if (error) throw error
+  type Row = Pick<MealPlanEntryView, 'id' | 'meal_slot' | 'servings' | 'note' | 'eaten_at'> & {
+    recipes: { id: string; title: string; image_path: string | null; category: Category | null; ingredients: { name: string }[]; steps: unknown[] } | null
+  }
+  const meals = ((data ?? []) as unknown as Row[]).flatMap(({ meal_slot: slot, eaten_at, recipes, ...meal }) => {
+    if (!recipes) return []
+    const { category, ingredients, steps, ...recipe } = recipes
+    const kind = category ?? guessCategory(recipe.title, ingredients.map((i) => i.name))
+    return [{ ...meal, slot, eaten: !!eaten_at, recipe: { ...recipe, kind }, hasSteps: steps.length > 0 }]
+  })
+  return { date, now, meals: meals.sort((a, b) => MEAL_SLOTS.indexOf(a.slot) - MEAL_SLOTS.indexOf(b.slot)) }
 }
 
 export async function addPlanEntry(input: {
@@ -69,6 +117,20 @@ export async function updatePlanEntry(
 // the plan either way. False if it isn't there any more.
 export async function setPlanEntryEaten(id: string, eaten: boolean): Promise<boolean> {
   return changeEntry(id, { eaten_at: eaten ? new Date().toISOString() : null })
+}
+
+// The meals on the plan that cooking this recipe may be for, in the day's order,
+// to tick as eaten once it's done: the one it was started from, or else all
+// there is of it today. None that are ticked already.
+export async function mealsToCook(
+  recipeId: string, mealId?: string,
+): Promise<{ id: string; room_id: string | null; meal_slot: MealSlot }[]> {
+  const supabase = await createClient()
+  const q = supabase.from('meal_plan_entries').select('id, room_id, meal_slot').eq('recipe_id', recipeId).is('eaten_at', null)
+  const { data, error } = await (mealId && isUuid(mealId) ? q.eq('id', mealId) : q.eq('plan_date', await todayISO()))
+  if (error) throw error
+  return ((data ?? []) as { id: string; room_id: string | null; meal_slot: MealSlot }[])
+    .sort((a, b) => MEAL_SLOTS.indexOf(a.meal_slot) - MEAL_SLOTS.indexOf(b.meal_slot))
 }
 
 // What a planned meal took of what there is at home: the room's, on its plan.
