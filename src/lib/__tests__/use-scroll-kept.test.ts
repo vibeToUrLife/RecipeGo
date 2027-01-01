@@ -12,10 +12,12 @@ const scroll = (to: number) => {
 // up once the address has changed: by a link, or by going back or forward.
 let entries: string[], index: number, api: boolean
 let up: { unmount: () => void } | null
+const navigation = Object.assign(new EventTarget(), { currentEntry: { index: 0 } })
 const at = (i: number) => {
   index = i
   window.history.replaceState(null, '', entries[i])
-  ;(window as { navigation?: unknown }).navigation = api ? { currentEntry: { index } } : undefined
+  navigation.currentEntry = { index }
+  ;(window as { navigation?: unknown }).navigation = api ? navigation : undefined
 }
 const show = () => {
   up?.unmount()

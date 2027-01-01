@@ -8,7 +8,7 @@ import { aRecipe } from '@/lib/__tests__/a-recipe'
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 
 const onChange = vi.fn()
-const chips = (recipes: LibraryRecipe[], filter: Partial<RecipeFilter> = {}, more: { heart?: boolean; disabled?: boolean } = {}) => {
+const chips = (recipes: LibraryRecipe[], filter: Partial<RecipeFilter> = {}, more: { heart?: boolean } = {}) => {
   onChange.mockClear()
   return render(<RecipeFilterChips recipes={recipes} filter={{ ...NO_FILTER, ...filter }} onChange={onChange} {...more} />)
 }
@@ -62,10 +62,5 @@ describe('RecipeFilterChips', () => {
     before.unmount()
     chips([soup, stew], { quick: true })
     expect(screen.getByText('filter.quickHint')).toBeInTheDocument()
-  })
-
-  it('can’t be changed while it’s disabled', () => {
-    chips([soup, stew], {}, { disabled: true })
-    for (const chip of screen.getAllByRole('button')) expect(chip).toBeDisabled()
   })
 })

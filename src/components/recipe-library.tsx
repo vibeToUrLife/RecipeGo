@@ -87,7 +87,7 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
               reader. */}
           <div className="flex shrink-0 gap-2">
             <Button asChild variant="outline" className="max-sm:w-11 max-sm:px-0">
-              <Link href={roomId ? `/rooms/${roomId}/spin` : '/spin'}><DiceIcon /><span className="max-sm:sr-only">{t('spin.button')}</span></Link>
+              <Link href={roomId ? `/rooms/${roomId}/spin` : '/spin'}><DiceIcon /><span className="max-sm:sr-only">{t('draw.button')}</span></Link>
             </Button>
             <Button asChild className="px-3.5 @max-[20rem]:w-11 @max-[20rem]:px-0">
               <Link href={addHref}><Plus /><span className="@max-[20rem]:sr-only">{t('lib.addRecipe')}</span></Link>

@@ -40,14 +40,15 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
 
   // On a narrow phone the arrow alone, to leave room for the app's name.
   const label = <>← <span className="max-[411px]:sr-only">{t('common.back')}</span></>
-  // Where the page before this one is the one it leads to, it goes back there,
-  // which finds the list scrolled to where it was. A new page starts at its top.
-  const back = (href: string) => (
+  // Where the page before this one is the one it leads to, or another that leads
+  // here, it goes back there, which finds the page as it was left: a list scrolled
+  // to where it was. A new one starts at its top.
+  const back = (href: string, others: string[] = []) => (
     <Button asChild variant="ghost" size="sm" className={CLOSE}>
       <Link
         href={href}
         onNavigate={(e) => {
-          if (!cameFrom(href.split('?')[0])) return
+          if (![href.split('?')[0], ...others].some(cameFrom)) return
           e.preventDefault()
           router.back()
         }}
@@ -62,9 +63,11 @@ export function BackButton({ roomId: roomIdProp }: { roomId?: string | null } = 
   if (editMatch) return back(`/recipes/${editMatch[1]}`)
 
   // Any other recipe page (detail, new) → back to the recipe list it belongs to
-  // ("/" alone would go to the room used last).
-  const list = roomId ? `/rooms/${roomId}` : '/?home=1'
-  if (pathname.startsWith('/recipes/')) return back(list)
+  // ("/" alone would go to the room used last), or to the cards it was drawn from,
+  // or what there is at home to cook it with.
+  const base = roomId ? `/rooms/${roomId}` : ''
+  const list = base || '/?home=1'
+  if (pathname.startsWith('/recipes/')) return back(list, [`${base}/spin`, `${base}/cook`])
 
   // Everything else → normal browser back, or to the recipes without one. A page
   // that's in the bar at the foot of a phone's screen (BottomNav) has none there:

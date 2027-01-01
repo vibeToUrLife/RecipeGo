@@ -19,7 +19,8 @@ const LOOKS: Record<string, { Icon: ComponentType<{ className?: string }>; short
   'rooms.members': { Icon: Users },
 }
 
-// Part of the recipes, at an address of its own: one of them, or the wheel.
+// Part of the recipes, at an address of its own: one of them, or the cards that
+// pick one.
 const AMONG_RECIPES = /^\/recipes\/|\/spin$/
 
 // Whose pages it led to last: a room's id, null for your own, or undefined

@@ -104,6 +104,25 @@ describe('BackButton', () => {
       expect(back).toHaveBeenCalledTimes(3)
     })
 
+    it('goes back to the cards it was drawn from, and to what’s at home', () => {
+      pages('/', '/spin', '/recipes/soup')
+      tapArrow('/recipes/soup', null)
+      cleanup()
+      pages('/rooms/r1/cook', '/recipes/soup')
+      tapArrow('/recipes/soup', 'r1')
+      expect(back).toHaveBeenCalledTimes(2)
+      cleanup()
+      // Not to another room's.
+      pages('/rooms/r2/spin', '/recipes/soup')
+      tapArrow('/recipes/soup', 'r1')
+      cleanup()
+      // Nor from the form, which leads to the recipe it's of.
+      pages('/spin', '/recipes/soup/edit')
+      tapArrow('/recipes/soup/edit', null)
+      expect(back).toHaveBeenCalledTimes(2)
+      expect(followed.mock.calls).toEqual([['/rooms/r1'], ['/recipes/soup']])
+    })
+
     it('opens the list where the page before was another', () => {
       pages('/rooms/r2', '/recipes/soup')
       tapArrow('/recipes/soup', 'r1')

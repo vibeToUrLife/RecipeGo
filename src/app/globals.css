@@ -144,6 +144,18 @@
   }
 }
 
+/* The cards of a draw go from the pile in the middle, --from cards to their right,
+   to their own places, one after another (components/recipe-draw.tsx). */
+@utility dealt {
+  > * {
+    animation: dealt 0.35s cubic-bezier(0.2, 0.7, 0.3, 1) calc((1 - var(--from)) * 70ms) backwards;
+    @media (prefers-reduced-motion: reduce) { animation: none; }
+  }
+}
+@keyframes dealt {
+  from { opacity: 0; transform: translate(calc(var(--from) * 108%), -1rem) rotate(calc(var(--from) * 8deg)); }
+}
+
 @layer base {
   * { @apply border-border outline-ring/50; }
   /* A long word or link breaks rather than running off the side of a phone. */

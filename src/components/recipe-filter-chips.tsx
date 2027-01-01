@@ -13,7 +13,7 @@ import type { LibraryRecipe } from '@/lib/db-types'
 //
 // On a phone they keep to one line that scrolls sideways, right up to the edge
 // of the screen or the dialog, and opens with what's chosen in view.
-export function RecipeFilterChips({ recipes, filter, onChange, labelledBy, heart = false, disabled, className }: {
+export function RecipeFilterChips({ recipes, filter, onChange, labelledBy, heart = false, className }: {
   recipes: LibraryRecipe[]
   filter: RecipeFilter
   onChange: (filter: RecipeFilter) => void
@@ -21,7 +21,6 @@ export function RecipeFilterChips({ recipes, filter, onChange, labelledBy, heart
   labelledBy?: string
   // Offer the favourites before there are any.
   heart?: boolean
-  disabled?: boolean
   className?: string
 }) {
   const t = useT()
@@ -48,18 +47,18 @@ export function RecipeFilterChips({ recipes, filter, onChange, labelledBy, heart
         className="relative -mx-4 -my-0.5 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
       >
         {favourites && (
-          <Chip on={favourite} disabled={disabled} onClick={() => onChange({ ...filter, favourite: !favourite })}>
+          <Chip on={favourite} onClick={() => onChange({ ...filter, favourite: !favourite })}>
             <HeartIcon fill={favourite ? 'currentColor' : 'none'} /> {t('filter.favourites')}
           </Chip>
         )}
         {quicks && (
-          <Chip on={quick} disabled={disabled} onClick={() => onChange({ ...filter, quick: !quick })}>
+          <Chip on={quick} onClick={() => onChange({ ...filter, quick: !quick })}>
             <TimerIcon /> {t('filter.quick')}
           </Chip>
         )}
         <div data-kind className="contents">
           {kinds.map((kind) => (
-            <Chip key={kind} on={kind === category} disabled={disabled} onClick={() => onChange({ ...filter, category: kind === category ? null : kind })}>
+            <Chip key={kind} on={kind === category} onClick={() => onChange({ ...filter, category: kind === category ? null : kind })}>
               {t('kind.' + kind)}
             </Chip>
           ))}

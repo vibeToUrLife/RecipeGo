@@ -676,6 +676,8 @@ And reported from a phone right after:
 | **The plan opened on next week** | Time after time: it remembered the week last looked at, for a week | It opens on this one. Another week is there by its arrows, a link to it, or Back; changing room keeps to it (`week.ts`, `nav-pages.ts`) |
 | **The screen went black on the way there** | The jump to the week remembered was made by the plan's own page, with `redirect()`. Under a loading screen, Next.js shows nothing at all from then until the next page is there: some 0.4 s. The same for an invite link to a room they're in already | No page does that any more: one leads on to another with its loading screen up (`go-on.tsx`) |
 | **A loading screen in dark mode** | Next to black as well, and the app's name and the buttons beside it went grey with every page | The header stays as it is, and the shapes can be seen (`header-bar.tsx`, `skeletons.tsx`) |
+| **The wheel, with many recipes** | Each recipe had a slice of its own: with some dozens of them nobody could read it, and all it did was turn | Three cards, face down, of which they turn one over, as easy to see with 300 recipes as with five. What's been turned over is dealt again last (`recipe-draw.tsx`, `deal.ts`) |
+| **Back from a recipe that was drawn**, or picked for what's at home | The arrow led to the list of recipes, and the draw was lost | It leads back to where the recipe was opened from, which is as they left it (`back-button.tsx`, `gone-back.ts`) |
 
 ---
 *The first audit was read-only: it wrote this report and changed nothing else.*

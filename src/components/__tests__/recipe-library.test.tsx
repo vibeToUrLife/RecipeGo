@@ -131,7 +131,7 @@ describe('RecipeLibrary gone back to', () => {
     expect(shown()).toEqual(['Lemon Soup'])
   })
 
-  it('leads to the room’s own new recipe and wheel', () => {
+  it('leads to the room’s own new recipe and cards', () => {
     const room = render(<RecipeLibrary recipes={recipes} roomId="room-1" />)
     const links = () => screen.getAllByRole('link').map((a) => a.getAttribute('href'))
     expect(links()).toEqual(['/rooms/room-1/spin', '/recipes/new?room=room-1'])

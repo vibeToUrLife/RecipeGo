@@ -5,23 +5,45 @@ import { cn } from '@/lib/utils'
 // emoji the phone or computer supplies — those look different on every system,
 // and aren't ours.
 //
-// The two pictures, BrandMark and PlateArt, keep the brand's terracotta, cream
-// and amber. The line icons take the colour of the text around them and, unless
-// given a size, sit in a line of text at its size.
+// The pictures, BrandMark, PlateArt and CardBack, keep the brand's terracotta,
+// cream and amber. The line icons take the colour of the text around them and,
+// unless given a size, sit in a line of text at its size.
 
 type IconProps = SVGProps<SVGSVGElement>
 
-// The app icon (app/icon.svg): a fried egg on a terracotta tile.
+// A fried egg, in the 32-unit square of the app icon.
+const EGG = (
+  <>
+    <path
+      d="M16 6.4c3.7 0 6.2 1.9 7.4 4.7.7 1.6 2.6 1.7 3 3.6.5 2.3-1.3 4-3.4 4.2-.6 2.4-2.9 4.3-5.8 4.3-1.7 0-2.7-.7-4-.6-2.9.2-6.2-1.8-6.6-5.2-1.9-.5-3.1-2.2-2.6-4.2.4-1.7 2-2.1 2.9-3.4C8.4 8.8 11.4 6.4 16 6.4Z"
+      fill="#F7F1E7"
+    />
+    <circle cx="15.4" cy="14.6" r="3.9" fill="#E6A23C" />
+    <circle cx="14.1" cy="13.3" r="1.2" fill="#F2C97A" opacity="0.9" />
+  </>
+)
+
+// The app icon (app/icon.svg): the egg on a terracotta tile.
 export function BrandMark({ className, ...props }: IconProps) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden className={cn('shrink-0', className)} {...props}>
       <rect width="32" height="32" rx="7" fill="#C65D3B" />
-      <path
-        d="M16 6.4c3.7 0 6.2 1.9 7.4 4.7.7 1.6 2.6 1.7 3 3.6.5 2.3-1.3 4-3.4 4.2-.6 2.4-2.9 4.3-5.8 4.3-1.7 0-2.7-.7-4-.6-2.9.2-6.2-1.8-6.6-5.2-1.9-.5-3.1-2.2-2.6-4.2.4-1.7 2-2.1 2.9-3.4C8.4 8.8 11.4 6.4 16 6.4Z"
-        fill="#F7F1E7"
-      />
-      <circle cx="15.4" cy="14.6" r="3.9" fill="#E6A23C" />
-      <circle cx="14.1" cy="13.3" r="1.2" fill="#F2C97A" opacity="0.9" />
+      {EGG}
+    </svg>
+  )
+}
+
+// The back of a playing card, 5 wide to 7 high: the same egg, on a check.
+const CHECK = Array.from({ length: 13 }, (_, i) => `M${i * 10 - 70} 0l70 70M${i * 10} 0l-70 70`).join('')
+export function CardBack({ className, ...props }: IconProps) {
+  return (
+    <svg viewBox="0 0 50 70" aria-hidden className={cn('shrink-0', className)} {...props}>
+      {/* A little over the edge, where a screen's pixels don't meet it exactly. */}
+      <rect x="-1" y="-1" width="52" height="72" fill="#C65D3B" />
+      <path d={CHECK} stroke="#B14E2F" strokeWidth="0.8" />
+      <rect x="3.5" y="3.5" width="43" height="63" rx="3.5" fill="none" stroke="#F7F1E7" strokeOpacity="0.7" strokeWidth="0.9" />
+      <circle cx="25" cy="35" r="13.5" fill="#C65D3B" stroke="#F7F1E7" strokeOpacity="0.7" strokeWidth="0.9" />
+      <g transform="translate(9.2 20.4)">{EGG}</g>
     </svg>
   )
 }

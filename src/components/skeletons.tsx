@@ -61,13 +61,13 @@ export function LibrarySkeleton({ inRoom = false }: { inRoom?: boolean }) {
   )
 }
 
-/** The gradient banner at the top of the ingredients and the wheel. */
+/** The gradient banner at the top of the ingredients and the cards. */
 function HeroSkeleton() {
   return (
     <section className="mb-6 rounded-2xl bg-banner p-6">
       <Shimmer className="h-4 w-28 bg-primary-foreground/25" />
       <Shimmer className="mt-2 h-8 w-48 max-w-full bg-primary-foreground/25" />
-      <Shimmer className="mt-2.5 h-4 w-64 max-w-full bg-primary-foreground/25" />
+      <Shimmer className="mt-3 h-4 w-64 max-w-full bg-primary-foreground/25" />
     </section>
   )
 }
@@ -98,16 +98,16 @@ export function CookSkeleton() {
   )
 }
 
-/** The wheel that picks a recipe. */
-export function SpinSkeleton() {
+/** The cards, face down, one of which decides what there is to eat. */
+export function DrawSkeleton() {
   return (
     <>
       <HeroSkeleton />
       <ChipsSkeleton widths={['w-24', 'w-16', 'w-16', 'w-20']} />
-      <div className="mx-auto mt-6 max-w-sm">
-        <Shimmer className="aspect-square w-full rounded-full" />
-        <Shimmer className="mx-auto mt-6 h-12 w-40 rounded-lg mouse:h-9" />
+      <div className="mt-6 flex justify-center gap-3 sm:gap-4">
+        {Array.from({ length: 3 }, (_, i) => <Shimmer key={i} className="aspect-[5/7] w-1/3 max-w-44 rounded-xl" />)}
       </div>
+      <Shimmer className="mx-auto mt-6 h-5 w-64 max-w-full" />
     </>
   )
 }
