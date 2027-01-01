@@ -225,6 +225,22 @@ function RecipeFields({ values, rooms, told, onBusy }: {
   // when you're already at the end.
   const ingQtyRefs = useRef(new Map<string, HTMLInputElement>())
   const ingNameRefs = useRef(new Map<string, HTMLInputElement>())
+  const stepRefs = useRef(new Map<string, HTMLTextAreaElement>())
+
+  // A row that's added gets the cursor as well. A phone brings up its keyboard for
+  // that only within the tap or keystroke itself, and the row isn't in the DOM
+  // until React has rendered it: so that's made to happen there and then.
+  function addIngredient() {
+    const id = `ing-${nextIngId.current++}`
+    flushSync(() => setIngs([...ings, { id, name: '', qty: '', unit: '' }]))
+    return id
+  }
+
+  function addStep() {
+    const id = `step-${nextStepId.current++}`
+    flushSync(() => setSteps([...steps, { id, text: '', image: '' }]))
+    return id
+  }
 
   function focusIngName(id: string) {
     ingNameRefs.current.get(id)?.focus()
@@ -243,11 +259,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
     // Last row: only grow the list once there's something in it, so holding
     // Enter can't stack up blank rows.
     if (!e.currentTarget.value.trim()) return
-    const added = { id: `ing-${nextIngId.current++}`, name: '', qty: '', unit: '' }
-    // Commit before focusing — the new row isn't in the DOM until React has
-    // rendered it, and this keystroke is the only chance to move the cursor.
-    flushSync(() => setIngs([...ings, added]))
-    focusIngQty(added.id)
+    focusIngQty(addIngredient())
   }
 
   function moveStep(fromId: string, toId: string) {
@@ -352,7 +364,7 @@ function RecipeFields({ values, rooms, told, onBusy }: {
             <Button type="button" variant="ghost" size="icon" aria-label={t('form.removeIngredient')} onClick={() => setIngs(ings.filter((r) => r.id !== row.id))}>✕</Button>
           </div>
         ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => setIngs([...ings, { id: `ing-${nextIngId.current++}`, name: '', qty: '', unit: '' }])}>{t('form.addIngredient')}</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => focusIngName(addIngredient())}>{t('form.addIngredient')}</Button>
       </fieldset>
 
       <fieldset className="min-w-0 space-y-2">
@@ -406,13 +418,21 @@ function RecipeFields({ values, rooms, told, onBusy }: {
             </div>
             <span className="pt-2 text-sm text-muted-foreground">{i + 1}.</span>
             <div className="min-w-0 flex-1 space-y-2">
-              <Textarea name="step_text" placeholder={t('form.describeStep')} defaultValue={row.text} />
+              <Textarea
+                name="step_text"
+                placeholder={t('form.describeStep')}
+                defaultValue={row.text}
+                ref={(el: HTMLTextAreaElement | null) => {
+                  if (el) stepRefs.current.set(row.id, el)
+                  else stepRefs.current.delete(row.id)
+                }}
+              />
               <ImageUpload name="step_image" defaultPath={row.image} compact onBusy={onBusy} />
             </div>
             <Button type="button" variant="ghost" size="icon" aria-label={t('form.removeStep')} onClick={() => setSteps(steps.filter((r) => r.id !== row.id))}>✕</Button>
           </div>
         ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => setSteps([...steps, { id: `step-${nextStepId.current++}`, text: '', image: '' }])}>{t('form.addStep')}</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => stepRefs.current.get(addStep())?.focus()}>{t('form.addStep')}</Button>
       </fieldset>
     </>
   )

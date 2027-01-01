@@ -36,6 +36,34 @@ const recipe = (names: string[]): RecipeWithChildren => ({
 const nameFields = () => screen.getAllByPlaceholderText('form.ingredientName') as HTMLInputElement[]
 const qtyFields = () => screen.getAllByPlaceholderText('form.qty') as HTMLInputElement[]
 
+describe('RecipeForm add ingredient button', () => {
+  // A phone brings up its keyboard only for a box that gets the cursor within the
+  // tap itself, so that's when it's looked at: not once everything has settled.
+  it('has the cursor in the new row’s name while the tap is still going on', () => {
+    render(<RecipeForm recipe={recipe(['flour', 'butter'])} rooms={[]} />)
+    let during: Element | null = null
+    document.addEventListener('click', () => { during = document.activeElement }, { once: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'form.addIngredient' }))
+
+    expect(nameFields().map((f) => f.value)).toEqual(['flour', 'butter', ''])
+    expect(during).toBe(nameFields()[2])
+  })
+
+  it('goes on to the row after it, leaving what was typed', async () => {
+    render(<RecipeForm rooms={[]} />)
+    const add = screen.getByRole('button', { name: 'form.addIngredient' })
+
+    await userEvent.type(nameFields()[0], 'flour')
+    await userEvent.click(add)
+    await userEvent.keyboard('butter')
+    await userEvent.click(add)
+    await userEvent.keyboard('eggs')
+
+    expect(nameFields().map((f) => f.value)).toEqual(['flour', 'butter', 'eggs'])
+  })
+})
+
 describe('RecipeForm ingredient Enter key', () => {
   it('adds a row and lands the cursor in it when Enter is pressed on the last one', async () => {
     render(<RecipeForm recipe={recipe(['flour'])} rooms={[]} />)

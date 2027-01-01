@@ -41,6 +41,20 @@ function stepTexts() {
     .map((el) => (el as HTMLTextAreaElement).value)
 }
 
+describe('RecipeForm add step button', () => {
+  // As with an ingredient: within the tap, or a phone’s keyboard stays down.
+  it('has the cursor in the new step while the tap is still going on', () => {
+    render(<RecipeForm recipe={recipe} rooms={[]} />)
+    let during: Element | null = null
+    document.addEventListener('click', () => { during = document.activeElement }, { once: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'form.addStep' }))
+
+    expect(stepTexts()).toEqual(['Step A', 'Step B', 'Step C', ''])
+    expect(during).toBe(screen.getAllByPlaceholderText('form.describeStep')[3])
+  })
+})
+
 describe('RecipeForm step drag-and-drop', () => {
   it('arms a row for dragging only while its grip is pressed', () => {
     render(<RecipeForm recipe={recipe} rooms={[]} />)
