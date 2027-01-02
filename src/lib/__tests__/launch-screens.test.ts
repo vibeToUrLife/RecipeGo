@@ -69,9 +69,13 @@ describe('the iPhone launch images', () => {
     expect(layout).toMatch(/other: \{ \.\.\.APPLE_WEB_APP_CAPABLE \}/)
   })
 
-  it('are named in every page’s head, under /launch', () => {
+  it('are named in every page’s head, under /launch, each with its colour in its address: a changed one is never taken for the old', () => {
     expect(launchStartupImages()).toHaveLength(22)
-    expect(launchStartupImages()[0]).toEqual({ url: `/launch/${LAUNCH_IMAGES[0].file}`, media: LAUNCH_IMAGES[0].media })
+    expect(launchStartupImages().map(({ media }) => media)).toEqual(LAUNCH_IMAGES.map(({ media }) => media))
+    for (const [i, { url }] of launchStartupImages().entries()) {
+      const { file, theme } = LAUNCH_IMAGES[i]
+      expect(url).toBe(`/launch/${file}?${PAGE_COLOURS[theme].replace('#', '')}`)
+    }
   })
 
   it('are drawn as real PNGs, all one colour, and small', () => {

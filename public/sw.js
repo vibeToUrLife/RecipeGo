@@ -18,7 +18,8 @@
 // - A page the signal goes in the middle of is loaded again, and a built file
 //   that doesn't come is asked for again.
 // - The login page tells this when no one's signed in (a "forget" message):
-//   the kept lists go, and the welcome animation's copy till the next page.
+//   the kept lists go, and all else kept here. (The welcome animation's copy, which
+//   has nothing of theirs in it, is fetched anew.)
 // - A notification shows what changed; tapping it opens that list or plan, in
 //   the app if it's open already.
 // - Opening a page doesn't wait for this worker to start up (on a phone, after
@@ -28,11 +29,12 @@
 // - Opening the app ("/") shows the welcome animation at once, from a copy of
 //   it kept here, rather than after the server has answered, which can take
 //   seconds when it has been asleep. The copy is taken from each page opened
-//   (the animation, the page's stylesheet and fonts, kept with it). While it
-//   plays, this asks the server for the page proper, and it goes on to that once
-//   it's here; the page carries the animation on from where it had got
-//   (lib/welcome.ts). Not before: an iPhone stops drawing a page as soon as it's
-//   told to go on to another, and the animation would stand still till then.
+//   (the animation, the page's stylesheet and fonts, kept with it), and before
+//   there's been one, from one asked for. While it plays, this asks the server for
+//   the page proper, and it goes on to that once it's here; the page carries the
+//   animation on from where it had got (lib/welcome.ts). Not before: an iPhone stops
+//   drawing a page as soon as it's told to go on to another, and the animation would
+//   stand still till then.
 const PAGES = 'pages-v1'
 const FILES = 'files-v1'
 const SHELL = 'shell-v3'
@@ -51,21 +53,26 @@ const AHEAD_MS = 10_000
 const BEGUN_MS = 450
 const AGAIN_MS = [500, 2000]
 
-self.addEventListener('install', () => self.skipWaiting())
+// The welcome animation is kept before this takes over from the version before it.
+// An iPhone that has the app closed in between just has this in charge the next time,
+// and never says so (no "activate"). With no animation kept, opening the app would
+// wait for the server, showing the picture the phone took of it as it was put on the
+// home screen.
+let waiting = false
+self.addEventListener('install', (event) => {
+  waiting = true
+  self.skipWaiting()
+  event.waitUntil(firstWelcome())
+})
 
 self.addEventListener('activate', (event) => {
+  waiting = false
   event.waitUntil((async () => {
     for (const key of await reading(caches.keys(), [])) {
       if (key !== PAGES && key !== FILES && key !== SHELL) await reading(caches.delete(key))
     }
     await self.registration.navigationPreload?.enable().catch(() => {})
     await self.clients.claim()
-    // A copy of the welcome animation from the start, rather than only once
-    // a page has been opened through this worker; from the login page, as
-    // someone signed out gets it (signed in, it goes on to the recipes). Not
-    // waited for: the pages this worker now looks after can't be answered until
-    // it's active.
-    fetch('/login', { credentials: 'omit' }).then((response) => storeWelcome(response, forgotten)).catch(() => {})
   })())
 })
 
@@ -80,23 +87,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(launched())
   } else if (request.mode === 'navigate') {
     // What the browser fetched ahead isn't always used: the welcome animation is
-    // kept here (the server has been woken up, though), and the page it goes on to
-    // is here by then.
-    event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}))
-    if (url.pathname === '/' && !url.search) {
-      event.respondWith(opening(event)) // the app
-      return
-    }
-    const fresh = fromServer(event)
-    const isList = LIST.test(url.pathname)
-    // Copied as soon as it arrives, before the page reads it: a list to keep,
-    // and the welcome animation.
-    const since = forgotten
-    event.waitUntil(fresh.then((response) => Promise.all([
-      isList && store(url.pathname, response.clone(), since),
-      storeWelcome(response.clone(), since),
-    ])).catch(() => {}))
-    event.respondWith((isList ? list(url, fresh) : page(url, fresh)).then(ended))
+    // kept here, and the page it goes on to is here by then. Nor is it waited for:
+    // an iPhone drops what isn't used, and never says so. This would be busy with it
+    // for good, and the next version of it couldn't take over.
+    Promise.resolve(event.preloadResponse).catch(() => {})
+    const isApp = url.pathname === '/' && !url.search
+    event.respondWith(isApp ? opening(event, url) : answer(event, url))
   } else if (LIST.test(url.pathname) && isTappedTo(request)) {
     event.respondWith(listTappedTo(url, request))
   }
@@ -106,7 +102,7 @@ self.addEventListener('message', (event) => {
   const { type, path, ids } = event.data ?? {}
   if (type === 'keep' && typeof path === 'string' && LIST.test(path)) event.waitUntil(keep(path))
   else if (type === 'rooms' && Array.isArray(ids)) event.waitUntil(keepOnlyRooms(ids))
-  else if (type === 'forget') event.waitUntil(forget())
+  else if (type === 'forget') event.waitUntil(forget().then(firstWelcome))
 })
 
 // Every push is shown (a phone may stop delivering them to a site that
@@ -141,6 +137,19 @@ self.addEventListener('notificationclick', (event) => {
     await self.clients.openWindow(url.href)
   })())
 })
+
+// A page asked for, copied as soon as it arrives, before it's read: a list to keep,
+// and the welcome animation.
+function answer(event, url) {
+  const fresh = fromServer(event)
+  const isList = LIST.test(url.pathname)
+  const since = forgotten
+  event.waitUntil(fresh.then((response) => Promise.all([
+    isList && store(url.pathname, response.clone(), since),
+    storeWelcome(response.clone(), since),
+  ])).catch(() => {}))
+  return (isList ? list(url, fresh) : page(url, fresh)).then(ended)
+}
 
 // The page from the server: the one the welcome animation goes on to, fetched
 // while it was playing; or the one the browser started fetching while this was
@@ -312,6 +321,13 @@ function storeWelcome(response, since) {
   return storing
 }
 
+// A copy of the animation with no page opened yet to take it from: off the one page
+// there is for everyone, signed in or not, which is in the language they've picked.
+function firstWelcome() {
+  const since = forgotten
+  return within(LATE_MS, fetch('/login/new-password').then((response) => storeWelcome(response, since)), () => {}).catch(() => {})
+}
+
 // At once, whatever is still being fetched to be kept, which can take for ever
 // on a weak signal; and again after that, as it may have been kept since.
 function forget() {
@@ -375,7 +391,8 @@ async function keepWelcome(response) {
 }
 
 // The built files the kept lists and welcome animation need, and the fonts
-// their stylesheets draw text with; and none other.
+// their stylesheets draw text with; and none other, but for those of the version
+// before this while that's still in charge.
 async function keepFiles() {
   const needed = new Set()
   for (const name of [PAGES, SHELL]) {
@@ -397,7 +414,7 @@ async function keepFiles() {
     for (const [, font] of (await css.text()).matchAll(/url\(([^)'"]+\.woff2)\)/g)) needed.add(new URL(font, sheet).href)
   }
   for (const request of await files.keys()) {
-    if (!needed.delete(request.url)) await files.delete(request)
+    if (!needed.delete(request.url) && !waiting) await files.delete(request)
   }
   await Promise.all([...needed].map(async (file) => {
     const fetched = await fetch(file)
@@ -407,10 +424,11 @@ async function keepFiles() {
 
 // Opening the app: the welcome animation kept here, at once, which goes on to
 // the page proper; with none kept, the page.
-async function opening(event) {
+async function opening(event, url) {
   const welcome = await keptWelcome()
-  if (welcome) fetchAhead()
-  return welcome ?? ended(await page(new URL(event.request.url), fromServer(event)))
+  if (!welcome) return answer(event, url)
+  event.waitUntil(fetchAhead())
+  return welcome
 }
 
 // The page proper, fetched while the animation plays; and, once it's here, when
@@ -427,7 +445,7 @@ function fetchAhead() {
     // As it came, a browser wouldn't take it from here: it was sent on.
     return new Response(response.body, response)
   })
-  mine.page.catch(() => {}) // launched() hears of it
+  return within(LATE_MS, mine.page, () => {}).catch(() => {}) // launched() hears of it
 }
 
 // The animation asks where to go on to, and gets its answer once the page is

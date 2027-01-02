@@ -8,8 +8,8 @@ import { PAGE_COLOURS } from '@/lib/page-colours'
 // with nothing on it yet (components/splash.tsx), so opening the app goes
 // straight from the tap into the animation. Drawn by app/launch/[image]/route.ts.
 //
-// iOS takes these when the app is added to the home screen: one added before
-// they existed gets them once it's removed and added again.
+// iOS takes these when the app is added to the home screen, and keeps them: one
+// added before they last changed shows the old one until it's added anew.
 
 export type LaunchTheme = keyof typeof PAGE_COLOURS
 
@@ -42,8 +42,11 @@ export const LAUNCH_IMAGES: LaunchImage[] = SCREENS.flatMap(({ width, height, ra
   }))
 )
 
-// For the layout's metadata (appleWebApp.startupImage).
-export const launchStartupImages = () => LAUNCH_IMAGES.map(({ file, media }) => ({ url: `/launch/${file}`, media }))
+// For the layout's metadata (appleWebApp.startupImage). The colour is in the
+// address only so that a changed one has another: an iPhone that kept the old
+// picture from before, added anew, could otherwise take that one again.
+export const launchStartupImages = () =>
+  LAUNCH_IMAGES.map(({ file, theme, media }) => ({ url: `/launch/${file}?${PAGE_COLOURS[theme].slice(1)}`, media }))
 
 // iOS draws them only for a page marked apple-mobile-web-app-capable, and
 // shows a black screen without. Next.js now writes the newer

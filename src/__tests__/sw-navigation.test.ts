@@ -10,6 +10,7 @@ const ORIGIN = 'https://recipego.test'
 // A page, down to its end.
 const whole = (body: string) => (body.includes('</html>') ? body : `${body}</html>`)
 const html = (body: string) => new Response(whole(body), { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+const never = () => new Promise<Response>(() => {})
 
 type Req = string | { url: string }
 const href = (r: Req) => new URL(typeof r === 'string' ? r : r.url, ORIGIN).href
@@ -53,18 +54,32 @@ function worker({ fetch = vi.fn(async (r: Req): Promise<Response> => html(`fetch
     handlers.activate({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
   }
-  // Opens a page: what the worker answers with, once it has finished with it.
-  const open = async (path: string, preloadResponse?: Promise<Response | undefined>) => {
+  // Opens a page: what the worker answers with, and when it has finished with it. As
+  // in a browser, it can't take longer over it (waitUntil) once it has nothing under way.
+  const opening = (path: string, preloadResponse?: Promise<Response | undefined>) => {
     let answer: Promise<Response> | undefined
     const waits: Promise<unknown>[] = []
+    let underWay = 1 // being told of it
+    const over = () => { underWay-- }
+    const take = (p: Promise<unknown>) => {
+      if (!underWay) throw new DOMException('The event is over', 'InvalidStateError')
+      underWay++
+      p.then(over, over)
+      waits.push(p)
+    }
     handlers.fetch({
       request: { method: 'GET', mode: 'navigate', url: ORIGIN + path },
       preloadResponse,
-      respondWith: (p: Promise<Response>) => { answer = p },
-      waitUntil: (p: Promise<unknown>) => waits.push(p),
+      respondWith: (p: Promise<Response>) => { answer = p; take(p) },
+      waitUntil: take,
     })
-    const response = await answer!
-    await Promise.all(waits)
+    over()
+    return { answer: answer!, finished: async () => { while (waits.length) await waits.shift() } }
+  }
+  const open = async (path: string, preloadResponse?: Promise<Response | undefined>) => {
+    const { answer, finished } = opening(path, preloadResponse)
+    const response = await answer
+    await finished()
     return response
   }
   // The same, for a page that may never come: what the worker answers with, as
@@ -94,7 +109,7 @@ function worker({ fetch = vi.fn(async (r: Req): Promise<Response> => html(`fetch
     handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
   }
-  return { self, fetch, caches, activate, open, ask, file, launched, fire }
+  return { self, fetch, caches, activate, opening, open, ask, file, launched, fire }
 }
 
 describe('the service worker opening pages', () => {
@@ -499,7 +514,6 @@ describe('the service worker opening pages', () => {
   // The phone has a signal, and nothing gets through: a page neither comes nor
   // fails, for as long as a minute.
   describe('a signal too weak for anything to come', () => {
-    const never = () => new Promise<Response>(() => {})
     const TAPPED = { RSC: '1' }
     // What has been answered by now, if anything has.
     const soFar = async (answer: Promise<Response> | undefined) => {
@@ -713,10 +727,47 @@ describe('the welcome animation, from the service worker', () => {
     expect(await kept(caches, 'files-v1')).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/inter.woff2`]))
   })
 
-  it('takes one when it takes over, before any page has been opened through it', async () => {
-    const { caches, activate } = worker({ fetch: site({ '/login': PAGE }) })
-    await activate()
-    await vi.waitFor(async () => expect(await keptWelcome(caches)).toContain('splash--held'))
+  // An iPhone that has the app closed meanwhile has the new version in charge the
+  // next time without an "activate".
+  describe('before this takes over from the version before it', () => {
+    const SHEET = `${ORIGIN}/_next/static/chunks/app.css`
+    const FONT = `${ORIGIN}/_next/static/media/inter.woff2`
+
+    it('is kept already, with its stylesheet and fonts, and opens the app', async () => {
+      const { self, caches, open, fire } = worker({ fetch: site({ '/login/new-password': PAGE }) })
+      await fire('install', {})
+      expect(self.skipWaiting).toHaveBeenCalled()
+      expect((await kept(caches, 'files-v1')).sort()).toEqual([SHEET, FONT])
+      expect(await keptWelcome(caches)).toContain('splash--held')
+      expect(await (await open('/', never())).text()).toBe(await keptWelcome(caches))
+    })
+
+    it('leaves alone the files that one still needs', async () => {
+      const { caches, activate, open, fire } = worker({ fetch: site({ '/login/new-password': PAGE }) })
+      const before = `${ORIGIN}/_next/static/chunks/before.css`
+      await (await caches.open('files-v1')).put(before, new Response('.splash{background:#c65d3b}'))
+      await fire('install', {})
+      expect((await kept(caches, 'files-v1')).sort()).toEqual([SHEET, before, FONT])
+
+      await activate()
+      await open('/rooms/r1', Promise.resolve(html(PAGE.replace('把菜谱变成购物清单', '一起买菜'))))
+      expect((await kept(caches, 'files-v1')).sort()).toEqual([SHEET, FONT])
+    })
+
+    it('isn’t waited for for long, where it doesn’t come', async () => {
+      const failing = worker({ fetch: site() })
+      await failing.fire('install', {})
+      expect(await keptWelcome(failing.caches)).toBeUndefined()
+
+      vi.useFakeTimers()
+      const done = vi.fn()
+      worker({ fetch: vi.fn(never) }).fire('install', {}).then(done)
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(done).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(done).toHaveBeenCalled()
+      vi.useRealTimers()
+    })
   })
 
   it('opens the app with it at once, and the page the browser fetched ahead goes unused', async () => {
@@ -729,14 +780,16 @@ describe('the welcome animation, from the service worker', () => {
     expect(fetch.mock.calls.map(([asked]) => asked)).toEqual(['/?launch'])
   })
 
-  it('opens the page itself without a copy, or with its stylesheet gone', async () => {
+  it('opens the page itself without a copy, or with its stylesheet gone; and has one from then on', async () => {
     const none = worker({ fetch: site() })
-    expect(await (await none.open('/', Promise.resolve(html('the room')))).text()).toBe(whole('the room'))
+    expect(await (await none.open('/', Promise.resolve(html(PAGE)))).text()).toBe(PAGE)
+    expect(await (await none.open('/', Promise.resolve(html(PAGE)))).text()).toBe(await keptWelcome(none.caches))
 
     const unstyled = worker({ fetch: site() })
     await unstyled.open('/rooms/r1', Promise.resolve(html(PAGE)))
     unstyled.caches.stores.get('files-v1')!.delete(`${ORIGIN}/_next/static/chunks/app.css`)
-    expect(await (await unstyled.open('/', Promise.resolve(html('the room')))).text()).toBe(whole('the room'))
+    expect(await (await unstyled.open('/', Promise.resolve(html(PAGE)))).text()).toBe(PAGE)
+    expect(await (await unstyled.open('/', Promise.resolve(html(PAGE)))).text()).toBe(await keptWelcome(unstyled.caches))
   })
 
   it('answers nothing but opening the app with it', async () => {
@@ -767,17 +820,33 @@ describe('the welcome animation, from the service worker', () => {
     ])
   })
 
-  it('isn’t listed with the kept lists offline, and goes on signing out', async () => {
-    const { caches, open, fire } = worker({ fetch: site() })
+  it('isn’t listed with the kept lists offline', async () => {
+    const { open } = worker({ fetch: site() })
     await open('/rooms/r1', Promise.resolve(html(PAGE)))
     await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div>')))
     const offline = await (await open('/plan', Promise.reject(new TypeError('Failed to fetch')))).text()
     expect(offline).toContain('href="/shopping-list"')
     expect(offline).not.toContain('__welcome')
+  })
 
-    await fire('message', { data: { type: 'forget' } })
-    expect(await keptWelcome(caches)).toBeUndefined()
-    expect(await kept(caches, 'files-v1')).toEqual([])
+  // The login page says so each time it's opened. Signing in from there loads no page
+  // to take a copy from, and the app would open without one the next time.
+  it('is taken anew on signing out, with all else gone; or, with no signal, goes too', async () => {
+    const signedOut = async (fetch: ReturnType<typeof site>) => {
+      const { caches, open, fire } = worker({ fetch })
+      await open('/rooms/r1', Promise.resolve(html(PAGE.replace('把菜谱变成购物清单', '一起买菜'))))
+      await open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div><script src="/_next/static/chunks/list.js"></script>')))
+      await fire('message', { data: { type: 'forget' } })
+      expect(await kept(caches, 'pages-v1')).toEqual([])
+      return caches
+    }
+    const anew = await signedOut(site({ '/login/new-password': PAGE }))
+    expect(await keptWelcome(anew)).toContain('把菜谱变成购物清单')
+    expect((await kept(anew, 'files-v1')).sort()).toEqual([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/inter.woff2`])
+
+    const gone = await signedOut(site())
+    expect(await keptWelcome(gone)).toBeUndefined()
+    expect(await kept(gone, 'files-v1')).toEqual([])
   })
 })
 
@@ -790,7 +859,7 @@ describe('the page the welcome animation goes on to', () => {
     const w = worker({ fetch: vi.fn(async (r: Req) => (r === '/?launch' ? coming : files(r))) })
     await w.open('/rooms/r1', Promise.resolve(html(PAGE)))
     if (lists) await w.open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div>')))
-    await w.open('/', Promise.resolve(html('the page the browser fetched ahead')))
+    await w.opening('/', Promise.resolve(html('the page the browser fetched ahead'))).answer
     w.fetch.mockClear()
     return w
   }
@@ -821,6 +890,41 @@ describe('the page the welcome animation goes on to', () => {
     expect(await soFar(to)).toBe(`${ORIGIN}/?launch`)
     expect(await (await open('/?launch', again())).text()).toBe(whole('their recipes'))
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  // An iPhone drops a page it fetched ahead itself when that isn't used, and never
+  // says so. Waiting for it, this would be busy for good, and the next version of it
+  // couldn't take over.
+  it('leaves this with nothing more to do, though what the browser fetched ahead never comes', async () => {
+    const files = site({ '/login/new-password': PAGE })
+    const { open, launched, fire } = worker({ fetch: vi.fn(async (r: Req) => (r === '/?launch' ? from('/?launch', 'their recipes') : files(r))) })
+    await fire('install', {})
+    await open('/', never())
+    await launched()
+    expect(await (await open('/?launch', never())).text()).toBe(whole('their recipes'))
+  })
+
+  // With nothing under way, a browser may stop this at any time, and the page with it.
+  it('has this at work till it’s here, for as long as it’s worth waiting for', async () => {
+    const files = site({ '/login/new-password': PAGE })
+    let come = (_: Response) => {}
+    const { opening, fire } = worker({ fetch: vi.fn((r: Req) => (r === '/?launch' ? new Promise<Response>((resolve) => { come = resolve }) : files(r))) })
+    await fire('install', {})
+    const open = async () => {
+      const { answer, finished } = opening('/', Promise.resolve(undefined))
+      expect(await (await answer).text()).toContain('splash')
+      return finished()
+    }
+    const soon = open()
+    expect(await soFar(soon)).toBe('waiting')
+    come(from('/?launch', 'their recipes'))
+    await soon
+
+    const late = open()
+    await seconds(9)
+    expect(await soFar(late)).toBe('waiting')
+    await seconds(1)
+    await late
   })
 
   it('may be another than the one asked for: the room used last, say', async () => {
