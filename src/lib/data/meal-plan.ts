@@ -12,7 +12,10 @@ import { planRandomFill, toPickFrom, weeksSince, WEEKS_BACK, type FillOptions } 
 import type { Category } from '@/lib/recipe/category'
 import type { RecipeFilter } from '@/lib/recipe/filter'
 import { guessCategory } from '@/lib/recipe/guess-category'
-import type { LibraryRecipe, MealPlanEntryView } from '@/lib/db-types'
+import type { LibraryRecipe, MealPlanEntry, MealPlanEntryView } from '@/lib/db-types'
+
+type EntryRow = MealPlanEntry & { recipes: { title: string } | null }
+const asView = ({ recipes, ...entry }: EntryRow): MealPlanEntryView => ({ ...entry, recipe_title: recipes?.title ?? null })
 
 export async function getWeekPlan(
   weekStartISO: string,
@@ -30,11 +33,7 @@ export async function getWeekPlan(
   q = roomId ? q.eq('room_id', roomId) : q.is('room_id', null)
   const { data, error } = await q
   if (error) throw error
-  type Row = Omit<MealPlanEntryView, 'recipe_title'> & { recipes: { title: string } | null }
-  return ((data ?? []) as Row[]).map(({ recipes, ...rest }) => ({
-    ...rest,
-    recipe_title: recipes?.title ?? null,
-  }))
+  return ((data ?? []) as EntryRow[]).map(asView)
 }
 
 // A dish to eat today.
@@ -182,10 +181,26 @@ export async function getRecipeTitle(id: string): Promise<string> {
   return (data as { title: string } | null)?.title ?? ''
 }
 
-export async function removePlanEntry(id: string): Promise<void> {
+// Takes a planned meal off. What it was, for the Undo and for telling the room;
+// null if it had gone already.
+export async function removePlanEntry(id: string): Promise<MealPlanEntryView | null> {
   const supabase = await createClient()
-  const { error } = await supabase.from('meal_plan_entries').delete().eq('id', id)
+  const { data, error } = await supabase.from('meal_plan_entries').delete().eq('id', id).select('*, recipes(title)')
   if (error) throw error
+  return ((data ?? []) as EntryRow[]).map(asView)[0] ?? null
+}
+
+// And puts it back as it was: in its old place among that meal's dishes, and
+// ticked if it was. It's theirs now, whoever planned it first.
+export async function putBackPlanEntry(
+  { id, room_id, recipe_id, plan_date, meal_slot, servings, note, eaten_at, created_at }: Omit<MealPlanEntry, 'user_id'>,
+): Promise<void> {
+  const supabase = await createClient()
+  const { error } = await supabase.from('meal_plan_entries').insert({
+    id, room_id, recipe_id, plan_date, meal_slot, servings, note, eaten_at, created_at,
+  })
+  // It's back already, when "Undo" is tapped twice.
+  if (error && error.code !== '23505') throw error
 }
 
 export async function removePlanEntries(ids: string[]): Promise<void> {

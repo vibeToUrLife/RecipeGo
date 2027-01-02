@@ -3,9 +3,13 @@ import { render, screen, within, fireEvent, act, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { WeekPlanner } from '@/components/week-planner'
-import { addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, updatePlanEntryAction, removePlanEntriesAction, setPlanEntryEatenAction } from '@/app/plan/actions'
+import {
+  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, putBackPlanEntryAction, removePlanEntriesAction, removePlanEntryAction,
+  setPlanEntryEatenAction, updatePlanEntryAction,
+} from '@/app/plan/actions'
 import { askUsedUp, mealTicked } from '@/components/used-up'
 import { toast } from 'sonner'
+import { UNDO_MS } from '@/lib/plan/undo'
 import { aRecipe } from '@/lib/__tests__/a-recipe'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
@@ -21,7 +25,7 @@ vi.mock('@/components/i18n-provider', () => ({
 }))
 const keepForOffline = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/offline-list', () => ({ keepForOffline }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }) }))
 vi.mock('@/components/used-up', () => ({ askUsedUp: vi.fn(), mealTicked: vi.fn() }))
 vi.mock('@/app/plan/actions', () => ({
   addWeekToShoppingListAction: vi.fn(),
@@ -29,6 +33,7 @@ vi.mock('@/app/plan/actions', () => ({
   copyLastWeekAction: vi.fn(),
   updatePlanEntryAction: vi.fn(),
   removePlanEntryAction: vi.fn(),
+  putBackPlanEntryAction: vi.fn(),
   removePlanEntriesAction: vi.fn(),
   setPlanEntryEatenAction: vi.fn(),
 }))
@@ -38,14 +43,15 @@ vi.mock('@/components/add-meal-dialog', () => ({
     to && <div data-testid="adding">{to.planDate} {to.slot}<button type="button" onClick={onClose}>close adding</button></div>,
 }))
 vi.mock('@/components/recipe-view-dialog', () => ({
-  RecipeViewDialog: ({ meal, onToggleEaten, onEdit, onAddAnother, onClose }: {
-    meal: MealPlanEntryView; onToggleEaten: () => void; onEdit: () => void; onAddAnother: () => void; onClose: () => void
+  RecipeViewDialog: ({ meal, onToggleEaten, onEdit, onAddAnother, onRemove, onClose }: {
+    meal: MealPlanEntryView; onToggleEaten: () => void; onEdit: () => void; onAddAnother: () => void; onRemove: () => void; onClose: () => void
   }) => (
     <div data-testid="recipe-view" data-eaten={!!meal.eaten_at}>
       {meal.recipe_id}
       <button type="button" onClick={onToggleEaten}>view: eaten</button>
       <button type="button" onClick={onEdit}>view: change</button>
       <button type="button" onClick={onAddAnother}>view: one more</button>
+      <button type="button" onClick={onRemove}>view: off</button>
       <button type="button" onClick={onClose}>close view</button>
     </div>
   ),
@@ -183,7 +189,7 @@ const slot = (day: string, name: string) => {
   return row.children[column] as HTMLElement
 }
 const mealsIn = (el: HTMLElement) =>
-  within(el).queryAllByText(/Roast Chicken|Soup/).map((n) => n.textContent)
+  within(el).queryAllByText(/Roast Chicken|Soup|Fish/).map((n) => n.textContent)
 
 describe('WeekPlanner drag and drop', () => {
   beforeEach(() => {
@@ -513,6 +519,87 @@ describe('WeekPlanner a meal’s pop-ups', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     rerender(<WeekPlanner {...week} entries={[chicken]} />)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('WeekPlanner taking a meal off', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const fish = { ...chicken, id: 'e3', recipe_id: 'r3', recipe_title: 'Fish', created_at: '2026-06-28T00:00:00Z' }
+  const mondayDinner = () => mealsIn(slot('Mon 29 Jun', 'plan.dinner'))
+  // The Undo of what was last said.
+  const undo = () => {
+    const [, options] = vi.mocked(toast).mock.calls.at(-1)!
+    act(() => (options as unknown as { action: { onClick: () => void } }).action.onClick())
+  }
+  beforeEach(() => {
+    vi.mocked(removePlanEntryAction).mockReset().mockResolvedValue({ meal: chicken })
+    vi.mocked(putBackPlanEntryAction).mockReset().mockResolvedValue({})
+    vi.mocked(toast).mockClear()
+    vi.mocked(toast.error).mockClear()
+  })
+
+  it.each([
+    ['the pop-up with its recipe', ['view Roast Chicken', 'view: off']],
+    ['the one to change it in', ['edit Roast Chicken', 'plan.remove']],
+  ])('takes it from the screen at once, in %s, and can put it back where it was', async (_where, taps) => {
+    let answer!: () => void
+    vi.mocked(removePlanEntryAction).mockImplementation(() => new Promise((res) => { answer = () => res({ meal: chicken }) }))
+    vi.mocked(putBackPlanEntryAction).mockImplementation(() => new Promise((res) => { answer = () => res({}) }))
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken, fish, soup]} />)
+    taps.forEach(press)
+    expect(removePlanEntryAction).toHaveBeenCalledExactlyOnceWith('e1')
+    expect(mondayDinner()).toEqual(['Fish'])
+    expect(screen.queryByTestId('recipe-view')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(toast).not.toHaveBeenCalled()
+
+    await act(async () => answer())
+    rerender(<WeekPlanner {...week} entries={[fish, soup]} />)
+    expect(toast).toHaveBeenCalledExactlyOnceWith('plan.removed', { duration: UNDO_MS, action: { label: 'common.undo', onClick: expect.any(Function) } })
+
+    undo()
+    expect(putBackPlanEntryAction).toHaveBeenCalledExactlyOnceWith(chicken)
+    expect(mondayDinner()).toEqual(['Roast Chicken', 'Fish'])
+    await act(async () => answer())
+    rerender(<WeekPlanner {...week} entries={[chicken, fish, soup]} />)
+    expect(mondayDinner()).toEqual(['Roast Chicken', 'Fish'])
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('puts it back by itself, and says so, when there’s no reaching the server', async () => {
+    vi.mocked(removePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('view Roast Chicken')
+    press('view: off')
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.removeFailed'))
+    await waitFor(() => expect(mondayDinner()).toEqual(['Roast Chicken']))
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('says why when it can’t be put back', async () => {
+    const { rerender } = render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('view Roast Chicken')
+    press('view: off')
+    await waitFor(() => expect(toast).toHaveBeenCalled())
+    rerender(<WeekPlanner {...week} entries={[]} />)
+    vi.mocked(putBackPlanEntryAction).mockResolvedValueOnce({ error: 'plan.recipeGone' }).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    undo()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.recipeGone'))
+    undo()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('plan.putBackFailed'))
+    await waitFor(() => expect(mondayDinner()).toEqual([]))
+  })
+
+  // One without a recipe can't be planned.
+  it.each([
+    ['its recipe has gone', { meal: { ...chicken, recipe_title: null } }],
+    ['someone else had taken it off already', {}],
+  ])('has no Undo when %s', async (_why, answer) => {
+    vi.mocked(removePlanEntryAction).mockResolvedValue(answer)
+    render(<WeekPlanner {...week} entries={[chicken]} />)
+    press('view Roast Chicken')
+    press('view: off')
+    await waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith('plan.removedNameless'))
   })
 })
 

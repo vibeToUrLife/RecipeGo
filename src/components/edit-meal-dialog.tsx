@@ -1,37 +1,44 @@
 'use client'
 import { useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { Button, GROWS } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Choice } from '@/components/choice'
 import { ServingsStepper } from '@/components/servings-stepper'
-import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
+import { updatePlanEntryAction } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
 import { NOTE_MAX } from '@/lib/plan/note'
 import { FIRST_DAY, isPlanDay, LAST_DAY, MEAL_SLOTS, type MealSlot } from '@/lib/plan/week'
 import { useRequest } from '@/lib/use-request'
 import type { MealPlanEntryView } from '@/lib/db-types'
 import { useT } from '@/components/i18n-provider'
+import { cn } from '@/lib/utils'
 
 // A planned meal's ✎: for how many, its note, another day or meal of the day,
-// or off the plan. meal: as it was when this was opened, null while it's closed.
-// Someone else may change it meanwhile, and only what's changed here is saved.
-export function EditMealDialog({ meal, onClose }: { meal: MealPlanEntryView | null; onClose: () => void }) {
+// or off the plan (onRemove). meal: as it was when this was opened, null while
+// it's closed. Someone else may change it meanwhile, and only what's changed here
+// is saved.
+export function EditMealDialog({ meal, onRemove, onClose }: {
+  meal: MealPlanEntryView | null
+  onRemove: () => void
+  onClose: () => void
+}) {
   // The one last opened, still on show while it slides away.
   const [shown, setShown] = useState({ meal, times: 0 })
   if (meal && meal !== shown.meal) setShown({ meal, times: shown.times + 1 })
   return (
     <Dialog open={meal !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent>
-        {shown.meal && <EditMeal key={shown.times} meal={shown.meal} onDone={onClose} />}
+        {shown.meal && <EditMeal key={shown.times} meal={shown.meal} onRemove={onRemove} onDone={onClose} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function EditMeal({ meal, onDone }: { meal: MealPlanEntryView; onDone: () => void }) {
+function EditMeal({ meal, onRemove, onDone }: { meal: MealPlanEntryView; onRemove: () => void; onDone: () => void }) {
   const t = useT()
   const [servings, setServings] = useState(meal.servings)
   const [date, setDate] = useState(meal.plan_date)
@@ -62,12 +69,6 @@ function EditMeal({ meal, onDone }: { meal: MealPlanEntryView; onDone: () => voi
       if (moved) toast.success(t('plan.moved'))
       // Closed before the answer came, it may be open again, for the next change.
       if (stillHere()) onDone()
-    })
-  }
-
-  function remove() {
-    start(async (stillHere) => {
-      if (await attempt(() => removePlanEntryAction(meal.id), t('common.errorRetry')) && stillHere()) onDone()
     })
   }
 
@@ -106,9 +107,9 @@ function EditMeal({ meal, onDone }: { meal: MealPlanEntryView; onDone: () => voi
         </div>
       </div>
 
-      <div className="flex justify-between gap-2">
-        <Button variant="ghost" className="text-destructive" disabled={pending} onClick={remove}>
-          {t('plan.remove')}
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button type="button" variant="ghost" size="sm" className={cn(GROWS, '-ml-2 px-2 text-left text-destructive')} disabled={pending} onClick={onRemove}>
+          <Trash2 /> {t('plan.remove')}
         </Button>
         {/* A date box can be cleared, or have half a year typed in it: no day to
             move it to. */}

@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { CalendarCog, Check, Plus } from 'lucide-react'
+import { CalendarCog, Check, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button, GROWS } from '@/components/ui/button'
@@ -21,17 +21,18 @@ import { cn } from '@/lib/utils'
 
 // A planned meal, opened from the plan: its recipe to read without leaving that,
 // for as many people as it's planned for, and all that's done with the meal. It
-// gets its ✓ here, is cooked from here, or changed (onEdit). Those are there at
-// once; the recipe is fetched as it opens, as the plan only has its title. With
-// its recipe gone there's the rest. The parent mounts this only while it's open,
-// so that each time starts fresh.
-export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, onClose }: {
+// gets its ✓ here, is cooked from here, changed (onEdit) or taken off. Those are
+// there at once; the recipe is fetched as it opens, as the plan only has its
+// title. With its recipe gone there's the rest. The parent mounts this only while
+// it's open, so that each time starts fresh.
+export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, onRemove, onClose }: {
   // As it is on the plan now, whoever changes it.
   meal: MealPlanEntryView
   onToggleEaten: () => void
   onEdit: () => void
   // Another dish for the same meal.
   onAddAnother: () => void
+  onRemove: () => void
   onClose: () => void
 }) {
   const t = useT()
@@ -71,9 +72,15 @@ export function RecipeViewDialog({ meal, onToggleEaten, onEdit, onAddAnother, on
             {dayName(fromISODate(meal.plan_date), locale)} · {t(`plan.${meal.meal_slot}`)} · {meal.servings} {t('form.people', { n: meal.servings })}
           </DialogDescription>
           {meal.note && <p className="text-[0.9375rem] whitespace-pre-line"><NoteIcon className="mr-1 text-muted-foreground" />{meal.note}</p>}
-          <Button type="button" variant="ghost" onClick={onAddAnother} className="-my-1 -ml-2 self-start px-2">
-            <Plus /> {t('plan.addAnother')}
-          </Button>
+          {/* Away from the rest at the foot, where a thumb might slip. */}
+          <div className="-mx-2 -my-1 flex flex-wrap justify-between gap-x-1">
+            <Button type="button" variant="ghost" size="sm" onClick={onAddAnother} className={cn(GROWS, 'px-2 text-left')}>
+              <Plus /> {t('plan.addAnother')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={onRemove} className={cn(GROWS, 'px-2 text-left text-destructive')}>
+              <Trash2 /> {t('plan.remove')}
+            </Button>
+          </div>
         </DialogHeader>
 
         {there && !recipe && (

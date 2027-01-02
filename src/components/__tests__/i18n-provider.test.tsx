@@ -36,7 +36,7 @@ describe('useT', () => {
     const nothing = () => {}
     render(
       <I18nProvider locale="en">
-        <RecipeViewDialog meal={meal} onToggleEaten={nothing} onEdit={nothing} onAddAnother={nothing} onClose={nothing} />
+        <RecipeViewDialog meal={meal} onToggleEaten={nothing} onEdit={nothing} onAddAnother={nothing} onRemove={nothing} onClose={nothing} />
       </I18nProvider>,
     )
     for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)) })

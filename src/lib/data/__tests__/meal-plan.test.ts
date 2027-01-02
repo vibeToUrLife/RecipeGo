@@ -16,7 +16,8 @@ vi.mock('@/lib/data/shopping', async (original) => ({ ...(await original<object>
 vi.mock('@/lib/data/recipes', () => ({ listLibraryRecipes: vi.fn(), getRecipe: vi.fn() }))
 vi.mock('@/lib/today', () => ({ todayISO: async () => '2026-06-30', mealNow: async () => 'lunch' }))
 import {
-  getToday, getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, mealsToCook, removePlanEntries, setPlanEntryEaten, updatePlanEntry, usedByMeal,
+  getToday, getWeekPlan, addWeekToShoppingList, clearWeek, copyPreviousWeek, fillWeekAtRandom, mealsToCook, putBackPlanEntry, removePlanEntries, removePlanEntry,
+  setPlanEntryEaten, updatePlanEntry, usedByMeal,
 } from '@/lib/data/meal-plan'
 import { addToList } from '@/lib/data/shopping'
 import { listLibraryRecipes } from '@/lib/data/recipes'
@@ -49,8 +50,8 @@ beforeEach(() => {
   holder.rows = []
   holder.weeks = {}
   holder.db = fakeDb((q) => {
-    const saved = argsOf(q, 'insert')?.[0] as unknown[] | undefined
-    if (saved) return { data: saved.map((_, i) => ({ id: `new${i}` })) }
+    const saved = argsOf(q, 'insert')?.[0]
+    if (saved) return { data: [saved].flat().map((_, i) => ({ id: `new${i}` })) }
     return { data: holder.weeks[argsOf(q, 'gte')?.[1] as string] ?? holder.rows }
   })
   vi.mocked(addToList).mockReset()
@@ -390,6 +391,36 @@ describe('changing a planned meal', () => {
   it('says when the meal wasn’t there to change', async () => {
     expect(await updatePlanEntry('e1', { servings: 3 })).toBe(false)
     expect(await setPlanEntryEaten('e1', true)).toBe(false)
+  })
+})
+
+describe('taking a meal off the plan', () => {
+  const was = { id: 'e1', room_id: 'room-1', recipe_id: 'r1', plan_date: '2026-06-29', meal_slot: 'dinner' as const, servings: 3, note: 'no salt', ...eaten, created_at: '2026-06-26T10:00:00Z' }
+
+  it('hands back what it was, its name too, or nothing when it had gone already', async () => {
+    holder.rows = [row(was)]
+    expect(await removePlanEntry('e1')).toEqual({ ...was, user_id: 'u1', recipe_title: 'Roast Chicken' })
+    expect(deletes()).toHaveLength(1)
+    expect(asked(deletes()[0], 'eq', 'id', 'e1')).toBe(true)
+    holder.rows = [row({ ...was, recipes: null })]
+    expect(await removePlanEntry('e1')).toMatchObject({ id: 'e1', recipe_title: null })
+    holder.rows = []
+    expect(await removePlanEntry('e1')).toBeNull()
+  })
+
+  // Its id, when it was planned and when it was ticked as well, or it'd come back
+  // as another meal, after the others. Not whose it was, which nobody else can
+  // say, nor its name, which isn't the plan's.
+  it('puts it back just as it was', async () => {
+    await putBackPlanEntry({ ...was, user_id: 'u1', recipe_title: 'Roast Chicken' } as Parameters<typeof putBackPlanEntry>[0])
+    expect(queries().map((q) => [q.on, argsOf(q, 'insert')])).toEqual([['meal_plan_entries', [was]]])
+  })
+
+  it('is content when it’s back already, but not with anything else that’s wrong', async () => {
+    holder.db = fakeDb(() => ({ error: { code: '23505' } }))
+    await expect(putBackPlanEntry(was)).resolves.toBeUndefined()
+    holder.db = fakeDb(() => ({ error: { code: '23503' } }))
+    await expect(putBackPlanEntry(was)).rejects.toEqual({ code: '23503' })
   })
 })
 

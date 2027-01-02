@@ -3,27 +3,26 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { EditMealDialog } from '@/components/edit-meal-dialog'
 import { toast } from 'sonner'
-import { removePlanEntryAction, updatePlanEntryAction } from '@/app/plan/actions'
+import { updatePlanEntryAction } from '@/app/plan/actions'
 import type { MealPlanEntryView } from '@/lib/db-types'
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => {} }))
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/app/plan/actions', () => ({ updatePlanEntryAction: vi.fn(), removePlanEntryAction: vi.fn() }))
+vi.mock('@/app/plan/actions', () => ({ updatePlanEntryAction: vi.fn() }))
 
 const entry: MealPlanEntryView = {
   id: 'e1', user_id: 'u1', room_id: null, recipe_id: 'r1', plan_date: '2026-07-20', meal_slot: 'dinner', servings: 3,
   note: null, eaten_at: null, created_at: '2026-07-18T00:00:00Z', recipe_title: 'Roast Chicken',
 }
-const onClose = vi.fn()
+const onClose = vi.fn(), onRemove = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(updatePlanEntryAction).mockReset().mockResolvedValue({})
-  vi.mocked(removePlanEntryAction).mockReset().mockResolvedValue({})
 })
 
-const edit = (over: Partial<MealPlanEntryView> = {}) => render(<EditMealDialog meal={{ ...entry, ...over }} onClose={onClose} />)
+const edit = (over: Partial<MealPlanEntryView> = {}) => render(<EditMealDialog meal={{ ...entry, ...over }} onRemove={onRemove} onClose={onClose} />)
 const day = () => screen.getByLabelText('plan.day')
 const note = () => screen.getByLabelText('plan.note')
 const saveButton = () => screen.getByRole('button', { name: 'common.save' })
@@ -31,7 +30,7 @@ const removeButton = () => screen.getByRole('button', { name: 'plan.remove' })
 
 describe('EditMealDialog', () => {
   it('shows nothing until a meal is opened', () => {
-    render(<EditMealDialog meal={null} onClose={onClose} />)
+    render(<EditMealDialog meal={null} onRemove={onRemove} onClose={onClose} />)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -89,41 +88,39 @@ describe('EditMealDialog', () => {
     expect(saveButton()).toBeEnabled()
   })
 
-  it('stays open and says so when there’s no signal to save or remove it with', async () => {
+  it('stays open and says so when there’s no signal to save it with', async () => {
     vi.mocked(updatePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
-    vi.mocked(removePlanEntryAction).mockRejectedValue(new TypeError('Failed to fetch'))
     edit()
     fireEvent.click(screen.getByRole('button', { name: 'detail.more' }))
     fireEvent.click(saveButton())
+    expect(removeButton()).toBeDisabled() // one thing at a time
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('common.errorRetry'))
     await waitFor(() => expect(removeButton()).toBeEnabled())
-    fireEvent.click(removeButton())
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  // Its recipe was moved out of the room since.
-  it('takes a meal off whose recipe is no longer there', async () => {
+  // Its recipe may have been moved out of the room since.
+  it('has the meal taken off, whether or not its recipe is still there', () => {
+    const { unmount } = edit()
+    fireEvent.click(removeButton())
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    unmount()
     edit({ recipe_title: null })
     expect(screen.getByRole('dialog')).toHaveTextContent('plan.recipeMissing')
     fireEvent.click(removeButton())
-    await waitFor(() => expect(removePlanEntryAction).toHaveBeenCalledWith('e1'))
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(onRemove).toHaveBeenCalledTimes(2)
   })
 
   // On a weak signal: saved, closed, and opened again for the next thing before
   // the first answer came. That answer closed it, and what was typed went.
-  it.each([
-    ['saving', updatePlanEntryAction, saveButton],
-    ['taking off', removePlanEntryAction, removeButton],
-  ])('isn’t closed by the answer to %s an earlier meal', async (_what, action, button) => {
+  it('isn’t closed by the answer to saving an earlier meal', async () => {
     let answer!: (a: object) => void
-    vi.mocked(action).mockImplementationOnce(() => new Promise((res) => { answer = res }))
+    vi.mocked(updatePlanEntryAction).mockImplementationOnce(() => new Promise((res) => { answer = res }))
     const { rerender } = edit()
     fireEvent.click(screen.getByRole('button', { name: 'detail.more' }))
-    fireEvent.click(button())
-    rerender(<EditMealDialog meal={null} onClose={onClose} />)
-    rerender(<EditMealDialog meal={{ ...entry, id: 'e2', recipe_title: 'Soup' }} onClose={onClose} />)
+    fireEvent.click(saveButton())
+    rerender(<EditMealDialog meal={null} onRemove={onRemove} onClose={onClose} />)
+    rerender(<EditMealDialog meal={{ ...entry, id: 'e2', recipe_title: 'Soup' }} onRemove={onRemove} onClose={onClose} />)
     fireEvent.change(note(), { target: { value: 'for Ana' } })
     await act(async () => answer({}))
     expect(onClose).not.toHaveBeenCalled()
@@ -136,13 +133,13 @@ describe('EditMealDialog', () => {
   it('starts afresh each time it’s opened, from the meal as it is by then', () => {
     const { rerender } = edit()
     fireEvent.change(note(), { target: { value: 'never saved' } })
-    rerender(<EditMealDialog meal={null} onClose={onClose} />)
-    rerender(<EditMealDialog meal={{ ...entry, servings: 5 }} onClose={onClose} />)
+    rerender(<EditMealDialog meal={null} onRemove={onRemove} onClose={onClose} />)
+    rerender(<EditMealDialog meal={{ ...entry, servings: 5 }} onRemove={onRemove} onClose={onClose} />)
     expect(note()).toHaveValue('')
     expect(screen.getByRole('dialog')).toHaveTextContent('5')
     // Before it has finished sliding away, too.
     fireEvent.change(note(), { target: { value: 'never saved' } })
-    rerender(<EditMealDialog meal={{ ...entry, id: 'e2' }} onClose={onClose} />)
+    rerender(<EditMealDialog meal={{ ...entry, id: 'e2' }} onRemove={onRemove} onClose={onClose} />)
     expect(note()).toHaveValue('')
   })
 })

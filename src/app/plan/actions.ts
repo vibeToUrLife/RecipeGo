@@ -6,6 +6,7 @@ import {
   updatePlanEntry,
   setPlanEntryEaten,
   removePlanEntry,
+  putBackPlanEntry,
   removePlanEntries,
   copyPreviousWeek,
   clearWeek,
@@ -15,15 +16,17 @@ import {
   getRecipeTitle,
   usedByMeal,
 } from '@/lib/data/meal-plan'
-import { notifyRoom, pushConfigured } from '@/lib/push/send'
+import { notifyRoom } from '@/lib/push/send'
 import { MEAL_SLOTS, fromISODate, isPlanDay, toISODate, weekDays, type MealSlot } from '@/lib/plan/week'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 import { cleanNote, NOTE_MAX } from '@/lib/plan/note'
+import { UNDO_MS } from '@/lib/plan/undo'
 import { asFilter, type RecipeFilter } from '@/lib/recipe/filter'
 import { MAX_SERVINGS } from '@/lib/recipe/limits'
 import { getT } from '@/lib/i18n-server'
 import type { Answer } from '@/lib/attempt'
 import type { UsedThing } from '@/lib/cook/match'
+import type { MealPlanEntry, MealPlanEntryView } from '@/lib/db-types'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const isSlot = (v: unknown): v is MealSlot => MEAL_SLOTS.includes(v as MealSlot)
@@ -41,6 +44,13 @@ async function wrong(meal: { planDate?: string; slot?: string; servings?: number
   return null
 }
 
+// The recipe was deleted, or moved out of the room, since the page was opened.
+async function recipeGone(e: unknown): Promise<Answer> {
+  if (!['23503', '42501'].includes((e as { code?: string }).code ?? '')) throw e
+  revalidatePath('/', 'layout')
+  return { error: (await getT())('plan.recipeGone') }
+}
+
 export async function addPlanEntryAction(input: {
   recipeId: string
   planDate: string
@@ -55,10 +65,7 @@ export async function addPlanEntryAction(input: {
   try {
     await addPlanEntry({ recipeId, planDate, slot: slot as MealSlot, servings, roomId: roomId ?? null, note: cleanNote(input.note) ?? null })
   } catch (e) {
-    // The recipe was deleted, or moved out of the room, since the page was opened.
-    if (!['23503', '42501'].includes((e as { code?: string }).code ?? '')) throw e
-    revalidatePath('/', 'layout')
-    return { error: (await getT())('plan.recipeGone') }
+    return recipeGone(e)
   }
   revalidatePath('/', 'layout')
   if (roomId) {
@@ -100,16 +107,33 @@ export async function setPlanEntryEatenAction(id: string, eaten: boolean): Promi
   return { used: await usedByMeal(id).catch(() => []) }
 }
 
-export async function removePlanEntryAction(id: string): Promise<Answer> {
-  // Gone once it's removed, so what it was is looked up first, when there's
-  // anyone to tell.
-  const meal = pushConfigured() ? await getPlanEntryForNotice(id).catch(() => null) : null
-  await removePlanEntry(id)
+// Takes a meal off. `meal` is what it was, for the Undo, unless it had gone already.
+export async function removePlanEntryAction(id: string): Promise<Answer<{ meal: MealPlanEntryView }>> {
+  const meal = await removePlanEntry(id)
   revalidatePath('/', 'layout')
-  if (meal) {
-    const { roomId, recipe, date, slot } = meal
-    notifyRoom({ roomId, change: { kind: 'planRemoved', recipe, date, slot } })
+  if (!meal) return {}
+  const { room_id: roomId, recipe_title: recipe, plan_date: date, meal_slot: slot } = meal
+  if (roomId) {
+    // Once it can't be undone any more, and hasn't been.
+    notifyRoom(async () => {
+      await new Promise((over) => setTimeout(over, UNDO_MS + 1_000))
+      if (await getPlanEntryForNotice(id)) return null
+      return { roomId, change: { kind: 'planRemoved', recipe: recipe ?? '', date, slot } }
+    })
   }
+  return { meal }
+}
+
+// The Undo for that. The room isn't told: it hasn't heard that the meal had gone.
+export async function putBackPlanEntryAction(meal: MealPlanEntry): Promise<Answer> {
+  const error = await wrong({ planDate: meal.plan_date, slot: meal.meal_slot, servings: meal.servings, note: meal.note })
+  if (error) return { error }
+  try {
+    await putBackPlanEntry(meal)
+  } catch (e) {
+    return recipeGone(e)
+  }
+  revalidatePath('/', 'layout')
   return {}
 }
 

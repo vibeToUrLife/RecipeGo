@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn(), pushConfigured: vi.fn(() => false) }))
+vi.mock('@/lib/push/send', () => ({ notifyRoom: vi.fn() }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/data/recipes', () => ({ getRecipe: vi.fn() }))
 vi.mock('@/lib/data/pantry', () => ({ atHomeOf: vi.fn() }))
@@ -11,6 +11,7 @@ vi.mock('@/lib/data/meal-plan', () => ({
   updatePlanEntry: vi.fn(),
   setPlanEntryEaten: vi.fn(),
   removePlanEntry: vi.fn(),
+  putBackPlanEntry: vi.fn(),
   removePlanEntries: vi.fn(),
   copyPreviousWeek: vi.fn(),
   clearWeek: vi.fn(),
@@ -21,8 +22,10 @@ vi.mock('@/lib/data/meal-plan', () => ({
 }))
 
 import { revalidatePath } from 'next/cache'
-import { addPlanEntry, addWeekToShoppingList, clearWeek, fillWeekAtRandom, updatePlanEntry } from '@/lib/data/meal-plan'
-import { addPlanEntryAction, addWeekToShoppingListAction, clearWeekAction, randomFillAction, updatePlanEntryAction } from '@/app/plan/actions'
+import { addPlanEntry, addWeekToShoppingList, clearWeek, fillWeekAtRandom, putBackPlanEntry, removePlanEntry, updatePlanEntry } from '@/lib/data/meal-plan'
+import {
+  addPlanEntryAction, addWeekToShoppingListAction, clearWeekAction, putBackPlanEntryAction, randomFillAction, removePlanEntryAction, updatePlanEntryAction,
+} from '@/app/plan/actions'
 import { MAX_AVOID, MAX_PER_MEAL } from '@/lib/plan/random-fill'
 
 // The week of Monday 29 June 2026.
@@ -174,6 +177,48 @@ describe('addPlanEntryAction', () => {
   ])('refuses %s', async (_what, asked) => {
     expect((await addPlanEntryAction(asked)).error).toEqual(expect.any(String))
     expect(addPlanEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('taking a meal off, and putting it back', () => {
+  const meal = {
+    id: 'm1', user_id: 'u1', room_id: null, recipe_id: 'r1', plan_date: '2026-06-29', meal_slot: 'dinner' as const, servings: 2, note: 'extra',
+    eaten_at: '2026-06-29T19:30:00Z', created_at: '2026-06-26T10:00:00Z', recipe_title: 'Soup',
+  }
+
+  it('hands back what was taken off, for the Undo, or nothing when it had gone already', async () => {
+    vi.mocked(removePlanEntry).mockResolvedValueOnce(meal)
+    expect(await removePlanEntryAction('m1')).toEqual({ meal })
+    expect(removePlanEntry).toHaveBeenCalledWith('m1')
+    vi.mocked(removePlanEntry).mockResolvedValueOnce(null)
+    expect(await removePlanEntryAction('m1')).toEqual({})
+    expect(revalidatePath).toHaveBeenCalledTimes(2)
+  })
+
+  it('puts it back as it was', async () => {
+    expect(await putBackPlanEntryAction(meal)).toEqual({})
+    expect(putBackPlanEntry).toHaveBeenCalledWith(meal)
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
+
+  // Deleted, or moved out of the room, in those few seconds.
+  it('says so when its recipe has gone meanwhile, and leaves the rest to the log', async () => {
+    for (const code of ['23503', '42501']) {
+      vi.mocked(putBackPlanEntry).mockRejectedValueOnce(Object.assign(new Error('refused'), { code }))
+      expect(await putBackPlanEntryAction(meal)).toEqual({ error: 'plan.recipeGone' })
+    }
+    vi.mocked(putBackPlanEntry).mockRejectedValueOnce(new Error('the database had a moment'))
+    await expect(putBackPlanEntryAction(meal)).rejects.toThrow('had a moment')
+  })
+
+  it.each([
+    ['a day that isn’t one', { ...meal, plan_date: '2026-02-30' }],
+    ['a meal there isn’t', { ...meal, meal_slot: 'brunch' as 'dinner' }],
+    ['nobody', { ...meal, servings: 0 }],
+    ['a note that’s too long', { ...meal, note: 'x'.repeat(501) }],
+  ])('refuses to put one back for %s', async (_what, asked) => {
+    expect((await putBackPlanEntryAction(asked)).error).toEqual(expect.any(String))
+    expect(putBackPlanEntry).not.toHaveBeenCalled()
   })
 })
 

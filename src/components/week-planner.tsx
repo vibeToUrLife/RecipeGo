@@ -18,9 +18,11 @@ import {
   groupEntriesByDayAndSlot, MEAL_SLOTS, type MealSlot,
 } from '@/lib/plan/week'
 import { goneFrom, MAX_AVOID, type FillPick } from '@/lib/plan/random-fill'
+import { UNDO_MS } from '@/lib/plan/undo'
 import { pinnedFoot, pinnedHeight } from '@/lib/pinned-height'
 import {
-  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, removePlanEntriesAction, setPlanEntryEatenAction, updatePlanEntryAction,
+  addWeekToShoppingListAction, clearWeekAction, copyLastWeekAction, putBackPlanEntryAction, removePlanEntriesAction, removePlanEntryAction,
+  setPlanEntryEatenAction, updatePlanEntryAction,
 } from '@/app/plan/actions'
 import { attempt } from '@/lib/attempt'
 import { listPath } from '@/lib/nav-pages'
@@ -68,6 +70,7 @@ export function WeekPlanner({
   const [optimistic, setOptimistic] = useOptimistic(entries)
   const [, startMove] = useRequest()
   const [, startEaten] = useRequest()
+  const [, startRemove] = useRequest()
   const lastTick = useRef(new Map<string, boolean>())
   const [copying, startCopy] = useRequest()
   const [clearing, startClear] = useRequest()
@@ -195,6 +198,33 @@ export function WeekPlanner({
         : x)))
       const res = await attempt(() => setPlanEntryEatenAction(entry.id, eaten), t('common.errorRetry'))
       if (res?.used && lastTick.current.get(entry.id)) askUsedUp(roomId, entry.id, res.used)
+    })
+  }
+
+  // A meal off the plan, gone from the screen at once. Nobody is asked first, so
+  // it can be undone: it comes back as it was, where it was. Not one whose recipe
+  // has gone, which can't be planned any more.
+  function removeMeal(entry: MealPlanEntryView) {
+    closePopup()
+    startRemove(async () => {
+      setOptimistic((prev) => prev.filter((x) => x.id !== entry.id))
+      const res = await attempt(() => removePlanEntryAction(entry.id), t('plan.removeFailed'))
+      if (!res) return
+      const { meal } = res
+      if (!meal?.recipe_title) {
+        toast(t('plan.removedNameless'))
+        return
+      }
+      toast(t('plan.removed', { name: meal.recipe_title }), {
+        duration: UNDO_MS,
+        action: {
+          label: t('common.undo'),
+          onClick: () => startRemove(async () => {
+            setOptimistic((prev) => [...prev.filter((x) => x.id !== meal.id), meal])
+            await attempt(() => putBackPlanEntryAction(meal), t('plan.putBackFailed'))
+          }),
+        },
+      })
     })
   }
 
@@ -347,10 +377,11 @@ export function WeekPlanner({
           }}
           onEdit={() => setPopup({ meal: open!, edit: true })}
           onAddAnother={() => setPopup({ add: { planDate: open!.plan_date, slot: open!.meal_slot } })}
+          onRemove={() => removeMeal(open!)}
           onClose={closePopup}
         />
       )}
-      <EditMealDialog meal={picked?.edit ? picked.meal : null} onClose={closePopup} />
+      <EditMealDialog meal={picked?.edit ? picked.meal : null} onRemove={() => picked && removeMeal(picked.meal)} onClose={closePopup} />
       <AddMealDialog to={popup && 'add' in popup ? popup.add : null} recipes={recipes} roomId={roomId} onClose={closePopup} />
     </div>
   )

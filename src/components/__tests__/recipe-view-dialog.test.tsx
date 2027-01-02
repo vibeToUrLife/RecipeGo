@@ -43,12 +43,13 @@ const recipe = (roomId: string | null = null): PlannedRecipe => ({
   atHome: new Map(),
 })
 
-const onClose = vi.fn(), onToggleEaten = vi.fn(), onEdit = vi.fn(), onAddAnother = vi.fn()
+const onClose = vi.fn(), onToggleEaten = vi.fn(), onEdit = vi.fn(), onAddAnother = vi.fn(), onRemove = vi.fn()
 
 beforeEach(() => {
   onToggleEaten.mockClear()
   onEdit.mockClear()
   onAddAnother.mockClear()
+  onRemove.mockClear()
   vi.mocked(getPlannedRecipe).mockReset().mockResolvedValue(recipe())
   vi.mocked(addToListAction).mockResolvedValue({})
   push.mockClear()
@@ -61,7 +62,7 @@ const planned = (change: Partial<MealPlanEntryView> = {}): MealPlanEntryView => 
   eaten_at: null, created_at: '2026-12-01T00:00:00Z', recipe_title: 'Miso Soup', ...change,
 })
 const dialog = (meal: MealPlanEntryView) =>
-  <RecipeViewDialog meal={meal} onToggleEaten={onToggleEaten} onEdit={onEdit} onAddAnother={onAddAnother} onClose={onClose} />
+  <RecipeViewDialog meal={meal} onToggleEaten={onToggleEaten} onEdit={onEdit} onAddAnother={onAddAnother} onRemove={onRemove} onClose={onClose} />
 const open = (servings = 4) => render(dialog(planned({ servings })))
 
 describe('RecipeViewDialog, what’s done with the meal', () => {
@@ -80,6 +81,8 @@ describe('RecipeViewDialog, what’s done with the meal', () => {
     expect(onEdit).toHaveBeenCalledTimes(1)
     await userEvent.click(screen.getByRole('button', { name: 'plan.addAnother' }))
     expect(onAddAnother).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'plan.remove' }))
+    expect(onRemove).toHaveBeenCalledTimes(1)
     expect(cook()).toHaveAttribute('href', '/recipes/r1/cook?servings=4&meal=m1')
     await act(async () => answer(null)) // it's gone: nothing to cook
     expect(screen.getByText('plan.recipeLoadFailed')).toBeVisible()
@@ -87,14 +90,14 @@ describe('RecipeViewDialog, what’s done with the meal', () => {
   })
 
   // Moved out of the room since it was planned. On a phone this is where a meal
-  // is ticked, and where it gets another dish.
+  // is ticked, where it gets another dish, and where it's taken off.
   it('is all there is of one whose recipe has gone', async () => {
     render(dialog(planned({ recipe_title: null })))
     expect(screen.getByRole('dialog', { name: 'plan.recipeMissing' })).toHaveTextContent('plan.dinner')
     expect(screen.queryByText(/common\.loading|plan\.recipeLoadFailed/)).toBeNull()
     expect(getPlannedRecipe).not.toHaveBeenCalled()
     expect(cook()).toBeNull()
-    for (const [name, done] of [['plan.markEaten', onToggleEaten], ['plan.editMeal', onEdit], ['plan.addAnother', onAddAnother]] as const) {
+    for (const [name, done] of [['plan.markEaten', onToggleEaten], ['plan.editMeal', onEdit], ['plan.addAnother', onAddAnother], ['plan.remove', onRemove]] as const) {
       await userEvent.click(screen.getByRole('button', { name }))
       expect(done, name).toHaveBeenCalledTimes(1)
     }
