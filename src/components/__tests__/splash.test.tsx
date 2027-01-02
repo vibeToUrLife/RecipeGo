@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/components/i18n-provider', () => ({ useT: () => (k: string) => k }))
 
 import { Splash } from '@/components/splash'
+import { DISHES_KEY, DISHES_SCRIPT } from '@/lib/dishes'
 import { WELCOMED_KEY } from '@/lib/welcome'
 
 const splash = () => screen.queryByTestId('splash')
@@ -16,6 +17,9 @@ const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
 
 let readyState: DocumentReadyState
 beforeEach(() => {
+  // Drawn by React in place of the server, here, which it says leaves the script
+  // in it not run.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.useFakeTimers()
   sessionStorage.clear()
   document.documentElement.removeAttribute('data-welcomed')
@@ -39,6 +43,36 @@ describe('Splash', () => {
     expect(splash()).toHaveAttribute('aria-hidden', 'true')
   })
 
+  it('lays a table of eight dishes, each with a drawing for when there’s no photo of theirs', () => {
+    render(<Splash />)
+    const dishes = [...splash()!.querySelectorAll('.splash-dish')]
+    expect(dishes).toHaveLength(8)
+    expect(dishes.map((dish) => (dish as HTMLElement).style.getPropertyValue('--i'))).toEqual(['0', '1', '2', '3', '4', '5', '6', '7'])
+    const drawings = dishes.map((dish) => dish.querySelector('.splash-plate > svg')!.innerHTML)
+    expect(new Set(drawings).size).toBe(8)
+    for (const drawing of drawings) expect(drawing).not.toBe('')
+  })
+
+  // For the service worker too, which takes the animation alone out of the page.
+  it('has the script with it that puts their photos on the table, ahead of the table', () => {
+    render(<Splash />)
+    const script = splash()!.querySelector('script')!
+    expect(script.textContent).toBe(DISHES_SCRIPT)
+    expect(script.compareDocumentPosition(splash()!.querySelector('.splash-dish')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('clears the photos off the page once it has gone', () => {
+    localStorage.setItem(DISHES_KEY, JSON.stringify([['a.jpg', 'data:image/jpeg;base64,AAAA']]))
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    new Function(DISHES_SCRIPT)()
+    render(<Splash />)
+    wait(1300)
+    expect(document.getElementById('splash-dishes')).toBeInTheDocument()
+    animationEnd(splash()!, 'splash-leave')
+    expect(document.getElementById('splash-dishes')).toBeNull()
+    localStorage.clear()
+  })
+
   it('takes over the timing from the stylesheet once React runs', () => {
     render(<Splash />)
     expect(splash()).toHaveClass('splash--held')
@@ -46,7 +80,7 @@ describe('Splash', () => {
 
   it('plays the opening through, then leaves, when the page has loaded already', () => {
     render(<Splash />)
-    wait(1499)
+    wait(1299)
     expect(splash()).not.toHaveClass('splash--leaving')
     wait(1)
     expect(splash()).toHaveClass('splash--leaving')
@@ -76,7 +110,7 @@ describe('Splash', () => {
   it('times itself from when it appeared, not from when React got going', () => {
     window.__recipegoSplashAt = performance.now() - 1000
     render(<Splash />)
-    wait(499)
+    wait(299)
     expect(splash()).not.toHaveClass('splash--leaving')
     wait(1)
     expect(splash()).toHaveClass('splash--leaving')
@@ -85,7 +119,7 @@ describe('Splash', () => {
   it('begun by the service worker, it plays only the rest of the opening', () => {
     window.__recipegoSplashSkip = 1000
     render(<Splash />)
-    wait(499)
+    wait(299)
     expect(splash()).not.toHaveClass('splash--leaving')
     wait(1)
     expect(splash()).toHaveClass('splash--leaving')
@@ -105,7 +139,7 @@ describe('Splash', () => {
     delete window.__recipegoSplashAt
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 700))
     render(<Splash />)
-    wait(700 + 1499)
+    wait(700 + 1299)
     expect(splash()).not.toHaveClass('splash--leaving')
     wait(1)
     expect(splash()).toHaveClass('splash--leaving')
@@ -115,14 +149,15 @@ describe('Splash', () => {
   it('counts the session as welcomed only once it leaves, so a reload before that plays it again', () => {
     render(<Splash />)
     expect(sessionStorage.getItem(WELCOMED_KEY)).toBeNull()
-    wait(1500)
+    wait(1300)
     expect(sessionStorage.getItem(WELCOMED_KEY)).toBe('1')
   })
 
   it('goes once its fade-out has finished, and not before', () => {
     render(<Splash />)
-    wait(1500)
-    animationEnd(splash()!.querySelector('.splash-name span')!, 'splash-rise')
+    wait(1300)
+    animationEnd(splash()!.querySelector('.splash-name')!, 'splash-rise')
+    animationEnd(splash()!.querySelector('.splash-table')!, 'splash-part')
     expect(splash()).toBeInTheDocument()
     animationEnd(splash()!, 'splash-leave')
     expect(splash()).toBeNull()
@@ -130,7 +165,7 @@ describe('Splash', () => {
 
   it('takes itself out anyway if its fade-out is never reported', () => {
     render(<Splash />)
-    wait(1500)
+    wait(1300)
     wait(799)
     expect(splash()).toBeInTheDocument()
     wait(1)
@@ -154,7 +189,7 @@ describe('Splash', () => {
     const real = window.getComputedStyle
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
       el === splash() ? ({ visibility: 'hidden' } as CSSStyleDeclaration) : real(el))
-    wait(1500)
+    wait(1300)
     expect(splash()).toBeNull()
   })
 

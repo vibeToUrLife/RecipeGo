@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SPLASH_STARTED_KEY, WELCOMED_KEY } from '@/lib/welcome'
 
 // public/sw.js opening pages, run against a stand-in for the service worker's
@@ -87,12 +87,14 @@ function worker({ fetch = vi.fn(async (r: Req): Promise<Response> => html(`fetch
     handlers.fetch({ request: { method: 'GET', mode: 'no-cors', url: ORIGIN + path }, respondWith: (p: Promise<Response>) => { answer = p } })
     return answer!
   }
+  // Where the welcome animation goes on to: it asks, and waits for the answer.
+  const launched = async () => (await file('/__launched')).headers.get('Location')
   const fire = async (type: string, event: object) => {
     const waits: Promise<unknown>[] = []
     handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
   }
-  return { self, fetch, caches, activate, open, ask, file, fire }
+  return { self, fetch, caches, activate, open, ask, file, launched, fire }
 }
 
 describe('the service worker opening pages', () => {
@@ -663,8 +665,9 @@ const PAGE = '<!DOCTYPE html><html lang="zh" class="inter_v"><head><meta charSet
   '<script src="/_next/static/chunks/main.js" async=""></script>' +
   '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"/></head>' +
   '<body class="font-sans antialiased"><div hidden=""><!--$--><!--/$--></div><script>early()</script>' +
-  '<div aria-hidden="true" data-testid="splash" class="splash"><div class="splash-inner"><svg class="splash-icon"><path class="splash-white"></path></svg>' +
-  '<p class="splash-name"><span style="--i:0">R</span></p><p class="splash-tagline">把菜谱变成购物清单</p></div></div>' +
+  '<div aria-hidden="true" data-testid="splash" class="splash"><script>theirDishes()</script>' +
+  '<div class="splash-table"><div class="splash-turn"><div class="splash-dish" style="--i:0"><div class="splash-plate"><svg></svg></div></div></div></div>' +
+  '<div class="splash-middle"><svg class="splash-egg"></svg><p class="splash-name">RecipeGo</p><p class="splash-tagline">把菜谱变成购物清单</p></div></div>' +
   '<main><h1>Southbay Kitchen</h1></main><script>self.__next_f.push([1,"room"])</script></body></html>'
 const CSS = '@font-face{font-family:Inter;src:url(../media/inter.woff2)format("woff2")}.splash{background:#f2f2f6}'
 
@@ -684,7 +687,7 @@ function site(pages: Record<string, string> = {}) {
   })
 }
 const kept = async (caches: ReturnType<typeof cacheStorage>, name: string) => [...(caches.stores.get(name)?.keys() ?? [])]
-const keptWelcome = async (caches: ReturnType<typeof cacheStorage>) => (await caches.match('/__welcome', { cacheName: 'shell-v2' }))?.text()
+const keptWelcome = async (caches: ReturnType<typeof cacheStorage>) => (await caches.match('/__welcome', { cacheName: 'shell-v3' }))?.text()
 
 describe('the welcome animation, from the service worker', () => {
   it('keeps a copy of it from a page opened: the animation alone, with the page’s stylesheet and fonts', async () => {
@@ -699,11 +702,12 @@ describe('the welcome animation, from the service worker', () => {
     // or the picture would jump as that takes over.
     expect(welcome).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">')
     // Held: with no React here to time it, it stays until the page takes over.
-    expect(welcome).toContain('<div aria-hidden="true" data-testid="splash" class="splash splash--held"><div class="splash-inner">')
+    expect(welcome).toContain('<div aria-hidden="true" data-testid="splash" class="splash splash--held">')
+    // With the script that puts their own dishes on its table (lib/dishes.ts).
+    expect(welcome).toContain('splash--held"><script>theirDishes()</script><div class="splash-table">')
     expect(welcome).toContain('<p class="splash-tagline">把菜谱变成购物清单</p></div></div>')
-    // On to the page proper, with what's after the "#": the keys a link in an
-    // email brings along, if it could only lead to the site's own address.
-    expect(welcome).toMatch(/<script>location\.replace\('\/\?launch' \+ location\.hash\)<\/script><\/body><\/html>$/)
+    // And the one that goes on to the page proper at the end.
+    expect(welcome).toMatch(/<\/div><script>[^<]*location\.replace\([^<]*<\/script><\/body><\/html>$/)
     // Nothing of the page itself, nor its scripts.
     for (const left of ['Southbay Kitchen', 'main.js', '__next_f', 'early()']) expect(welcome).not.toContain(left)
     expect(await kept(caches, 'files-v1')).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/chunks/app.css`, `${ORIGIN}/_next/static/media/inter.woff2`]))
@@ -721,7 +725,8 @@ describe('the welcome animation, from the service worker', () => {
     fetch.mockClear()
     const opened = await open('/', Promise.resolve(html('the room, from the server')))
     expect(await opened.text()).toBe(await keptWelcome(caches))
-    expect(fetch).not.toHaveBeenCalled()
+    // The page proper's fetched meanwhile.
+    expect(fetch.mock.calls.map(([asked]) => asked)).toEqual(['/?launch'])
   })
 
   it('opens the page itself without a copy, or with its stylesheet gone', async () => {
@@ -776,6 +781,128 @@ describe('the welcome animation, from the service worker', () => {
   })
 })
 
+// An iPhone stops drawing a page once it's told to go on to another. So the
+// animation isn't, until this has the other.
+describe('the page the welcome animation goes on to', () => {
+  // The app opened, with this to come from the server when it's asked for the page.
+  const opened = async (coming: Promise<Response>, lists = false) => {
+    const files = site()
+    const w = worker({ fetch: vi.fn(async (r: Req) => (r === '/?launch' ? coming : files(r))) })
+    await w.open('/rooms/r1', Promise.resolve(html(PAGE)))
+    if (lists) await w.open('/shopping-list', Promise.resolve(html('<h1>购物清单</h1><div data-shopping-list="true"></div>')))
+    await w.open('/', Promise.resolve(html('the page the browser fetched ahead')))
+    w.fetch.mockClear()
+    return w
+  }
+  // A page of the server's, and the address it turned out to have.
+  const from = (path: string, body: string) => {
+    const response = html(body)
+    Object.defineProperties(response, { url: { value: ORIGIN + path }, redirected: { value: path !== '/?launch' } })
+    return response
+  }
+  const soFar = async <T,>(answer: Promise<T>) => {
+    let come = 'waiting' as T | 'waiting'
+    answer.then((value) => { come = value })
+    await vi.advanceTimersByTimeAsync(0)
+    return come
+  }
+  const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000)
+  const again = () => Promise.resolve(html('asked for again'))
+  beforeEach(() => { vi.useFakeTimers({ now: Date.now() }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('is waited for, and is there as it’s gone on to, asking the server nothing more', async () => {
+    let come: (page: Response) => void
+    const { fetch, open, launched } = await opened(new Promise((resolve) => { come = resolve }))
+    const to = launched()
+    await seconds(2)
+    expect(await soFar(to)).toBe('waiting')
+    come!(from('/?launch', 'their recipes'))
+    expect(await soFar(to)).toBe(`${ORIGIN}/?launch`)
+    expect(await (await open('/?launch', again())).text()).toBe(whole('their recipes'))
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('may be another than the one asked for: the room used last, say', async () => {
+    const { open, launched } = await opened(Promise.resolve(from('/rooms/r9', 'the room used last')))
+    expect(await launched()).toBe(`${ORIGIN}/rooms/r9`)
+    const page = await open('/rooms/r9', again())
+    expect(page.redirected).toBe(false) // a browser won't have one that was
+    expect(await page.text()).toBe(whole('the room used last'))
+  })
+
+  it('is given once, and only to who goes on to it at once', async () => {
+    const first = await opened(Promise.resolve(from('/rooms/r9', 'the room used last')))
+    await first.launched()
+    expect(await (await first.open('/rooms/r1', again())).text()).toBe(whole('asked for again'))
+    expect(await (await first.open('/rooms/r9', again())).text()).toBe(whole('the room used last'))
+    expect(await (await first.open('/rooms/r9', again())).text()).toBe(whole('asked for again'))
+
+    // The phone put away in between, say.
+    const later = await opened(Promise.resolve(from('/rooms/r9', 'the room used last')))
+    await later.launched()
+    await seconds(11)
+    expect(await (await later.open('/rooms/r9', again())).text()).toBe(whole('asked for again'))
+
+    const signedOut = await opened(Promise.resolve(from('/rooms/r9', 'the room used last')))
+    await signedOut.launched()
+    await signedOut.fire('message', { data: { type: 'forget' } })
+    expect(await (await signedOut.open('/rooms/r9', again())).text()).toBe(whole('asked for again'))
+  })
+
+  it('keeps the animation’s copy like any page, and is loaded again if it breaks off', async () => {
+    const { caches, open, launched } = await opened(Promise.resolve(from('/rooms/r9', PAGE.replace('把菜谱变成购物清单', '一起买菜'))))
+    await launched()
+    await open('/rooms/r9', again())
+    expect(await keptWelcome(caches)).toContain('一起买菜')
+
+    const half = await opened(Promise.resolve(Object.defineProperty(new Response('<html><h1>half', { headers: { 'Content-Type': 'text/html' } }), 'url', { value: `${ORIGIN}/?launch` })))
+    await half.launched()
+    expect(await (await half.open('/?launch', again())).text()).toContain('location.reload()')
+  })
+
+  it('is left to be asked for the usual way with no signal, or this started anew meanwhile', async () => {
+    const { open, launched } = await opened(Promise.reject(new TypeError('Failed to fetch')))
+    expect(await launched()).toBe('/?launch')
+    expect(await (await open('/?launch', Promise.reject(new TypeError('Failed to fetch')))).text()).toContain('Offline')
+    // The signal's back: nothing of that is left.
+    expect(await (await open('/?launch', again())).text()).toBe(whole('asked for again'))
+
+    expect(await worker({ fetch: site() }).launched()).toBe('/?launch')
+  })
+
+  it('gives way to the lists kept here when it’s as long in coming as any page', async () => {
+    const { ask, launched } = await opened(new Promise(() => {}), true)
+    const to = launched()
+    await seconds(9)
+    expect(await soFar(to)).toBe('waiting')
+    await seconds(1)
+    expect(await soFar(to)).toBe('/?launch')
+    // At once: it's been waited for.
+    const page = ask('/?launch', new Promise(() => {}))!
+    expect(await (await soFar(page) as Response).text()).toContain('<a href="/shopping-list">购物清单</a>')
+
+    // From there it's tried again, for as long as that takes; and opened anew after
+    // that, it's as the first time.
+    const retried = ask('/?launch', new Promise(() => {}))!
+    await seconds(30)
+    expect(await soFar(retried)).toBe('waiting')
+    const anew = ask('/?launch', new Promise(() => {}))!
+    await seconds(9)
+    expect(await soFar(anew)).toBe('waiting')
+  })
+
+  it('is waited for when there’s no list to show', async () => {
+    let come: (page: Response) => void
+    const { launched } = await opened(new Promise((resolve) => { come = resolve }))
+    const to = launched()
+    await seconds(40)
+    expect(await soFar(to)).toBe('waiting')
+    come!(from('/rooms/r9', 'the room used last'))
+    expect(await soFar(to)).toBe(`${ORIGIN}/rooms/r9`)
+  })
+})
+
 describe('the welcome animation’s copy, opened', () => {
   // Its first script, run as the copy opens.
   const firstScript = async () => {
@@ -797,6 +924,74 @@ describe('the welcome animation’s copy, opened', () => {
     new Function(await firstScript())()
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(Number(sessionStorage.getItem(SPLASH_STARTED_KEY))).toBeGreaterThanOrEqual(before)
+  })
+
+  describe('goes on', () => {
+    // Its last script run, with this for an answer to where to go on to.
+    const goOn = async (answer: () => Promise<Response>) => {
+      const { caches, open } = worker({ fetch: site() })
+      await open('/rooms/r1', Promise.resolve(html(PAGE)))
+      const script = /<script>([^<]*)<\/script><\/body><\/html>$/.exec((await keptWelcome(caches))!)![1]
+      vi.useFakeTimers()
+      const replace = vi.fn()
+      const fetch = vi.fn(answer)
+      new Function('location', 'fetch', script)({ hash: '#key=1', replace }, fetch)
+      expect(fetch.mock.calls).toEqual([['/__launched']])
+      return replace
+    }
+    const room = async () => new Response(null, { headers: { Location: `${ORIGIN}/rooms/r9` } })
+    const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+    beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: false })) })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    // With what's after the "#": the keys a link in an email brings along, if it
+    // could only lead to the site's own address.
+    it('to where the worker says; or, not hearing from it, to ask for the page', async () => {
+      for (const [answer, to] of [
+        [room, `${ORIGIN}/rooms/r9`],
+        [async () => html('not found'), '/?launch'],
+        [async () => { throw new TypeError('Failed to fetch') }, '/?launch'],
+      ] as const) {
+        const replace = await goOn(answer)
+        await wait(1000)
+        expect(replace.mock.calls).toEqual([[`${to}#key=1`]])
+        vi.useRealTimers()
+      }
+    })
+
+    // An iPhone begins nothing in a page that's been told to go on to another.
+    it('only when every part of it has begun, however soon the page is there', async () => {
+      const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8')
+      const last = Math.max(...[...css.matchAll(/calc\((\d+)ms - var\(--splash-skip, 0ms\)\)/g)].map(([, ms]) => Number(ms)))
+      expect(last).toBeGreaterThan(100)
+      const replace = await goOn(room)
+      await wait(last + 50) // and its photos have been read
+      expect(replace).not.toHaveBeenCalled()
+      await wait(100)
+      expect(replace).toHaveBeenCalledTimes(1)
+
+      // The page takes longer than that.
+      const later = await goOn(() => new Promise((resolve) => setTimeout(async () => resolve(await room()), 900)))
+      await wait(899)
+      expect(later).not.toHaveBeenCalled()
+      await wait(10)
+      expect(later).toHaveBeenCalledTimes(1)
+    })
+
+    it('at once where nothing moves: in a session that has seen it, or asked for less of that', async () => {
+      document.documentElement.setAttribute('data-welcomed', '')
+      const seen = await goOn(room)
+      await wait(0)
+      expect(seen).toHaveBeenCalledTimes(1)
+      document.documentElement.removeAttribute('data-welcomed')
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+      const less = await goOn(room)
+      await wait(0)
+      expect(less).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('shows no animation in a session that has seen it', async () => {

@@ -1,12 +1,15 @@
 'use client'
 import { useEffect } from 'react'
+import { forgetDishes } from '@/lib/dishes'
 import { forgetOfflineLists } from '@/lib/offline-list'
 import { dropPush } from '@/lib/push-client'
 
 // What this phone held for the account that was signed in goes: the shopping
-// lists it kept for opening offline, and its notifications.
+// lists it kept for opening offline, the photos on the welcome animation's table,
+// and its notifications.
 export function forgetLastAccount(): Promise<void> {
   forgetOfflineLists()
+  forgetDishes()
   return dropPush().catch(() => {})
 }
 

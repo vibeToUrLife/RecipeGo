@@ -28,13 +28,17 @@
 // - Opening the app ("/") shows the welcome animation at once, from a copy of
 //   it kept here, rather than after the server has answered, which can take
 //   seconds when it has been asleep. The copy is taken from each page opened
-//   (the animation, the page's stylesheet and fonts, kept with it), and goes
-//   on to the page proper, which carries the animation on from where it had
-//   got (lib/welcome.ts).
+//   (the animation, the page's stylesheet and fonts, kept with it). While it
+//   plays, this asks the server for the page proper, and it goes on to that once
+//   it's here; the page carries the animation on from where it had got
+//   (lib/welcome.ts). Not before: an iPhone stops drawing a page as soon as it's
+//   told to go on to another, and the animation would stand still till then.
 const PAGES = 'pages-v1'
 const FILES = 'files-v1'
-const SHELL = 'shell-v2'
+const SHELL = 'shell-v3'
 const WELCOME = '/__welcome'
+const LAUNCH = '/?launch'
+const LAUNCHED = '/__launched'
 const WELCOMED_KEY = 'recipego:welcomed'
 const SPLASH_STARTED_KEY = 'recipego:splash-started'
 const LIST = /^\/(rooms\/[^/]+\/)?shopping-list$/
@@ -43,6 +47,8 @@ const SLOW_MS = 6000
 const LATE_MS = 10_000
 const WEAK_MS = 30_000
 const READ_MS = 3000
+const AHEAD_MS = 10_000
+const BEGUN_MS = 450
 const AGAIN_MS = [500, 2000]
 
 self.addEventListener('install', () => self.skipWaiting())
@@ -70,12 +76,15 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(builtFile(request))
+  } else if (url.pathname === LAUNCHED) {
+    event.respondWith(launched())
   } else if (request.mode === 'navigate') {
+    // What the browser fetched ahead isn't always used: the welcome animation is
+    // kept here (the server has been woken up, though), and the page it goes on to
+    // is here by then.
+    event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}))
     if (url.pathname === '/' && !url.search) {
-      // Opening the app. The page the browser fetched ahead isn't used when
-      // the welcome animation is (it has woken the server up, though).
-      event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}))
-      event.respondWith(opening(event))
+      event.respondWith(opening(event)) // the app
       return
     }
     const fresh = fromServer(event)
@@ -133,11 +142,12 @@ self.addEventListener('notificationclick', (event) => {
   })())
 })
 
-// The page from the server: the one the browser started fetching while this
-// was starting up, or, where it didn't (preload off, or not supported), one
-// fetched now. No signal fails either way, for the caller to deal with.
+// The page from the server: the one the welcome animation goes on to, fetched
+// while it was playing; or the one the browser started fetching while this was
+// starting up; or, where it didn't (preload off, or not supported), one fetched
+// now. No signal fails either way, for the caller to deal with.
 async function fromServer(event) {
-  return (await event.preloadResponse) ?? fetch(event.request)
+  return takeAhead(new URL(event.request.url)) ?? (await event.preloadResponse) ?? fetch(event.request)
 }
 
 // A page the signal goes in the middle of (a phone going from Wi-Fi to its own
@@ -238,12 +248,15 @@ async function listTappedTo(url, request) {
 
 // Any other page. One that's too long in coming gives way to the lists kept
 // here, if there are any. Asked for again from there, it gets all the time it
-// needs, as that stays on show meanwhile.
+// needs, as that stays on show meanwhile. The welcome animation may have waited
+// that long for it already.
 let gaveUpOn = ''
+let waitedFor = ''
 function page({ href }, fresh) {
   const again = href === gaveUpOn
-  gaveUpOn = ''
-  return within(LATE_MS, fresh, async () => {
+  const late = href === waitedFor
+  gaveUpOn = waitedFor = ''
+  return within(late ? 0 : LATE_MS, fresh, async () => {
     if (again || !(await keptLists()).length) return fresh
     gaveUpOn = href
     weakAt = Date.now()
@@ -303,6 +316,7 @@ function storeWelcome(response, since) {
 // on a weak signal; and again after that, as it may have been kept since.
 function forget() {
   forgotten++
+  ahead = null
   const everything = () => Promise.all([PAGES, FILES, SHELL].map((name) => caches.delete(name))).catch(() => {})
   storing = storing.then(everything)
   return Promise.all([everything(), storing])
@@ -394,7 +408,47 @@ async function keepFiles() {
 // Opening the app: the welcome animation kept here, at once, which goes on to
 // the page proper; with none kept, the page.
 async function opening(event) {
-  return (await keptWelcome()) ?? ended(await page(new URL(event.request.url), fromServer(event)))
+  const welcome = await keptWelcome()
+  if (welcome) fetchAhead()
+  return welcome ?? ended(await page(new URL(event.request.url), fromServer(event)))
+}
+
+// The page proper, fetched while the animation plays; and, once it's here, when
+// it came, and its address. That may be another than was asked for, as the server
+// sends whoever opens the app to the room they used last, or to the login page.
+let ahead = null
+function fetchAhead() {
+  const mine = ahead = {}
+  // Past the browser's own cache, where it would have to wait for the one another
+  // window's asking for.
+  mine.page = fetch(LAUNCH, { cache: 'no-store' }).then((response) => {
+    mine.came = Date.now()
+    mine.url = response.url
+    // As it came, a browser wouldn't take it from here: it was sent on.
+    return new Response(response.body, response)
+  })
+  mine.page.catch(() => {}) // launched() hears of it
+}
+
+// The animation asks where to go on to, and gets its answer once the page is
+// here. With no signal, it's left to go on to what there is then (see page); and
+// so it is when the page is too long in coming, and there are lists to show.
+async function launched() {
+  const mine = ahead
+  const here = await within(LATE_MS, Promise.resolve(mine?.page), async () => {
+    if (!(await keptLists()).length) return mine.page
+    waitedFor = new URL(LAUNCH, self.location.origin).href
+  }).catch(() => null)
+  return new Response(null, { headers: { Location: here ? mine.url : LAUNCH } })
+}
+
+// The animation going on to it now gets it. Once, and not much later: by then
+// it's out of date.
+function takeAhead({ origin, pathname, search }) {
+  const mine = ahead
+  if (!mine?.came || mine.url !== origin + pathname + search || Date.now() - mine.came > AHEAD_MS) return null
+  ahead = null
+  return mine.page
 }
 
 // The kept welcome animation, if its stylesheet is kept too: drawn without
@@ -414,11 +468,18 @@ async function keptWelcome() {
 // carry it on from. One that has gets the page's colour, and no animation.
 const WELCOME_SCRIPT = `(function(){var d=document.documentElement;try{var t=localStorage.getItem('theme')||'system';if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';if(t==='dark'||t==='light'){d.classList.add(t);d.style.colorScheme=t}}catch(e){}try{if(sessionStorage.getItem('${WELCOMED_KEY}'))d.setAttribute('data-welcomed','');else sessionStorage.setItem('${SPLASH_STARTED_KEY}',String(Date.now()))}catch(e){}})()`
 
+// After it: on to the page proper, once that's here, and every part of the
+// animation has begun (globals.css), as on an iPhone none would from then on; with
+// what's after the "#", the keys a link in an email brings along, if it could only
+// lead to the site's own address.
+const GO_ON_SCRIPT = `(function(){var still=document.documentElement.hasAttribute('data-welcomed')||matchMedia('(prefers-reduced-motion: reduce)').matches,begun=Date.now()+(still?0:${BEGUN_MS});function go(to){setTimeout(function(){location.replace(to+location.hash)},begun-Date.now())}fetch('${LAUNCHED}').then(function(answer){go(answer.headers.get('Location')||'${LAUNCH}')},function(){go('${LAUNCH}')})})()`
+
 // The welcome animation alone, out of a page as the server drew it: the page's
 // <html> and <body> (its fonts), stylesheet and theme colours, and the
-// animation, held there (no React here to time it: it stays until the page
-// proper takes over). After it, the page proper: /?launch, which the server
-// sends on to the room used last, as it does "/". None for a page without it.
+// animation, with the script in it that puts their own dishes on its table
+// (lib/dishes.ts), held there (no React here to time it: it stays until the page
+// proper takes over). That's /?launch, which the server sends on to the room used
+// last, as it does "/". None for a page without the animation.
 function welcomePage(html) {
   const head = html.slice(0, Math.max(0, html.indexOf('</head>')))
   const htmlTag = /<html[^>]*>/.exec(head)?.[0]
@@ -445,7 +506,7 @@ function welcomePage(html) {
   return '<!doctype html>' + htmlTag +
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>RecipeGo</title>' +
     colours.join('') + sheets.join('') + `<script>${WELCOME_SCRIPT}</script></head>` +
-    bodyTag + splash + "<script>location.replace('/?launch' + location.hash)</script></body></html>"
+    bodyTag + splash + `<script>${GO_ON_SCRIPT}</script></body></html>`
 }
 
 // Going back from it to the page before may change only the address, and leave

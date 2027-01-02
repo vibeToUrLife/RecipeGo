@@ -1,5 +1,5 @@
 'use client'
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Plus, X } from 'lucide-react'
 import type { LibraryRecipe } from '@/lib/db-types'
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/components/i18n-provider'
 import { DiceIcon, SearchIcon } from '@/components/icons'
+import { useKeepDishes } from '@/lib/dishes'
 import { matches, NO_FILTER, searched } from '@/lib/recipe/filter'
 import { useKeptLook } from '@/lib/kept-look'
 import { looks } from '@/lib/recipe/last-look'
@@ -29,6 +30,8 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
   const t = useT()
   const [look, setLook] = useKeptLook(looks, roomId)
   useScrollKept()
+  const list = useRef<HTMLDivElement>(null)
+  useKeepDishes(list, recipes)
   const { q, filter } = look
   const found = recipes.flatMap((recipe) => {
     const hit = matches(recipe, filter) && searched(recipe, q)
@@ -104,7 +107,7 @@ export function RecipeLibrary({ recipes, roomId = null }: { recipes: LibraryReci
           <Button variant="secondary" size="sm" onClick={() => setLook({ q: any ? q : '', filter: NO_FILTER })}>{t('filter.all')}</Button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+        <div ref={list} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
           {found.map(({ recipe, via }) => (
             <RecipeCard key={recipe.id} recipe={recipe} hint={via && t('home.usesIngredient', { name: via })} onlyFavourites={filter.favourite} />
           ))}

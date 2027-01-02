@@ -70,7 +70,7 @@ export function RecipePhoto({ src, alt, sizes, kind = 'other', fills = false, ar
 }
 
 // The photo filling its frame, cut to it, in a list of recipes: beside the
-// recipe's name, which says what it is.
+// recipe's name, which says what it is. data-path: for lib/dishes.ts.
 export function RecipeThumb({ recipe, sizes, art, className }: {
   recipe: Pick<LibraryRecipe, 'image_path' | 'kind'>
   sizes: string
@@ -81,7 +81,7 @@ export function RecipeThumb({ recipe, sizes, art, className }: {
   const src = publicImageUrl(recipe.image_path)
   return (
     <span {...frame(recipe.kind, className)}>
-      {src ? <Image src={src} alt="" fill sizes={sizes} className="object-cover" /> : <Art kind={recipe.kind} className={art} />}
+      {src ? <Image src={src} alt="" fill sizes={sizes} data-path={recipe.image_path} className="object-cover" /> : <Art kind={recipe.kind} className={art} />}
     </span>
   )
 }

@@ -5,8 +5,8 @@ import { CATEGORIES } from '@/lib/recipe/category'
 
 // Just which file each image shows, and how it's fitted.
 vi.mock('next/image', () => ({
-  default: ({ src, alt, className }: { src: string; alt: string; className?: string }) => (
-    <span role="img" aria-label={alt || 'backdrop'} data-src={src} className={className} />
+  default: ({ src, alt, className, 'data-path': path }: { src: string; alt: string; className?: string; 'data-path'?: string }) => (
+    <span role="img" aria-label={alt || 'backdrop'} data-src={src} data-path={path} className={className} />
   ),
 }))
 
@@ -54,6 +54,8 @@ describe('RecipeThumb', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://demo.supabase.co')
     const { container } = render(<RecipeThumb recipe={{ image_path: 'u1/a.jpg', kind: 'meat' }} sizes="40px" art="size-7" />)
     expect(screen.getByRole('img', { name: 'backdrop' })).toHaveAttribute('data-src', 'https://demo.supabase.co/storage/v1/object/public/recipe-images/u1/a.jpg')
+    // For telling which recipe's it is (lib/dishes.ts).
+    expect(screen.getByRole('img', { name: 'backdrop' })).toHaveAttribute('data-path', 'u1/a.jpg')
     expect(container.querySelector('svg')).toBeNull()
     vi.unstubAllEnvs()
   })

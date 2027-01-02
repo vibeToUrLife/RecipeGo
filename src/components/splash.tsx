@@ -1,23 +1,25 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { useT } from '@/components/i18n-provider'
+import { DISHES } from '@/components/splash-dishes'
+import { clearTable, DISHES_SCRIPT } from '@/lib/dishes'
 import { cn } from '@/lib/utils'
 import { WELCOMED_KEY } from '@/lib/welcome'
 
-const NAME = 'RecipeGo'
 // The opening plays for this long (less where motion is turned down), and the
 // animation stays at most this long, however far the page has got.
-const INTRO_MS = 1500
+const INTRO_MS = 1300
 const INTRO_REDUCED_MS = 600
 const CAP_MS = 8000
 
 const never = () => () => {}
 const welcomedAlready = () => document.documentElement.hasAttribute('data-welcomed')
 
-// The welcome animation on opening the app: the app icon comes up, the egg
-// lands on it, the yolk drops in, the name rises, and then it waits, the yolk
-// breathing, until the page under it has loaded, pictures and all. Then it
-// fades to the page. A tap or a key skips it.
+// The welcome animation on opening the app: a round table, seen from above. Its
+// dishes come in from all sides as it turns, and settle round the app's egg and
+// its name; it goes on turning, slowly, until the page under it has loaded,
+// pictures and all. Then they part, and there's the page. A tap or a key skips it.
+// The dishes are photos of their own recipes, where there are any (lib/dishes.ts).
 //
 // The stylesheet plays it (globals.css, .splash), and would hide it after 4s
 // by itself if this script never ran. Once React is running, this pauses that
@@ -98,6 +100,10 @@ export function Splash() {
     return () => clearTimeout(fallback)
   }, [leaving])
 
+  useEffect(() => {
+    if (!showing) clearTable()
+  }, [showing])
+
   if (!showing) return null
   return (
     <div
@@ -111,27 +117,32 @@ export function Splash() {
         if (e.animationName === 'splash-leave' || e.animationName === 'splash-out') setGone(true)
       }}
     >
-      <div className="splash-inner">
-        {/* The app icon (icons.tsx), in four parts that each move. */}
-        <svg className="splash-icon" viewBox="0 0 32 32">
-          <rect className="splash-tile" width="32" height="32" rx="7" fill="var(--tile)" />
-          <g transform="translate(-1 -0.58) scale(1.12)">
+      <script dangerouslySetInnerHTML={{ __html: DISHES_SCRIPT }} />
+      <div className="splash-table">
+        <div className="splash-turn">
+          {DISHES.map((dish, i) => (
+            <div key={i} className="splash-dish" style={{ '--i': i } as CSSProperties}>
+              <div className="splash-plate"><svg viewBox="-60 -60 120 120">{dish}</svg></div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="splash-middle">
+        {/* The egg off the app's icon (icons.tsx), on a plate like the rest. */}
+        <svg className="splash-egg" viewBox="0 0 32 32">
+          <circle cx="16" cy="16" r="16" fill="var(--tile)" />
+          <g transform="translate(-.7 .36) scale(1.057)">
             <path
-              className="splash-white"
               d="M16 6.4c3.7 0 6.2 1.9 7.4 4.7.7 1.6 2.6 1.7 3 3.6.5 2.3-1.3 4-3.4 4.2-.6 2.4-2.9 4.3-5.8 4.3-1.7 0-2.7-.7-4-.6-2.9.2-6.2-1.8-6.6-5.2-1.9-.5-3.1-2.2-2.6-4.2.4-1.7 2-2.1 2.9-3.4C8.4 8.8 11.4 6.4 16 6.4Z"
               fill="#fff"
             />
             <g className="splash-yolk">
               <circle cx="15.4" cy="14.6" r="3.9" fill="#FFB82E" />
-              <circle className="splash-shine" cx="14.1" cy="13.3" r="1.2" fill="#FFDB8F" />
+              <circle cx="14.1" cy="13.3" r="1.2" fill="#FFDB8F" />
             </g>
           </g>
         </svg>
-        <p className="splash-name">
-          {[...NAME].map((letter, i) => (
-            <span key={i} style={{ '--i': i } as CSSProperties}>{letter}</span>
-          ))}
-        </p>
+        <p className="splash-name">RecipeGo</p>
         <p className="splash-tagline">{t('welcome.tagline')}</p>
       </div>
     </div>

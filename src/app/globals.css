@@ -337,121 +337,159 @@ html[data-carrying="held"] {
   overflow: hidden;
 }
 
-/* The welcome animation on opening the app (components/splash.tsx): the app
-   icon comes up, the egg lands on it, the yolk drops in, the name rises (about
-   1.3s), and then it waits, the yolk breathing, until the page under it has
-   loaded. It's on the page's own colour, as is what the phone shows before it
-   (lib/launch-screens.ts), so there's no flash at either end. Here it hides
-   itself after 4s, so it can't stay up over the page without JavaScript; once
-   React runs, the component pauses that (.splash--held) until the page is
-   ready, then fades it (.splash--leaving, under keyframes of their own so
-   they start afresh). html[data-welcomed], set before anything paints in a
-   session that has seen it, keeps it from showing again. */
+/* The welcome animation on opening the app (components/splash.tsx): a round table
+   seen from above, whose dishes come in from outside the screen as it turns, and
+   settle round the app's egg and its name (about 1s); it goes on turning, slowly,
+   until the page under it has loaded, and then the dishes part. It's on the page's
+   own colour, as is what the phone shows before it (lib/launch-screens.ts), so
+   there's no flash at either end. Here it hides itself after 4s, so it can't stay
+   up over the page without JavaScript; once React runs, the component pauses that
+   (.splash--held) until the page is ready, then takes it away (.splash--leaving,
+   under keyframes of its own so they start afresh). html[data-welcomed], set before
+   anything paints in a session that has seen it, keeps it from showing again.
+   Everything in it is as big as the room there is in the middle, from there to the
+   dishes, makes it: so they're clear of the words on any screen, however big its
+   letters. */
 .splash {
+  --middle: calc(9vmax + 4rem + 48px);
+  --dish: calc(var(--middle) * 1.1);
+  --china: #fff;
   position: fixed;
   inset: 0;
   z-index: 100;
   display: grid;
   place-items: center;
+  overflow: hidden;
   background: var(--background);
   color: var(--foreground);
-  animation: splash-out 350ms ease-in 4s forwards;
+  animation: splash-out 340ms ease-in 4s forwards;
 }
+.dark .splash { --china: #2c2c2e; }
 /* What an error shows while it reloads the page (app/error.tsx): the welcome
    animation's first frame, so the reload leads straight into it. */
 .splash-cover { position: fixed; inset: 0; z-index: 100; background: var(--background); }
 html[data-welcomed] .splash { display: none; }
+/* The photos for its plates are being read (lib/dishes.ts). */
+html[data-laying] { background: var(--background); }
+html[data-laying] body { display: none; }
 .splash.splash--held { animation-play-state: paused; }
-.splash.splash--leaving { animation: splash-leave 300ms ease-in forwards; }
-.splash-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0 1.5rem;
-  text-align: center;
-  animation: splash-lift 350ms ease-in 4s forwards;
-}
-.splash.splash--held .splash-inner { animation-play-state: paused; }
-.splash.splash--leaving .splash-inner { animation: splash-lift-leave 300ms ease-in forwards; }
-.splash-icon { width: 6.5rem; height: auto; overflow: visible; }
-.splash-tile, .splash-white, .splash-yolk, .splash-shine { transform-box: fill-box; transform-origin: center; }
+/* The words first, then the dishes, clear of the page by the time it shows. */
+.splash.splash--leaving { animation: splash-leave 360ms linear forwards; }
+.splash--leaving .splash-table { animation: splash-part 360ms cubic-bezier(0.5, 0, 0.9, 0.6) forwards; }
+.splash--leaving .splash-middle { animation: splash-sink 160ms ease-in forwards; }
 /* Each part's start comes --splash-skip sooner: a page taking over from the
    service worker, which began the animation before it came (lib/welcome.ts),
    carries on from where that had got, rather than starting over. */
-.splash-tile {
-  animation: splash-tile 300ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+.splash-table, .splash-turn { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
+.splash-turn {
+  animation:
+    splash-turn-in 1.2s cubic-bezier(0.19, 0.9, 0.22, 1) both,
+    splash-show 160ms linear both,
+    splash-turn 90s linear infinite;
   animation-delay: calc(0ms - var(--splash-skip, 0ms));
 }
-.splash-white {
-  animation: splash-white 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  animation-delay: calc(60ms - var(--splash-skip, 0ms));
+/* In its place, upright, as the table turns: what turns it that way, its plate
+   turns back. */
+.splash-dish {
+  --rim: #fff; --well: #f4f4f7; --ink: #1c1c1f; --mid: #77777f; --soft: #b9b9c1; --faint: #dcdce2; --line: #c9c9d1;
+  --at: calc(var(--i) * 45deg);
+  position: absolute;
+  top: calc(var(--dish) / -2);
+  left: calc(var(--dish) / -2);
+  width: var(--dish);
+  height: var(--dish);
+  transform: rotate(var(--at)) translateY(calc(var(--middle) * -1.55)) rotate(calc(var(--at) * -1));
+  animation: splash-come-in 1.2s cubic-bezier(0.19, 0.9, 0.22, 1) both;
+  animation-delay: calc(0ms - var(--splash-skip, 0ms));
+}
+.splash-dish:nth-child(even), .dark .splash-dish {
+  --rim: #2c2c2e; --well: #1c1c1e; --ink: #ededf0; --mid: #8e8e93; --soft: #5a5a5f; --faint: #37373b; --line: #a5a5ac;
+}
+.dark .splash-dish:nth-child(even) { --rim: #48484a; --well: #333336; --faint: #48484a; }
+.splash-plate {
+  position: relative;
+  height: 100%;
+  padding: 5.5%;
+  border-radius: 50%;
+  background: var(--rim);
+  box-shadow: 0 12px 32px rgb(16 16 40 / 13%), 0 1px 3px rgb(16 16 40 / 10%);
+  animation:
+    splash-upright-in 1.2s cubic-bezier(0.19, 0.9, 0.22, 1) both,
+    splash-upright 90s linear infinite;
+  animation-delay: calc(0ms - var(--splash-skip, 0ms));
+}
+.dark .splash-plate { box-shadow: none; }
+.splash-plate svg { width: 100%; height: 100%; border-radius: 50%; background: var(--well); }
+/* With a photo of theirs on it, which lib/dishes.ts puts there: a plate of its own,
+   over the one that's drawn. */
+.splash-plate::after {
+  position: absolute;
+  inset: 0;
+  border: calc(var(--dish) * 0.055) solid var(--china);
+  border-radius: 50%;
+  background: var(--china) center / cover no-repeat;
+  background-origin: padding-box;
+}
+.splash-middle { position: relative; padding: 0 1.5rem; text-align: center; }
+.splash-egg {
+  width: min(calc(var(--middle) * 0.51), 26vmin);
+  margin: 0 auto;
+  animation: splash-pop 560ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+  animation-delay: calc(120ms - var(--splash-skip, 0ms));
 }
 .splash-yolk {
-  animation:
-    splash-yolk 520ms cubic-bezier(0.3, 0.7, 0.4, 1) both,
-    splash-breathe 1.6s ease-in-out infinite;
-  animation-delay: calc(320ms - var(--splash-skip, 0ms)), calc(1.4s - var(--splash-skip, 0ms));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: splash-pop 460ms cubic-bezier(0.34, 1.8, 0.64, 1) both;
+  animation-delay: calc(340ms - var(--splash-skip, 0ms));
 }
-.splash-shine {
-  animation: splash-shine 240ms ease-out both;
-  animation-delay: calc(780ms - var(--splash-skip, 0ms));
-}
-.splash-name { margin-top: 1.25rem; font-size: 2.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
-.splash-name span {
-  display: inline-block;
-  animation: splash-rise 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
-  animation-delay: calc(560ms + var(--i) * 40ms - var(--splash-skip, 0ms));
+.splash-name {
+  margin-top: 1rem;
+  font-size: min(calc(var(--middle) * 0.286), 13.5vw, 20vh);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  animation: splash-rise 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(240ms - var(--splash-skip, 0ms));
 }
 .splash-tagline {
-  margin-top: 0.4rem;
-  font-size: 0.95rem;
+  max-width: 15rem;
+  margin: 0.5rem auto 0;
+  font-size: 0.975rem;
   color: var(--muted-foreground);
-  animation: splash-rise 380ms ease-out both;
-  animation-delay: calc(900ms - var(--splash-skip, 0ms));
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  animation: splash-rise 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(340ms - var(--splash-skip, 0ms));
 }
 
-@keyframes splash-tile {
-  from { opacity: 0; transform: scale(0.8); }
-  to { opacity: 1; transform: none; }
+@keyframes splash-turn-in { from { transform: scale(1.4) rotate(-130deg); } }
+@keyframes splash-show { from { opacity: 0; } }
+@keyframes splash-turn { to { rotate: 360deg; } }
+@keyframes splash-come-in {
+  from { transform: rotate(var(--at)) translateY(calc(var(--middle) * -2.5)) rotate(calc(var(--at) * -1)); }
 }
-@keyframes splash-white {
-  0% { opacity: 0; transform: scale(0.3) rotate(-14deg); }
-  60% { opacity: 1; transform: scale(1.08) rotate(3deg); }
-  100% { transform: none; }
-}
-@keyframes splash-yolk {
-  0% { opacity: 0; transform: translateY(-320%) scale(0.7); }
-  55% { opacity: 1; transform: translateY(0) scale(1.14, 0.84); }
-  75% { transform: scale(0.95, 1.06); }
-  100% { transform: none; }
-}
-@keyframes splash-shine {
-  from { opacity: 0; transform: scale(0); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes splash-rise {
-  from { opacity: 0; transform: translateY(0.6em); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes splash-breathe {
-  0%, 100% { transform: none; }
-  50% { transform: scale(1.07); }
-}
+@keyframes splash-upright-in { from { transform: rotate(130deg); } }
+@keyframes splash-upright { to { rotate: -360deg; } }
+@keyframes splash-pop { from { opacity: 0; transform: scale(0.3); } }
+@keyframes splash-rise { from { opacity: 0; transform: translateY(1rem); } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
-@keyframes splash-leave { to { opacity: 0; visibility: hidden; } }
-@keyframes splash-lift { to { transform: translateY(-14px) scale(1.03); } }
-@keyframes splash-lift-leave { to { transform: translateY(-14px) scale(1.03); } }
+@keyframes splash-leave { 30% { opacity: 1; } to { opacity: 0; visibility: hidden; } }
+@keyframes splash-part { to { transform: scale(2.2); } }
+@keyframes splash-sink { to { opacity: 0; transform: scale(0.92); } }
 
-/* No movement for those who've asked for less: the finished picture until
-   the page is ready, then a fade. */
+/* No movement for those who've asked for less: the table laid until the page is
+   ready, then a fade. */
 @media (prefers-reduced-motion: reduce) {
-  .splash-inner,
-  .splash.splash--leaving .splash-inner,
-  .splash-tile,
-  .splash-white,
+  .splash--leaving .splash-table,
+  .splash--leaving .splash-middle,
+  .splash-turn,
+  .splash-dish,
+  .splash-plate,
+  .splash-egg,
   .splash-yolk,
-  .splash-shine,
-  .splash-name span,
+  .splash-name,
   .splash-tagline { animation: none; }
 }
 @media print { .splash { display: none; } }

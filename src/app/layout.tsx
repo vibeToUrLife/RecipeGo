@@ -10,6 +10,7 @@ import { NeverBlank } from "@/components/never-blank";
 import { DoubleTaps } from "@/components/double-taps";
 import { RememberTimeZone } from "@/components/remember-time-zone";
 import { MISSING_FILES_SCRIPT } from "@/lib/missing-files";
+import { THEME_SCRIPT } from "@/lib/theme-script";
 import { WELCOMED_SCRIPT } from "@/lib/welcome";
 import { APPLE_WEB_APP_CAPABLE, launchStartupImages } from "@/lib/launch-screens";
 import { PAGE_COLOURS } from "@/lib/page-colours";
@@ -50,6 +51,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const locale = await getLocale();
   return (
     <html lang={locale} className={inter.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="font-sans antialiased min-h-screen">
         {/* Before anything paints: a session that has seen the welcome animation
             doesn't see it again (lib/welcome.ts). */}

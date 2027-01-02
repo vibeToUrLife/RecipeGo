@@ -67,6 +67,7 @@ describe('the script run before the page paints', () => {
 
 describe('the welcome animation’s stylesheet', () => {
   const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8')
+  const PARTS = ['splash-turn', 'splash-dish', 'splash-plate', 'splash-egg', 'splash-yolk', 'splash-name', 'splash-tagline']
 
   it('hides it by itself at the end, so it can never stay up without JavaScript', () => {
     expect(css).toMatch(/\.splash \{[^}]*animation: splash-out [^;]*forwards;/)
@@ -77,13 +78,39 @@ describe('the welcome animation’s stylesheet', () => {
     expect(css).toMatch(/html\[data-welcomed\] \.splash \{ display: none; \}/)
   })
 
+  // The page's colour is the <body>'s, which isn't there then.
+  it('leaves the screen in the page’s colour while the photos for it are read', () => {
+    expect(css).toMatch(/html\[data-laying\] body \{ display: none; \}/)
+    expect(css).toMatch(/html\[data-laying\] \{ background: var\(--background\); \}/)
+  })
+
   it('starts each part of the opening as far on as the service worker had got, but not its own hiding', () => {
-    for (const part of ['splash-white', 'splash-yolk', 'splash-shine', 'splash-name span', 'splash-tagline']) {
+    for (const part of PARTS) {
       const rule = new RegExp(`(?:^|\\n)\\.${part} \\{([^}]*)\\}`).exec(css)?.[1] ?? ''
       const delays = /animation-delay: ([^;]*);/.exec(rule)?.[1] ?? ''
       expect(delays, part).not.toBe('')
       for (const delay of delays.split(/,(?![^(]*\))/)) expect(delay, part).toMatch(/- var\(--splash-skip, 0ms\)\)$/)
     }
     expect(css).not.toMatch(/\.splash \{[^}]*--splash-skip/)
+  })
+
+  it('moves nothing in it for those who’ve asked for less movement', () => {
+    const still = /\n((?:  \.splash[^\n]*,\n)+  \.splash[\w-]*) \{ animation: none; \}/.exec(css)![1].split(',\n').map((rule) => rule.trim())
+    expect(still).toEqual(expect.arrayContaining(PARTS.map((part) => `.${part}`)))
+    // Nor as it leaves, but for its fading.
+    const leaving = [...css.matchAll(/\n(\.splash--leaving \.[\w-]+) \{ animation/g)].map(([, rule]) => rule)
+    expect(leaving).not.toHaveLength(0)
+    expect(still).toEqual(expect.arrayContaining(leaving))
+  })
+
+  // What turns with the table, or comes in with it, has to be turned back as fast,
+  // or the dishes would be lying on their sides.
+  it('keeps the dishes upright as the table turns', () => {
+    const timing = (part: string) => /animation:([^;]*);/.exec(new RegExp(`\\n\\.${part} \\{([^}]*)\\}`).exec(css)![1])![1]
+      .split(/,(?![^(]*\))/).map((one) => one.trim().split(/ ([^]*)/).slice(0, 2)).filter(([name]) => name !== 'splash-show')
+    expect(timing('splash-turn').map(([, rest]) => rest)).toEqual(timing('splash-plate').map(([, rest]) => rest))
+    const turned = (name: string) => Number(new RegExp(`@keyframes ${name} \\{[^}]*rotate(?:\\(|: )(-?\\d+)deg`).exec(css)![1])
+    expect(turned('splash-turn-in') + turned('splash-upright-in')).toBe(0)
+    expect(turned('splash-turn') + turned('splash-upright')).toBe(0)
   })
 })
